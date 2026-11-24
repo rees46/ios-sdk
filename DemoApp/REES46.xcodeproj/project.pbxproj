@@ -53,6 +53,7 @@
 		DE3061A70000000000000004 /* DemoGameViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3061A70000000000000005 /* DemoGameViewController.swift */; };
 		DE3061A70000000000000006 /* tic-tac-toe.html in Resources */ = {isa = PBXBuildFile; fileRef = DE3061A70000000000000007 /* tic-tac-toe.html */; };
 		DE3061A70000000000000008 /* DemoLinksTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE3061A70000000000000009 /* DemoLinksTests.swift */; };
+		C0DE5EED0000000000000470 /* KitComponentExhibits.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED0000000000000471 /* KitComponentExhibits.swift */; };
 		868003DAE262CF760A6A2513 /* RecommenderExhibits.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC370B8A9085C654ADE8B2AB /* RecommenderExhibits.swift */; };
 		607FACDB1AFB9204008FA782 /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 607FACD91AFB9204008FA782 /* Main.storyboard */; };
 		607FACDD1AFB9204008FA782 /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 607FACDC1AFB9204008FA782 /* Images.xcassets */; };
@@ -287,6 +288,7 @@
 		DE3061A70000000000000005 /* DemoGameViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoGameViewController.swift; sourceTree = "<group>"; };
 		DE3061A70000000000000007 /* tic-tac-toe.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = "tic-tac-toe.html"; sourceTree = "<group>"; };
 		DE3061A70000000000000009 /* DemoLinksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoLinksTests.swift; sourceTree = "<group>"; };
+		C0DE5EED0000000000000471 /* KitComponentExhibits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KitComponentExhibits.swift; sourceTree = "<group>"; };
 		DC370B8A9085C654ADE8B2AB /* RecommenderExhibits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecommenderExhibits.swift; sourceTree = "<group>"; };
 		607FACDA1AFB9204008FA782 /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		607FACDC1AFB9204008FA782 /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Images.xcassets; sourceTree = "<group>"; };
@@ -547,6 +549,7 @@
 				DE3061A70000000000000002 /* DemoLinks.swift */,
 				DE3061A70000000000000005 /* DemoGameViewController.swift */,
 				DE3061A70000000000000007 /* tic-tac-toe.html */,
+				C0DE5EED0000000000000471 /* KitComponentExhibits.swift */,
 				DC370B8A9085C654ADE8B2AB /* RecommenderExhibits.swift */,
 				E9CF44402B30809C000F53F1 /* SearchViewController.swift */,
 				607FACD91AFB9204008FA782 /* Main.storyboard */,
@@ -1155,6 +1158,7 @@
 				A1B2C3D4000000000000000D /* SwiftUIStoriesScreen.swift in Sources */,
 				A1B2C3D4000000000000001F /* StoriesV2Showcase.swift in Sources */,
 				B7C1D0A10000000000000001 /* StoriesPollsShowcase.swift in Sources */,
+				C0DE5EED0000000000000470 /* KitComponentExhibits.swift in Sources */,
 				868003DAE262CF760A6A2513 /* RecommenderExhibits.swift in Sources */,
 				9AFB9EE128044E4A001462AC /* PushPresentViewController.swift in Sources */,
 				E9CF44412B30809C000F53F1 /* SearchViewController.swift in Sources */,
