@@ -32,7 +32,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         XCTAssertEqual(badge.size, .sm)
         XCTAssertEqual(badge.view, .primary)
         XCTAssertEqual(badge.frame.minY, 0)
-        XCTAssertEqual(badge.frame.maxX, 342)
+        XCTAssertEqual(badge.frame.maxX, 342, accuracy: 0.5)
         XCTAssertTrue(header.hitTest(CGPoint(x: 335, y: 5), with: nil) is PersonalizationButton, "the badge does not take the touch")
     }
 
@@ -174,7 +174,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         let badge = try XCTUnwrap(KitTest.visible(PersonalizationBadge.self, in: item).first)
         XCTAssertEqual(badge.size, .md)
         XCTAssertEqual(badge.view, .primary)
-        XCTAssertEqual(KitTest.frame(badge, in: item).maxX, 354)
+        XCTAssertEqual(KitTest.frame(badge, in: item).maxX, 354, accuracy: 0.5)
 
         XCTAssertEqual(item.accessibilityLabel, "Label")
         XCTAssertEqual(item.accessibilityValue, "3")

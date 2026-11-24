@@ -435,7 +435,9 @@ public final class PersonalizationInputField: UIView {
             stack.topAnchor.constraint(equalTo: box.topAnchor, constant: vertical),
             stack.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -vertical),
             stack.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: leading),
-            stack.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -trailing)
+            stack.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -trailing),
+            // Строка не ниже интерлиньяжа: пустое поле без подсказки сжалось бы до шрифта.
+            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: size.textStyle.lineHeight)
         ]
         NSLayoutConstraint.activate(stackInsets)
     }

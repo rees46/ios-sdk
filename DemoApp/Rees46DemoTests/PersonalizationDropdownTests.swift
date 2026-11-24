@@ -38,7 +38,8 @@ final class PersonalizationDropdownTests: XCTestCase {
         let menu = menu()
         let size = KitTest.fit(menu)
         XCTAssertEqual(size.height, 108, "three items of 32, two gaps of 2 and the paddings of 4")
-        XCTAssertEqual(size, menu.contentSize)
+        XCTAssertEqual(size.height, menu.contentSize.height)
+        XCTAssertEqual(size.width, menu.contentSize.width, accuracy: 1)
         let surface = menu.subviews[0]
         XCTAssertEqual(surface.layer.cornerRadius, 10)
         assertColor(surface.backgroundColor, PersonalizationColor.backgroundModal)

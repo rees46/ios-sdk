@@ -46,9 +46,6 @@ public final class PersonalizationToggle: UIControl {
     private static let animationDuration: TimeInterval = 0.2
 
     private let knob = UIView()
-    private var knobSize: [NSLayoutConstraint] = []
-    private lazy var offPosition = knob.leadingAnchor.constraint(equalTo: leadingAnchor, constant: PersonalizationSpacing.sm)
-    private lazy var onPosition = knob.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -PersonalizationSpacing.sm)
 
     public init(checked: Bool = false, size: Size = .md) {
         self.checked = checked
@@ -66,9 +63,7 @@ public final class PersonalizationToggle: UIControl {
 
     private func setup() {
         knob.isUserInteractionEnabled = false
-        knob.translatesAutoresizingMaskIntoConstraints = false
         addSubview(knob)
-        knob.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
 
         // Переключатель не растягивается: в строке рядом с подписью тянуться должна подпись.
         for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {
@@ -103,24 +98,29 @@ public final class PersonalizationToggle: UIControl {
     private func applySize() {
         layer.cornerRadius = size.bounds.height / 2
         knob.layer.cornerRadius = size.knob / 2
-        NSLayoutConstraint.deactivate(knobSize)
-        knobSize = [
-            knob.widthAnchor.constraint(equalToConstant: size.knob),
-            knob.heightAnchor.constraint(equalToConstant: size.knob)
-        ]
-        NSLayoutConstraint.activate(knobSize)
         invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     private func applyState() {
-        // Сначала снять прежнее: оба положения разом ручку растянули бы.
-        (checked ? offPosition : onPosition).isActive = false
-        (checked ? onPosition : offPosition).isActive = true
+        setNeedsLayout()
         backgroundColor = checked ? PersonalizationColor.brandPrimary : PersonalizationColor.neutralSubtle
         knob.backgroundColor = checked ? PersonalizationColor.textLightPrimary : PersonalizationColor.textHint
         alpha = isEnabled ? 1 : PersonalizationOpacity.disabled
         accessibilityTraits = PersonalizationAccessibility.toggleTraits(on: checked, enabled: isEnabled)
         accessibilityValue = PersonalizationAccessibility.toggleValue(on: checked)
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        let inset = PersonalizationSpacing.sm  // 4
+        let atRight = checked != (effectiveUserInterfaceLayoutDirection == .rightToLeft)
+        knob.frame = CGRect(
+            x: atRight ? bounds.width - inset - size.knob : inset,
+            y: (bounds.height - size.knob) / 2,
+            width: size.knob,
+            height: size.knob
+        )
     }
 
     public override var intrinsicContentSize: CGSize { size.bounds }

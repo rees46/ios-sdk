@@ -17,7 +17,6 @@ public final class PersonalizationProgressBar: UIView {
     }
 
     private let fill = UIView()
-    private var fillWidth: NSLayoutConstraint?
 
     public init(value: CGFloat = 0) {
         self.value = value
@@ -35,13 +34,7 @@ public final class PersonalizationProgressBar: UIView {
         clipsToBounds = true
         backgroundColor = PersonalizationColor.lineGenericSubtle
         fill.backgroundColor = PersonalizationColor.semanticInfo
-        fill.translatesAutoresizingMaskIntoConstraints = false
         addSubview(fill)
-        NSLayoutConstraint.activate([
-            fill.topAnchor.constraint(equalTo: topAnchor),
-            fill.bottomAnchor.constraint(equalTo: bottomAnchor),
-            fill.leadingAnchor.constraint(equalTo: leadingAnchor)
-        ])
         setContentHuggingPriority(.required, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .vertical)
         isAccessibilityElement = true
@@ -69,9 +62,7 @@ public final class PersonalizationProgressBar: UIView {
     private var fraction: CGFloat { value.isFinite ? min(max(value, 0), 1) : 0 }
 
     private func applyValue() {
-        fillWidth?.isActive = false
-        fillWidth = fill.widthAnchor.constraint(equalTo: widthAnchor, multiplier: fraction)
-        fillWidth?.isActive = true
+        setNeedsLayout()
         accessibilityValue = "\(Int((fraction * 100).rounded()))%"
     }
 
@@ -79,5 +70,8 @@ public final class PersonalizationProgressBar: UIView {
         super.layoutSubviews()
         // Радиус 8 при высоте 8 — пилюля: больше половины высоты скругление не бывает.
         layer.cornerRadius = min(PersonalizationRadius.buttonSm, bounds.height / 2)
+        let width = bounds.width * fraction
+        let fromRight = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        fill.frame = CGRect(x: fromRight ? bounds.width - width : 0, y: 0, width: width, height: bounds.height)
     }
 }

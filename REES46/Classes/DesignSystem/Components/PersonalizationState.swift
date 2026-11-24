@@ -93,7 +93,8 @@ public final class PersonalizationState: UIView {
         let area = UILayoutGuide()
         addLayoutGuide(area)
         let hug = content.topAnchor.constraint(equalTo: area.topAnchor)
-        hug.priority = .defaultLow
+        // Слабее всего внутри: растянутое состояние не растягивает подписи и кнопку.
+        hug.priority = UILayoutPriority(1)
         NSLayoutConstraint.activate([
             iconView.widthAnchor.constraint(equalToConstant: Self.iconSide),
             iconView.heightAnchor.constraint(equalToConstant: Self.iconSide),
