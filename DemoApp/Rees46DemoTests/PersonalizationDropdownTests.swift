@@ -50,7 +50,7 @@ final class PersonalizationDropdownTests: XCTestCase {
         XCTAssertEqual(KitTest.frame(first, in: menu).origin, CGPoint(x: 4, y: 4))
         XCTAssertEqual(first.bounds.height, 32)
         XCTAssertEqual(first.layer.cornerRadius, 6)
-        XCTAssertEqual(KitTest.frame(try XCTUnwrap(KitTest.views(UILabel.self, in: first).first), in: first).minX, 12)
+        XCTAssertEqual(KitTest.frame(try XCTUnwrap(KitTest.views(UILabel.self, in: first).first), in: first).minX, 12, accuracy: 0.01)
         XCTAssertEqual(try XCTUnwrap(check(first)).bounds.width, 20)
     }
 

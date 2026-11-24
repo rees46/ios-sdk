@@ -207,6 +207,7 @@ public final class PersonalizationInputField: UIView {
     private let startControl = PersonalizationIconControl(icon: nil, side: 32)
     private let endControl = PersonalizationIconControl(icon: nil, side: 32)
     private let selectTap = UITapGestureRecognizer()
+    private lazy var textHeight = textField.heightAnchor.constraint(equalToConstant: size.textStyle.lineHeight)
     private var stackInsets: [NSLayoutConstraint] = []
 
     public init(
@@ -255,6 +256,9 @@ public final class PersonalizationInputField: UIView {
         box.addSubview(stack)
 
         textField.borderStyle = .none
+        // Чуть слабее обязательного: высота, которую полю задал хост, важнее.
+        textHeight.priority = UILayoutPriority(999)
+        textHeight.isActive = true
         textField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         textField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
         textField.addTarget(self, action: #selector(focusChanged), for: .editingDidBegin)
@@ -379,6 +383,7 @@ public final class PersonalizationInputField: UIView {
 
     private func applyContent() {
         box.layer.cornerRadius = size.cornerRadius
+        textHeight.constant = size.textStyle.lineHeight
 
         startControl.side = size.iconSize
         endControl.side = size.iconSize
@@ -435,9 +440,7 @@ public final class PersonalizationInputField: UIView {
             stack.topAnchor.constraint(equalTo: box.topAnchor, constant: vertical),
             stack.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -vertical),
             stack.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: leading),
-            stack.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -trailing),
-            // Строка не ниже интерлиньяжа: пустое поле без подсказки сжалось бы до шрифта.
-            stack.heightAnchor.constraint(greaterThanOrEqualToConstant: size.textStyle.lineHeight)
+            stack.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -trailing)
         ]
         NSLayoutConstraint.activate(stackInsets)
     }
@@ -525,19 +528,17 @@ public final class PersonalizationInputField: UIView {
         box.accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
     }
 
-    /// Атрибуты стиля рассчитаны на многострочный `UILabel`: `baselineOffset` там
-    /// доводит текст до центра строки. В однострочном поле он сдвигал бы заодно
-    /// каретку и выделение, поэтому здесь убран. Межстрочный интервал оставлен —
-    /// именно он задаёт полю высоту 56/40/32 из макета.
+    /// Атрибуты стиля рассчитаны на многострочный `UILabel`. В однострочном поле интерлиньяж
+    /// опускал бы текст к низу строки, а `baselineOffset` сдвигал бы каретку и выделение, поэтому
+    /// здесь нет ни того ни другого: текст по центру ставит само поле, а высоту 56/40/32 из макета
+    /// держит `textHeight` — интерлиньяж ступени.
     private func fieldAttributes() -> [NSAttributedString.Key: Any] {
         var attributes = size.textStyle.attributes
         attributes.removeValue(forKey: .baselineOffset)
-        if type == .number {
-            // Число стоит по центру; выравнивание живёт в абзаце.
-            let paragraph = (size.textStyle.paragraphStyle.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
-            paragraph.alignment = .center
-            attributes[.paragraphStyle] = paragraph
-        }
+        // Число стоит по центру; выравнивание живёт в абзаце.
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = type == .number ? .center : .natural
+        attributes[.paragraphStyle] = paragraph
         return attributes
     }
 

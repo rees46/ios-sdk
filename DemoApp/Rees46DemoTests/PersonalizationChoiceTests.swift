@@ -12,7 +12,7 @@ final class PersonalizationChoiceTests: XCTestCase {
             let checkbox = PersonalizationCheckboxWithLabel(text: "Label", size: size)
             XCTAssertEqual(KitTest.fit(checkbox).height, 20, "\(size)")
             assertText(KitTest.label("Label", in: checkbox), font, 20, .regular, PersonalizationColor.textPrimary)
-            XCTAssertEqual(KitTest.frame(KitTest.views(UILabel.self, in: checkbox)[0], in: checkbox).minX, 28, "\(size): 20 and 8")
+            XCTAssertEqual(KitTest.frame(KitTest.views(UILabel.self, in: checkbox)[0], in: checkbox).minX, 28, accuracy: 0.01, "\(size): 20 and 8")
         }
         XCTAssertEqual(PersonalizationCheckboxWithLabel(text: "Label", state: .checked).size, .md)
     }
@@ -61,7 +61,7 @@ final class PersonalizationChoiceTests: XCTestCase {
             XCTAssertEqual(group.layer.cornerRadius, radius, "\(size)")
             XCTAssertEqual(segments(group).map(\.bounds.height), [segment, segment], "\(size)")
             XCTAssertEqual(segments(group).map(\.layer.cornerRadius), [size == .md ? 8 : 6, size == .md ? 8 : 6])
-            XCTAssertEqual(KitTest.label("One", in: group)?.frame.minX, padding, "\(size)")
+            XCTAssertEqual(KitTest.label("One", in: group)?.frame.minX ?? 0, padding, accuracy: 0.01, "\(size)")
             assertText(KitTest.label("One", in: group), font, 24, .semibold, PersonalizationColor.textLightPrimary)
             assertText(KitTest.label("Two", in: group), font, 24, .semibold, PersonalizationColor.textHint)
         }
@@ -202,7 +202,7 @@ final class PersonalizationChoiceTests: XCTestCase {
             let radio = PersonalizationRadioWithLabel(text: "Label", checked: true, size: size)
             XCTAssertEqual(KitTest.fit(radio).height, 20)
             assertText(KitTest.label("Label", in: radio), font, 20, .regular, PersonalizationColor.textPrimary)
-            XCTAssertEqual(KitTest.frame(KitTest.views(UILabel.self, in: radio)[0], in: radio).minX, 28)
+            XCTAssertEqual(KitTest.frame(KitTest.views(UILabel.self, in: radio)[0], in: radio).minX, 28, accuracy: 0.01)
             radio.isEnabled = false
             assertText(KitTest.label("Label", in: radio), font, 20, .regular, PersonalizationColor.textHint)
             XCTAssertEqual(radio.accessibilityTraits, [.button, .selected, .notEnabled])

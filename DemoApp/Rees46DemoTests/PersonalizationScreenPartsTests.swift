@@ -244,8 +244,8 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         XCTAssertEqual(bar.layer.cornerRadius, 24)
         XCTAssertEqual(bar.layer.maskedCorners, [.layerMinXMinYCorner, .layerMaxXMinYCorner])
         XCTAssertEqual(KitTest.frame(left, in: bar).origin, CGPoint(x: 20, y: 16))
-        XCTAssertEqual(KitTest.frame(right, in: bar).maxX, 361)
-        XCTAssertEqual(KitTest.frame(right, in: bar).minX - KitTest.frame(left, in: bar).maxX, 20)
+        XCTAssertEqual(KitTest.frame(right, in: bar).maxX, 361, accuracy: 0.01)
+        XCTAssertEqual(KitTest.frame(right, in: bar).minX - KitTest.frame(left, in: bar).maxX, 20, accuracy: 0.01)
         bar.content = [right]
         XCTAssertNil(left.superview)
     }

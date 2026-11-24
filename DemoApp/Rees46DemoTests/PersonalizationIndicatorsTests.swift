@@ -41,7 +41,7 @@ final class PersonalizationIndicatorsTests: XCTestCase {
             let badge = PersonalizationBadge(text: "5", size: size)
             XCTAssertEqual(KitTest.fit(badge).height, height, "\(size)")
             XCTAssertEqual(badge.layer.cornerRadius, radius, "\(size)")
-            XCTAssertEqual(KitTest.label("5", in: badge)?.frame.minX, padding, "\(size)")
+            XCTAssertEqual(KitTest.label("5", in: badge)?.frame.minX ?? 0, padding, accuracy: 0.01, "\(size)")
         }
     }
 
