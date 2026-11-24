@@ -48,20 +48,64 @@ public struct PersonalizationTheme {
 }
 
 /// Цвета темы. Значения по умолчанию — коллекция переменных Color, режимы Light и Dark
-/// (сверено 2026-09-23).
+/// (сверено 2026-11-24).
 public struct PersonalizationColorSet {
 
     public var brandPrimary: UIColor
+    public var brandPrimaryHeavy: UIColor
+    public var brandPrimarySubtle: UIColor
+    /// Brand/Secondary: нейтральный серый, пока бренд не задал свой.
+    public var brandSecondary: UIColor
+    public var brandSecondaryHeavy: UIColor
+    public var brandSecondarySubtle: UIColor
+    public var brandWhite: UIColor
+    public var brandBlack: UIColor
+    /// Brand/Background: фон бренда, по умолчанию как Background/Generic.
+    public var brandBackground: UIColor
     /// Neutral 50: полупрозрачная ступень, одинаково заметна на любом фоне — заглушки картинок.
     public var neutral50: UIColor
     /// Neutral 100: вдвое плотнее Neutral 50 — подложка таймера сторис.
     public var neutral100: UIColor
-    /// Semantic/Neutral Subtle: кольцо просмотренной сторис.
+    /// Neutral 200 … 900: полупрозрачные ступени от 20 до 90%, чёрные в светлой теме и белые в тёмной.
+    public var neutral200: UIColor
+    public var neutral300: UIColor
+    public var neutral400: UIColor
+    public var neutral500: UIColor
+    public var neutral600: UIColor
+    public var neutral700: UIColor
+    public var neutral800: UIColor
+    public var neutral900: UIColor
+    /// Neutral Solid 50 … 900: те же ступени непрозрачными, в тёмной шкала перевёрнута.
+    public var neutral50Solid: UIColor
+    public var neutral100Solid: UIColor
+    public var neutral200Solid: UIColor
+    public var neutral300Solid: UIColor
+    public var neutral400Solid: UIColor
+    public var neutral500Solid: UIColor
+    public var neutral600Solid: UIColor
+    public var neutral700Solid: UIColor
+    public var neutral800Solid: UIColor
+    public var neutral900Solid: UIColor
+    /// Semantic/Neutral Subtle: кольцо просмотренной сторис, выключенный переключатель, пустая звезда.
     public var neutralSubtle: UIColor
     public var semanticWarning: UIColor
+    /// Heavy — гуще основного цвета, Subtle — мягче; в тёмной теме они меняются местами.
+    public var semanticWarningHeavy: UIColor
+    public var semanticWarningSubtle: UIColor
     public var semanticDanger: UIColor
+    public var semanticDangerHeavy: UIColor
+    public var semanticDangerSubtle: UIColor
     /// Semantic/Info: заливка текстового блока сторис в пресетах кита.
     public var semanticInfo: UIColor
+    public var semanticInfoHeavy: UIColor
+    public var semanticInfoSubtle: UIColor
+    /// Semantic/Success: статусы и бейджи «успешно».
+    public var semanticSuccess: UIColor
+    public var semanticSuccessHeavy: UIColor
+    public var semanticSuccessSubtle: UIColor
+    /// Semantic/Neutral: серый без оттенка состояния.
+    public var semanticNeutral: UIColor
+    public var semanticNeutralHeavy: UIColor
     public var backgroundGeneric: UIColor
     public var backgroundCard: UIColor
     public var backgroundFloat: UIColor
@@ -69,6 +113,8 @@ public struct PersonalizationColorSet {
     public var backgroundInput: UIColor
     public var backgroundTransparent: UIColor
     public var backgroundInputDisabled: UIColor
+    /// Background/Survey: полупрозрачная подложка опроса.
+    public var backgroundSurvey: UIColor
     public var buttonPrimary: UIColor
     public var buttonPrimaryFocus: UIColor
     public var buttonSecondary: UIColor
@@ -105,6 +151,38 @@ public struct PersonalizationColorSet {
             light: PersonalizationColorSet.rgba(0x007DF2, 1),
             dark: PersonalizationColorSet.rgba(0x007DF2, 1)
         ),
+        brandPrimaryHeavy: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x004BC0, 1),
+            dark: PersonalizationColorSet.rgba(0x32AFFF, 1)
+        ),
+        brandPrimarySubtle: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x007DF2, 0.65),
+            dark: PersonalizationColorSet.rgba(0x007DF2, 0.65)
+        ),
+        brandSecondary: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x737373, 1),
+            dark: PersonalizationColorSet.rgba(0x737373, 1)
+        ),
+        brandSecondaryHeavy: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x262626, 1),
+            dark: PersonalizationColorSet.rgba(0xCCCCCC, 1)
+        ),
+        brandSecondarySubtle: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x737373, 0.65),
+            dark: PersonalizationColorSet.rgba(0x737373, 0.65)
+        ),
+        brandWhite: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xFFFFFF, 1),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 1)
+        ),
+        brandBlack: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 1),
+            dark: PersonalizationColorSet.rgba(0x000000, 1)
+        ),
+        brandBackground: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xF2F2F2, 1),
+            dark: PersonalizationColorSet.rgba(0x0D0D0D, 1)
+        ),
         neutral50: UIColor = PersonalizationColorSet.dynamic(
             light: PersonalizationColorSet.rgba(0x000000, 0.05),
             dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.05)
@@ -113,21 +191,137 @@ public struct PersonalizationColorSet {
             light: PersonalizationColorSet.rgba(0x000000, 0.1),
             dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.1)
         ),
-        neutralSubtle: UIColor = PersonalizationColorSet.dynamic(
+        neutral200: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 0.2),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.2)
+        ),
+        neutral300: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 0.3),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.3)
+        ),
+        neutral400: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 0.4),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.4)
+        ),
+        neutral500: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 0.5),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.5)
+        ),
+        neutral600: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 0.6),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.6)
+        ),
+        neutral700: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 0.7),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.7)
+        ),
+        neutral800: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 0.8),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.8)
+        ),
+        neutral900: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x000000, 0.9),
+            dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.9)
+        ),
+        neutral50Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xF2F2F2, 1),
+            dark: PersonalizationColorSet.rgba(0x0D0D0D, 1)
+        ),
+        neutral100Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xE5E5E5, 1),
+            dark: PersonalizationColorSet.rgba(0x1A1A1A, 1)
+        ),
+        neutral200Solid: UIColor = PersonalizationColorSet.dynamic(
             light: PersonalizationColorSet.rgba(0xCCCCCC, 1),
             dark: PersonalizationColorSet.rgba(0x262626, 1)
+        ),
+        neutral300Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xB2B2B2, 1),
+            dark: PersonalizationColorSet.rgba(0x333333, 1)
+        ),
+        neutral400Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x8C8C8C, 1),
+            dark: PersonalizationColorSet.rgba(0x4D4D4D, 1)
+        ),
+        neutral500Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x737373, 1),
+            dark: PersonalizationColorSet.rgba(0x737373, 1)
+        ),
+        neutral600Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x4D4D4D, 1),
+            dark: PersonalizationColorSet.rgba(0x8C8C8C, 1)
+        ),
+        neutral700Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x333333, 1),
+            dark: PersonalizationColorSet.rgba(0xB2B2B2, 1)
+        ),
+        neutral800Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x262626, 1),
+            dark: PersonalizationColorSet.rgba(0xCCCCCC, 1)
+        ),
+        neutral900Solid: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x0D0D0D, 1),
+            dark: PersonalizationColorSet.rgba(0xF2F2F2, 1)
+        ),
+        neutralSubtle: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xCCCCCC, 1),
+            dark: PersonalizationColorSet.rgba(0x333333, 1)
         ),
         semanticWarning: UIColor = PersonalizationColorSet.dynamic(
             light: PersonalizationColorSet.rgba(0xF37A17, 1),
             dark: PersonalizationColorSet.rgba(0xF37A17, 1)
         ),
+        semanticWarningHeavy: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xAF4A09, 1),
+            dark: PersonalizationColorSet.rgba(0xFFAE5C, 1)
+        ),
+        semanticWarningSubtle: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xFFAE5C, 1),
+            dark: PersonalizationColorSet.rgba(0xAF4A09, 1)
+        ),
         semanticDanger: UIColor = PersonalizationColorSet.dynamic(
             light: PersonalizationColorSet.rgba(0xE51919, 1),
             dark: PersonalizationColorSet.rgba(0xE51919, 1)
         ),
+        semanticDangerHeavy: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x9A0000, 1),
+            dark: PersonalizationColorSet.rgba(0xFF8C8C, 1)
+        ),
+        semanticDangerSubtle: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xFF8C8C, 1),
+            dark: PersonalizationColorSet.rgba(0x9A0000, 1)
+        ),
         semanticInfo: UIColor = PersonalizationColorSet.dynamic(
             light: PersonalizationColorSet.rgba(0x0087E8, 1),
             dark: PersonalizationColorSet.rgba(0x0087E8, 1)
+        ),
+        semanticInfoHeavy: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x0068B2, 1),
+            dark: PersonalizationColorSet.rgba(0x32B9FF, 1)
+        ),
+        semanticInfoSubtle: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x32B9FF, 1),
+            dark: PersonalizationColorSet.rgba(0x0068B2, 1)
+        ),
+        semanticSuccess: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x16AE13, 1),
+            dark: PersonalizationColorSet.rgba(0x16AE13, 1)
+        ),
+        semanticSuccessHeavy: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x0A770A, 1),
+            dark: PersonalizationColorSet.rgba(0x71FF6A, 1)
+        ),
+        semanticSuccessSubtle: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x71FF6A, 1),
+            dark: PersonalizationColorSet.rgba(0x0A770A, 1)
+        ),
+        semanticNeutral: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x737373, 1),
+            dark: PersonalizationColorSet.rgba(0x737373, 1)
+        ),
+        semanticNeutralHeavy: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0x262626, 1),
+            dark: PersonalizationColorSet.rgba(0xCCCCCC, 1)
         ),
         backgroundGeneric: UIColor = PersonalizationColorSet.dynamic(
             light: PersonalizationColorSet.rgba(0xF2F2F2, 1),
@@ -147,7 +341,7 @@ public struct PersonalizationColorSet {
             dark: PersonalizationColorSet.rgba(0x333333, 1)
         ),
         backgroundInput: UIColor = PersonalizationColorSet.dynamic(
-            light: PersonalizationColorSet.rgba(0xF2F2F2, 1),
+            light: PersonalizationColorSet.rgba(0xFFFFFF, 1),
             dark: PersonalizationColorSet.rgba(0x0D0D0D, 1)
         ),
         backgroundTransparent: UIColor = PersonalizationColorSet.dynamic(
@@ -157,6 +351,10 @@ public struct PersonalizationColorSet {
         backgroundInputDisabled: UIColor = PersonalizationColorSet.dynamic(
             light: PersonalizationColorSet.rgba(0x000000, 0.05),
             dark: PersonalizationColorSet.rgba(0xFFFFFF, 0.05)
+        ),
+        backgroundSurvey: UIColor = PersonalizationColorSet.dynamic(
+            light: PersonalizationColorSet.rgba(0xFFFFFF, 0.5),
+            dark: PersonalizationColorSet.rgba(0x000000, 0.5)
         ),
         buttonPrimary: UIColor = PersonalizationColorSet.dynamic(
             light: PersonalizationColorSet.rgba(0x007DF2, 1),
@@ -278,12 +476,49 @@ public struct PersonalizationColorSet {
         )
     ) {
         self.brandPrimary = brandPrimary
+        self.brandPrimaryHeavy = brandPrimaryHeavy
+        self.brandPrimarySubtle = brandPrimarySubtle
+        self.brandSecondary = brandSecondary
+        self.brandSecondaryHeavy = brandSecondaryHeavy
+        self.brandSecondarySubtle = brandSecondarySubtle
+        self.brandWhite = brandWhite
+        self.brandBlack = brandBlack
+        self.brandBackground = brandBackground
         self.neutral50 = neutral50
         self.neutral100 = neutral100
+        self.neutral200 = neutral200
+        self.neutral300 = neutral300
+        self.neutral400 = neutral400
+        self.neutral500 = neutral500
+        self.neutral600 = neutral600
+        self.neutral700 = neutral700
+        self.neutral800 = neutral800
+        self.neutral900 = neutral900
+        self.neutral50Solid = neutral50Solid
+        self.neutral100Solid = neutral100Solid
+        self.neutral200Solid = neutral200Solid
+        self.neutral300Solid = neutral300Solid
+        self.neutral400Solid = neutral400Solid
+        self.neutral500Solid = neutral500Solid
+        self.neutral600Solid = neutral600Solid
+        self.neutral700Solid = neutral700Solid
+        self.neutral800Solid = neutral800Solid
+        self.neutral900Solid = neutral900Solid
         self.neutralSubtle = neutralSubtle
         self.semanticWarning = semanticWarning
+        self.semanticWarningHeavy = semanticWarningHeavy
+        self.semanticWarningSubtle = semanticWarningSubtle
         self.semanticDanger = semanticDanger
+        self.semanticDangerHeavy = semanticDangerHeavy
+        self.semanticDangerSubtle = semanticDangerSubtle
         self.semanticInfo = semanticInfo
+        self.semanticInfoHeavy = semanticInfoHeavy
+        self.semanticInfoSubtle = semanticInfoSubtle
+        self.semanticSuccess = semanticSuccess
+        self.semanticSuccessHeavy = semanticSuccessHeavy
+        self.semanticSuccessSubtle = semanticSuccessSubtle
+        self.semanticNeutral = semanticNeutral
+        self.semanticNeutralHeavy = semanticNeutralHeavy
         self.backgroundGeneric = backgroundGeneric
         self.backgroundCard = backgroundCard
         self.backgroundFloat = backgroundFloat
@@ -291,6 +526,7 @@ public struct PersonalizationColorSet {
         self.backgroundInput = backgroundInput
         self.backgroundTransparent = backgroundTransparent
         self.backgroundInputDisabled = backgroundInputDisabled
+        self.backgroundSurvey = backgroundSurvey
         self.buttonPrimary = buttonPrimary
         self.buttonPrimaryFocus = buttonPrimaryFocus
         self.buttonSecondary = buttonSecondary
