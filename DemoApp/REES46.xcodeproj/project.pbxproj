@@ -120,6 +120,9 @@
 		C0DE5EED0000000000000462 /* PersonalizationIndicatorsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED0000000000000463 /* PersonalizationIndicatorsTests.swift */; };
 		C0DE5EED0000000000000464 /* PersonalizationChoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED0000000000000465 /* PersonalizationChoiceTests.swift */; };
 		C0DE5EED0000000000000466 /* PersonalizationInputFieldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED0000000000000467 /* PersonalizationInputFieldTests.swift */; };
+		C0DE5EED0000000000000468 /* PersonalizationDropdownTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED0000000000000469 /* PersonalizationDropdownTests.swift */; };
+		C0DE5EED000000000000046A /* PersonalizationDrawerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED000000000000046B /* PersonalizationDrawerTests.swift */; };
+		C0DE5EED000000000000046C /* PersonalizationScreenPartsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED000000000000046D /* PersonalizationScreenPartsTests.swift */; };
 		A1B2C3D4000000000000001D /* PersonalizationToastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000000000000001E /* PersonalizationToastTests.swift */; };
 		A1B2C3D40000000000000041 /* PersonalizationStoriesV2MediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000042 /* PersonalizationStoriesV2MediaTests.swift */; };
 		A1B2C3D400000000000000F1 /* PersonalizationStoriesV2GifTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400000000000000F2 /* PersonalizationStoriesV2GifTests.swift */; };
@@ -312,6 +315,9 @@
 		C0DE5EED0000000000000463 /* PersonalizationIndicatorsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationIndicatorsTests.swift; sourceTree = "<group>"; };
 		C0DE5EED0000000000000465 /* PersonalizationChoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationChoiceTests.swift; sourceTree = "<group>"; };
 		C0DE5EED0000000000000467 /* PersonalizationInputFieldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationInputFieldTests.swift; sourceTree = "<group>"; };
+		C0DE5EED0000000000000469 /* PersonalizationDropdownTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationDropdownTests.swift; sourceTree = "<group>"; };
+		C0DE5EED000000000000046B /* PersonalizationDrawerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationDrawerTests.swift; sourceTree = "<group>"; };
+		C0DE5EED000000000000046D /* PersonalizationScreenPartsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationScreenPartsTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4000000000000001E /* PersonalizationToastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationToastTests.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000042 /* PersonalizationStoriesV2MediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationStoriesV2MediaTests.swift; sourceTree = "<group>"; };
 		A1B2C3D400000000000000F2 /* PersonalizationStoriesV2GifTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationStoriesV2GifTests.swift; sourceTree = "<group>"; };
@@ -698,6 +704,9 @@
 				A1B2C3D4000000000000001C /* PersonalizationLoyaltyCardTests.swift */,
 				A1B2C3D40000000000000046 /* PersonalizationProductCardTests.swift */,
 				A1B2C3D4000000000000001E /* PersonalizationToastTests.swift */,
+				C0DE5EED000000000000046D /* PersonalizationScreenPartsTests.swift */,
+				C0DE5EED000000000000046B /* PersonalizationDrawerTests.swift */,
+				C0DE5EED0000000000000469 /* PersonalizationDropdownTests.swift */,
 				C0DE5EED0000000000000467 /* PersonalizationInputFieldTests.swift */,
 				C0DE5EED0000000000000465 /* PersonalizationChoiceTests.swift */,
 				C0DE5EED0000000000000463 /* PersonalizationIndicatorsTests.swift */,
@@ -1183,6 +1192,9 @@
 				A1B2C3D4000000000000001B /* PersonalizationLoyaltyCardTests.swift in Sources */,
 				A1B2C3D40000000000000045 /* PersonalizationProductCardTests.swift in Sources */,
 				A1B2C3D4000000000000001D /* PersonalizationToastTests.swift in Sources */,
+				C0DE5EED000000000000046C /* PersonalizationScreenPartsTests.swift in Sources */,
+				C0DE5EED000000000000046A /* PersonalizationDrawerTests.swift in Sources */,
+				C0DE5EED0000000000000468 /* PersonalizationDropdownTests.swift in Sources */,
 				C0DE5EED0000000000000466 /* PersonalizationInputFieldTests.swift in Sources */,
 				C0DE5EED0000000000000464 /* PersonalizationChoiceTests.swift in Sources */,
 				C0DE5EED0000000000000462 /* PersonalizationIndicatorsTests.swift in Sources */,

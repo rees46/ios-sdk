@@ -1,0 +1,273 @@
+import XCTest
+@testable import REES46
+
+/// The parts a screen is put together from: the header, the titles of a page, a section and a day
+/// of messages, the menu item, the state, the modal bar and the alert bar.
+final class PersonalizationScreenPartsTests: XCTestCase {
+
+    private func buttons(_ view: UIView) -> [PersonalizationButton] {
+        KitTest.visible(PersonalizationButton.self, in: view)
+    }
+
+    private func tapAll(_ view: UIView) {
+        buttons(view).forEach { $0.sendActions(for: .touchUpInside) }
+    }
+
+    // MARK: - Header
+
+    func testTheHeaderPutsTheButtonsAtTheSidesAndTheTitleInTheMiddle() throws {
+        let header = PersonalizationHeader(text: "Demo Store", cartCount: 5)
+        XCTAssertEqual(KitTest.fit(header, width: 402).height, 48)
+        let frames = buttons(header).map { KitTest.frame($0, in: header) }
+        XCTAssertEqual(frames, [
+            CGRect(x: 16, y: 0, width: 40, height: 40), CGRect(x: 302, y: 0, width: 40, height: 40), CGRect(x: 346, y: 0, width: 40, height: 40)
+        ])
+        XCTAssertEqual(buttons(header).map(\.iconStart), [PersonalizationIcons.spacingMd, PersonalizationIcons.shoppingCart, PersonalizationIcons.userHexagon])
+        let label = KitTest.label("Demo Store", in: header)
+        assertText(label, 18, 28, .semibold, PersonalizationColor.textSecondary)
+        XCTAssertEqual(try XCTUnwrap(label).frame.midX, 201, accuracy: 0.5)
+        XCTAssertEqual(try XCTUnwrap(label).frame.midY, 20, accuracy: 0.5)
+
+        let badge = KitTest.visible(PersonalizationBadge.self, in: header)[0]
+        XCTAssertEqual(badge.size, .sm)
+        XCTAssertEqual(badge.view, .primary)
+        XCTAssertEqual(badge.frame.minY, 0)
+        XCTAssertEqual(badge.frame.maxX, 342)
+        XCTAssertTrue(header.hitTest(CGPoint(x: 335, y: 5), with: nil) is PersonalizationButton, "the badge does not take the touch")
+    }
+
+    func testTheCartBadgeIsHiddenAtZeroAndWhenSwitchedOff() {
+        let header = PersonalizationHeader(text: "Demo Store")
+        XCTAssertEqual(KitTest.visible(PersonalizationBadge.self, in: header).count, 0)
+        header.cartCount = 12
+        XCTAssertEqual(KitTest.visible(PersonalizationBadge.self, in: header).first?.text, "12")
+        XCTAssertEqual(buttons(header)[1].accessibilityValue, "12")
+        header.showCartCount = false
+        XCTAssertEqual(KitTest.visible(PersonalizationBadge.self, in: header).count, 0)
+        header.showCartCount = true
+        header.showCart = false
+        XCTAssertEqual(KitTest.visible(PersonalizationBadge.self, in: header).count, 0)
+        XCTAssertEqual(buttons(header).map(\.accessibilityLabel), ["Menu", "Account"])
+    }
+
+    func testTheHeaderReportsItsButtonsAndHidesThem() {
+        let header = PersonalizationHeader(text: "Demo Store")
+        var taps: [String] = []
+        header.onMenu = { taps.append("menu") }
+        header.onCart = { taps.append("cart") }
+        header.onAccount = { taps.append("account") }
+        tapAll(header)
+        XCTAssertEqual(taps, ["menu", "cart", "account"])
+        XCTAssertTrue(buttons(header).allSatisfy { $0.isAccessibilityElement && $0.accessibilityTraits.contains(.button) })
+        header.showMenu = false
+        header.showAccount = false
+        XCTAssertEqual(buttons(header).count, 1)
+    }
+
+    func testALongTitleStaysBetweenTheButtons() throws {
+        let text = String(repeating: "Demo Store ", count: 10)
+        let header = PersonalizationHeader(text: text)
+        KitTest.fit(header, width: 402)
+        let frame = try XCTUnwrap(KitTest.label(text, in: header)).frame
+        XCTAssertGreaterThanOrEqual(frame.minX, 60 - 0.01)
+        XCTAssertLessThanOrEqual(frame.maxX, 298 + 0.01)
+    }
+
+    // MARK: - Page title
+
+    func testThePageTitle() throws {
+        let title = PersonalizationPageTitle(text: "Title", showClose: true)
+        XCTAssertEqual(KitTest.fit(title, width: 402).height, 40)
+        XCTAssertEqual(buttons(title).map { KitTest.frame($0, in: title) }, [
+            CGRect(x: 0, y: 0, width: 40, height: 40), CGRect(x: 362, y: 0, width: 40, height: 40)
+        ])
+        XCTAssertEqual(buttons(title).map(\.iconStart), [PersonalizationIcons.angleLargeLeft, PersonalizationIcons.crossLarge])
+        XCTAssertEqual(buttons(title).map(\.accessibilityLabel), ["Back", "Close"])
+        let label = try XCTUnwrap(KitTest.label("Title", in: title))
+        assertText(label, 20, 32, .semibold, PersonalizationColor.textPrimary)
+        XCTAssertEqual(KitTest.frame(label, in: title).minX, 44)
+        XCTAssertEqual(KitTest.frame(label, in: title).midY, 20, accuracy: 0.5)
+
+        var taps: [String] = []
+        title.onBack = { taps.append("back") }
+        title.onClose = { taps.append("close") }
+        tapAll(title)
+        XCTAssertEqual(taps, ["back", "close"])
+        title.showBack = false
+        title.showClose = false
+        XCTAssertEqual(buttons(title).count, 0)
+    }
+
+    func testThePageTitleHasASlotForActionsBeforeTheCross() throws {
+        let title = PersonalizationPageTitle(text: "Title", showClose: true)
+        let group = PersonalizationButtonGroup(items: [.init(icon: PersonalizationIcons.grid2x2), .init(icon: PersonalizationIcons.list)])
+        title.actions = [group]
+        KitTest.fit(title, width: 402)
+        XCTAssertEqual(KitTest.frame(group, in: title), CGRect(x: 402 - 40 - 4 - 78, y: 0, width: 78, height: 40))
+        XCTAssertEqual(title.bounds.height, 40)
+        title.actions = []
+        XCTAssertNil(group.superview)
+    }
+
+    func testTheDetailsOfThePageTitle() throws {
+        let title = PersonalizationPageTitle(text: "Title", details: "Description")
+        let avatar = PersonalizationAvatar(initials: "AV", size: .lg)
+        title.avatar = avatar
+        XCTAssertEqual(KitTest.fit(title, width: 402).height, 40)
+        XCTAssertEqual(avatar.size, .sm)
+        XCTAssertEqual(KitTest.frame(avatar, in: title), CGRect(x: 44, y: 0, width: 40, height: 40))
+        let name = try XCTUnwrap(KitTest.label("Title", in: title))
+        let details = try XCTUnwrap(KitTest.label("Description", in: title))
+        assertText(name, 20, 20, .semibold, PersonalizationColor.textPrimary)
+        assertText(details, 14, 16, .regular, PersonalizationColor.textHint)
+        XCTAssertEqual(KitTest.frame(name, in: title).origin, CGPoint(x: 92, y: 0))
+        XCTAssertEqual(KitTest.frame(details, in: title).origin, CGPoint(x: 92, y: 24))
+
+        title.details = nil
+        title.avatar = nil
+        XCTAssertNil(avatar.superview)
+        assertText(KitTest.label("Title", in: title), 20, 32, .semibold, PersonalizationColor.textPrimary)
+    }
+
+    // MARK: - Section title, message date
+
+    func testTheSectionTitleWithAndWithoutShowAll() throws {
+        let title = PersonalizationSectionTitle(text: "Title")
+        XCTAssertEqual(KitTest.fit(title, width: 402).height, 32)
+        assertText(KitTest.label("Title", in: title), 20, 32, .semibold, PersonalizationColor.textPrimary)
+        XCTAssertEqual(buttons(title).count, 0)
+
+        let full = PersonalizationSectionTitle(text: "Title", showAllText: "Show all")
+        var taps = 0
+        full.onShowAll = { taps += 1 }
+        XCTAssertEqual(KitTest.fit(full, width: 402).height, 32)
+        let button = try XCTUnwrap(buttons(full).first)
+        XCTAssertEqual(button.size, .sm)
+        XCTAssertEqual(button.view, .ghost)
+        XCTAssertEqual(button.iconEnd, PersonalizationIcons.angleLargeRight)
+        XCTAssertEqual(button.accessibilityLabel, "Show all")
+        XCTAssertEqual(KitTest.frame(button, in: full).maxX, 402)
+        tapAll(full)
+        XCTAssertEqual(taps, 1)
+    }
+
+    func testTheMessageDateIsCentred() {
+        let date = PersonalizationMessageDate(text: "20 December 2026")
+        XCTAssertEqual(KitTest.fit(date, width: 360).height, 20)
+        let label = KitTest.label("20 December 2026", in: date)
+        assertText(label, 14, 20, .regular, PersonalizationColor.textHint)
+        let paragraph = label?.attributedText?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+        XCTAssertEqual(paragraph?.alignment, .center)
+    }
+
+    // MARK: - Menu item
+
+    func testTheMenuItem() throws {
+        let item = PersonalizationMenuItem(text: "Label", icon: PersonalizationIcons.bags, badge: "3")
+        XCTAssertEqual(KitTest.fit(item, width: 402).height, 32)
+        let icons = KitTest.visible(UIImageView.self, in: item)
+        XCTAssertEqual(icons.map { KitTest.frame($0, in: item) }, [CGRect(x: 0, y: 0, width: 32, height: 32), CGRect(x: 370, y: 0, width: 32, height: 32)])
+        icons.forEach { assertColor($0.tintColor, PersonalizationColor.textHint) }
+        let label = try XCTUnwrap(KitTest.label("Label", in: item))
+        assertText(label, 18, 28, .regular, PersonalizationColor.textPrimary)
+        XCTAssertEqual(KitTest.frame(label, in: item).minX, 48)
+        let badge = try XCTUnwrap(KitTest.visible(PersonalizationBadge.self, in: item).first)
+        XCTAssertEqual(badge.size, .md)
+        XCTAssertEqual(badge.view, .primary)
+        XCTAssertEqual(KitTest.frame(badge, in: item).maxX, 370 - 16)
+
+        XCTAssertEqual(item.accessibilityLabel, "Label")
+        XCTAssertEqual(item.accessibilityValue, "3")
+        XCTAssertEqual(item.accessibilityTraits, .button)
+        var presses = 0
+        item.onPress = { presses += 1 }
+        item.sendActions(for: .touchUpInside)
+        XCTAssertEqual(presses, 1)
+    }
+
+    func testTheMenuItemWithoutItsOptionalParts() throws {
+        let item = PersonalizationMenuItem(text: "Label", showArrow: false)
+        XCTAssertEqual(KitTest.fit(item, width: 402).height, 32)
+        XCTAssertEqual(KitTest.visible(UIImageView.self, in: item).count, 0)
+        XCTAssertEqual(KitTest.visible(PersonalizationBadge.self, in: item).count, 0)
+        XCTAssertEqual(KitTest.frame(try XCTUnwrap(KitTest.label("Label", in: item)), in: item), CGRect(x: 0, y: 2, width: 402, height: 28))
+    }
+
+    // MARK: - State
+
+    func testTheStateStandsInTheMiddleOfItsPaddings() throws {
+        let state = PersonalizationState(icon: PersonalizationIcons.checkCircle, title: "Title", message: "Message", actionText: "Action", theme: .success)
+        XCTAssertEqual(KitTest.fit(state, width: 402).height, 16 + 80 + 8 + 36 + 8 + 28 + 24 + 40 + 64)
+        let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: state).first)
+        XCTAssertEqual(KitTest.frame(icon, in: state), CGRect(x: 161, y: 16, width: 80, height: 80))
+        assertColor(icon.tintColor, PersonalizationColor.semanticSuccess)
+        assertText(KitTest.label("Title", in: state), 24, 36, .semibold, PersonalizationColor.textPrimary)
+        assertText(KitTest.label("Message", in: state), 18, 28, .regular, PersonalizationColor.textSecondary)
+        let button = try XCTUnwrap(buttons(state).first)
+        XCTAssertEqual(button.size, .md)
+        XCTAssertEqual(button.view, .primary)
+        XCTAssertEqual(KitTest.frame(button, in: state).midX, 201, accuracy: 0.5)
+        var taps = 0
+        state.onAction = { taps += 1 }
+        tapAll(state)
+        XCTAssertEqual(taps, 1)
+
+        state.theme = .neutral
+        assertColor(icon.tintColor, PersonalizationColor.neutralSubtle)
+    }
+
+    func testAStretchedStateCentresItsContentBetweenThePaddings() throws {
+        let state = PersonalizationState(icon: PersonalizationIcons.checkCircle, title: "Title", message: "Message", actionText: "Action")
+        KitTest.fit(state, width: 402, height: 402)
+        let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: state).first)
+        // The content of 224 in the 322 between the paddings of 16 and 64.
+        XCTAssertEqual(KitTest.frame(icon, in: state).minY, 16 + (322 - 224) / 2, accuracy: 0.5)
+    }
+
+    func testEveryPartOfTheStateIsOptional() {
+        XCTAssertEqual(KitTest.fit(PersonalizationState(title: "Title"), width: 402).height, 16 + 36 + 64)
+        XCTAssertEqual(KitTest.fit(PersonalizationState(message: "Message"), width: 402).height, 16 + 28 + 64)
+        XCTAssertEqual(KitTest.fit(PersonalizationState(actionText: "Action"), width: 402).height, 16 + 40 + 64)
+        XCTAssertEqual(KitTest.fit(PersonalizationState(icon: PersonalizationIcons.bags), width: 402).height, 16 + 80 + 64)
+    }
+
+    // MARK: - Bars
+
+    func testTheModalBarIsASlotWithPaddings() {
+        let left = UIView()
+        let right = PersonalizationButton(text: "Checkout", size: .md)
+        left.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal)
+        left.heightAnchor.constraint(equalToConstant: 56).isActive = true
+        let bar = PersonalizationModalBar(content: [left, right])
+        XCTAssertEqual(KitTest.fit(bar, width: 381).height, 88)
+        assertColor(bar.backgroundColor, PersonalizationColor.backgroundModal)
+        XCTAssertEqual(bar.layer.cornerRadius, 24)
+        XCTAssertEqual(bar.layer.maskedCorners, [.layerMinXMinYCorner, .layerMaxXMinYCorner])
+        XCTAssertEqual(KitTest.frame(left, in: bar).origin, CGPoint(x: 20, y: 16))
+        XCTAssertEqual(KitTest.frame(right, in: bar).maxX, 361)
+        XCTAssertEqual(KitTest.frame(right, in: bar).minX - KitTest.frame(left, in: bar).maxX, 20)
+        bar.content = [right]
+        XCTAssertNil(left.superview)
+    }
+
+    func testTheAlertBarIsDarkInBothThemes() throws {
+        let text = "Keep at least one channel, or we will not be able to tell you about the delivery"
+        let alert = PersonalizationAlertBar(text: text)
+        XCTAssertEqual(KitTest.fit(alert, width: 381).height, 104, "three lines of 24 and the paddings")
+        XCTAssertEqual(alert.overrideUserInterfaceStyle, .dark)
+
+        let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: alert).first)
+        XCTAssertEqual(KitTest.frame(icon, in: alert), CGRect(x: 20, y: 16, width: 48, height: 48))
+        assertColor(icon.tintColor, PersonalizationColor.semanticWarningHeavy)
+        let label = try XCTUnwrap(KitTest.label(text, in: alert))
+        assertText(label, 16, 24, .regular, PersonalizationColor.textSecondary)
+        XCTAssertEqual(KitTest.frame(label, in: alert), CGRect(x: 76, y: 16, width: 245, height: 72))
+        let cross = try XCTUnwrap(KitTest.visible(PersonalizationIconControl.self, in: alert).first)
+        XCTAssertEqual(KitTest.frame(cross, in: alert), CGRect(x: 329, y: 16, width: 32, height: 32))
+        XCTAssertEqual(cross.accessibilityLabel, "Close")
+        var closed = 0
+        alert.onClose = { closed += 1 }
+        cross.sendActions(for: .touchUpInside)
+        XCTAssertEqual(closed, 1)
+    }
+}

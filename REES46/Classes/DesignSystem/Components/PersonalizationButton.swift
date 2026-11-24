@@ -131,7 +131,16 @@ public final class PersonalizationButton: UIControl {
     }
 
     public override var isEnabled: Bool {
-        didSet { applyStyle() }
+        didSet {
+            applyStyle()
+            if isEnabled { accessibilityTraits.remove(.notEnabled) } else { accessibilityTraits.insert(.notEnabled) }
+        }
+    }
+
+    /// Подпись для VoiceOver: заданная хостом или текст кнопки.
+    public override var accessibilityLabel: String? {
+        get { super.accessibilityLabel ?? text }
+        set { super.accessibilityLabel = newValue }
     }
 
     private let stack = UIStackView()
@@ -164,6 +173,8 @@ public final class PersonalizationButton: UIControl {
 
     private func setup() {
         clipsToBounds = true
+        isAccessibilityElement = true
+        accessibilityTraits = .button
 
         stack.axis = .horizontal
         stack.alignment = .center
