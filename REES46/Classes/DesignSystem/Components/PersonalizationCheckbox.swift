@@ -16,11 +16,11 @@ public final class PersonalizationCheckbox: UIControl {
     public static let side: CGFloat = 20
 
     public var checkState: State = .unchecked {
-        didSet { setNeedsDisplay() }
+        didSet { applyState() }
     }
 
     public override var isEnabled: Bool {
-        didSet { setNeedsDisplay() }
+        didSet { applyState() }
     }
 
     /// Заливка отмеченного и частичного. `nil` — Button/Primary. Выключенный — всегда Button/Primary Disabled.
@@ -28,7 +28,7 @@ public final class PersonalizationCheckbox: UIControl {
         didSet { setNeedsDisplay() }
     }
 
-    /// Цвет галки и черты. `nil` — Text/Light Primary.
+    /// Цвет галки и черты. `nil` — Text/Light Primary. Выключенный — всегда Text/Light Hint.
     public var checkmarkColor: UIColor? {
         didSet { setNeedsDisplay() }
     }
@@ -63,6 +63,13 @@ public final class PersonalizationCheckbox: UIControl {
         setContentCompressionResistancePriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .vertical)
         addTarget(self, action: #selector(toggle), for: .touchUpInside)
+        isAccessibilityElement = true
+        applyState()
+    }
+
+    private func applyState() {
+        setNeedsDisplay()
+        accessibilityTraits = PersonalizationAccessibility.choiceTraits(selected: checkState == .checked, enabled: isEnabled)
     }
 
     public override var intrinsicContentSize: CGSize {
@@ -133,7 +140,9 @@ public final class PersonalizationCheckbox: UIControl {
     var borderColor: UIColor { uncheckedBorderColor ?? PersonalizationColor.lineInput }
 
     /// Галка и черта: заданный цвет или токен.
-    var glyphColor: UIColor { checkmarkColor ?? PersonalizationColor.textLightPrimary }
+    var glyphColor: UIColor {
+        isEnabled ? checkmarkColor ?? PersonalizationColor.textLightPrimary : PersonalizationColor.textLightHint
+    }
 
     public override func traitCollectionDidChange(_ previous: UITraitCollection?) {
         super.traitCollectionDidChange(previous)

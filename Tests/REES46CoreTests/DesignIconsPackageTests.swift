@@ -62,12 +62,14 @@ final class DesignIconsPackageTests: XCTestCase {
         view.tintColor = UIColor(red: 1, green: 0, blue: 0, alpha: 1)
         view.frame = CGRect(x: 0, y: 0, width: side, height: side)
         var bytes = [UInt8](repeating: 0, count: side * side * 4)
-        let context = try XCTUnwrap(CGContext(
-            data: &bytes, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        view.layer.render(in: context)
-        context.flush()
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            view.layer.render(in: context)
+            context.flush()
+        }
         var covered = 0
         var foreign = 0
         for pixel in 0..<(side * side) {

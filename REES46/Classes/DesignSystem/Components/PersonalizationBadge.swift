@@ -2,7 +2,8 @@ import UIKit
 
 /// Бейдж дизайн-системы.
 ///
-/// Источник: Figma Mobile SDK UI Kit, секция Badge (241:7434).
+/// Источник: Figma Mobile SDK UI Kit, секция Badge (241:7434), компонент Badge (686:6803):
+/// 3 размера x 6 видов.
 ///
 /// Внимание: типографика бейджа не совпадает со ступенями `PersonalizationTypography` —
 /// кегль берётся с одной ступени, интерлиньяж с другой (20/24, 16/20, 14/16).
@@ -22,9 +23,9 @@ public final class PersonalizationBadge: UIView {
 
         var cornerRadius: CGFloat {
             switch self {
-            case .lg: return PersonalizationRadius.buttonLg   // 10
-            case .md: return PersonalizationRadius.buttonMd   // 8
-            case .sm: return PersonalizationRadius.buttonSm   // 6
+            case .lg: return PersonalizationRadius.buttonLg   // 12
+            case .md: return PersonalizationRadius.buttonMd   // 10
+            case .sm: return PersonalizationRadius.buttonSm   // 8
             }
         }
 
@@ -41,9 +42,25 @@ public final class PersonalizationBadge: UIView {
         didSet { applyText() }
     }
 
-    /// Вид: warning — как в секции Badge, danger — бейдж скидки на карточке товара (Card/Product, 126:2263), тот же SM в цвете Semantic/Danger.
+    /// Вид: warning — по умолчанию, danger — бейдж скидки на карточке товара (Card/Product, 126:2263), тот же SM в цвете Semantic/Danger.
+    /// Текст светлый у всех, кроме secondary: у него Neutral Subtle и Text/Primary.
     public enum View {
-        case warning, danger
+        case warning, danger, primary, secondary, success, info
+
+        var backgroundColor: UIColor {
+            switch self {
+            case .warning: return PersonalizationColor.semanticWarning
+            case .danger: return PersonalizationColor.semanticDanger
+            case .primary: return PersonalizationColor.brandPrimary
+            case .secondary: return PersonalizationColor.neutralSubtle
+            case .success: return PersonalizationColor.semanticSuccess
+            case .info: return PersonalizationColor.semanticInfo
+            }
+        }
+
+        var textColor: UIColor {
+            self == .secondary ? PersonalizationColor.textPrimary : PersonalizationColor.textLightPrimary
+        }
     }
 
     public var view: View = .warning {
@@ -71,9 +88,6 @@ public final class PersonalizationBadge: UIView {
     }
 
     private func setup() {
-        backgroundColor = view == .danger
-            ? PersonalizationColor.semanticDanger
-            : PersonalizationColor.semanticWarning
         clipsToBounds = true
 
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -87,6 +101,7 @@ public final class PersonalizationBadge: UIView {
     private var insetConstraints: [NSLayoutConstraint] = []
 
     private func applyStyle() {
+        backgroundColor = view.backgroundColor
         layer.cornerRadius = size.cornerRadius
 
         NSLayoutConstraint.deactivate(insetConstraints)
@@ -115,7 +130,7 @@ public final class PersonalizationBadge: UIView {
             weight: .semibold
         )
         var attributes = style.attributes
-        attributes[.foregroundColor] = PersonalizationColor.textLightPrimary
+        attributes[.foregroundColor] = view.textColor
         label.attributedText = NSAttributedString(string: text, attributes: attributes)
     }
 }
