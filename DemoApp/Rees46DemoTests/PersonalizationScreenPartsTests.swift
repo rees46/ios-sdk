@@ -103,7 +103,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         let group = PersonalizationButtonGroup(items: [.init(icon: PersonalizationIcons.grid2x2), .init(icon: PersonalizationIcons.list)])
         title.actions = [group]
         KitTest.fit(title, width: 402)
-        XCTAssertEqual(KitTest.frame(group, in: title), CGRect(x: 402 - 40 - 4 - 78, y: 0, width: 78, height: 40))
+        XCTAssertEqual(KitTest.frame(group, in: title), CGRect(x: 280, y: 0, width: 78, height: 40), "4 before the cross")
         XCTAssertEqual(title.bounds.height, 40)
         title.actions = []
         XCTAssertNil(group.superview)
@@ -174,7 +174,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         let badge = try XCTUnwrap(KitTest.visible(PersonalizationBadge.self, in: item).first)
         XCTAssertEqual(badge.size, .md)
         XCTAssertEqual(badge.view, .primary)
-        XCTAssertEqual(KitTest.frame(badge, in: item).maxX, 370 - 16)
+        XCTAssertEqual(KitTest.frame(badge, in: item).maxX, 354)
 
         XCTAssertEqual(item.accessibilityLabel, "Label")
         XCTAssertEqual(item.accessibilityValue, "3")
@@ -197,7 +197,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
 
     func testTheStateStandsInTheMiddleOfItsPaddings() throws {
         let state = PersonalizationState(icon: PersonalizationIcons.checkCircle, title: "Title", message: "Message", actionText: "Action", theme: .success)
-        XCTAssertEqual(KitTest.fit(state, width: 402).height, 16 + 80 + 8 + 36 + 8 + 28 + 24 + 40 + 64)
+        XCTAssertEqual(KitTest.fit(state, width: 402).height, 304, "224 of the content and the paddings of 16 and 64")
         let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: state).first)
         XCTAssertEqual(KitTest.frame(icon, in: state), CGRect(x: 161, y: 16, width: 80, height: 80))
         assertColor(icon.tintColor, PersonalizationColor.semanticSuccess)
@@ -221,14 +221,14 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         KitTest.fit(state, width: 402, height: 402)
         let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: state).first)
         // The content of 224 in the 322 between the paddings of 16 and 64.
-        XCTAssertEqual(KitTest.frame(icon, in: state).minY, 16 + (322 - 224) / 2, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(icon, in: state).minY, 65, accuracy: 0.5)
     }
 
     func testEveryPartOfTheStateIsOptional() {
-        XCTAssertEqual(KitTest.fit(PersonalizationState(title: "Title"), width: 402).height, 16 + 36 + 64)
-        XCTAssertEqual(KitTest.fit(PersonalizationState(message: "Message"), width: 402).height, 16 + 28 + 64)
-        XCTAssertEqual(KitTest.fit(PersonalizationState(actionText: "Action"), width: 402).height, 16 + 40 + 64)
-        XCTAssertEqual(KitTest.fit(PersonalizationState(icon: PersonalizationIcons.bags), width: 402).height, 16 + 80 + 64)
+        XCTAssertEqual(KitTest.fit(PersonalizationState(title: "Title"), width: 402).height, 116)
+        XCTAssertEqual(KitTest.fit(PersonalizationState(message: "Message"), width: 402).height, 108)
+        XCTAssertEqual(KitTest.fit(PersonalizationState(actionText: "Action"), width: 402).height, 120)
+        XCTAssertEqual(KitTest.fit(PersonalizationState(icon: PersonalizationIcons.bags), width: 402).height, 160)
     }
 
     // MARK: - Bars

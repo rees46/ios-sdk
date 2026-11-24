@@ -37,7 +37,7 @@ final class PersonalizationDropdownTests: XCTestCase {
     func testTheContainerAndTheItemsHaveTheSizesOfTheDesign() throws {
         let menu = menu()
         let size = KitTest.fit(menu)
-        XCTAssertEqual(size.height, 4 + 32 * 3 + 2 * 2 + 4)
+        XCTAssertEqual(size.height, 108, "three items of 32, two gaps of 2 and the paddings of 4")
         XCTAssertEqual(size, menu.contentSize)
         let surface = menu.subviews[0]
         XCTAssertEqual(surface.layer.cornerRadius, 10)

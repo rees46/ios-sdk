@@ -194,14 +194,14 @@ final class PersonalizationDrawerTests: XCTestCase {
         tap("Games", in: drawer)
         let label = KitTest.label("Games", in: drawer)
         assertText(label, 20, 24, .semibold, PersonalizationColor.textPrimary)
-        XCTAssertEqual(label.map { KitTest.frame($0, in: drawer).origin }, CGPoint(x: 16 + 24 + 8, y: 16))
+        XCTAssertEqual(label.map { KitTest.frame($0, in: drawer).origin }, CGPoint(x: 48, y: 16))
         for button in buttons(drawer) {
             XCTAssertEqual(button.bounds.size, CGSize(width: 24, height: 24))
             assertColor(button.tintColor, PersonalizationColor.textPrimary)
             XCTAssertTrue(button.point(inside: CGPoint(x: -9, y: 33), with: nil), "a 44 touch target")
         }
-        XCTAssertEqual(table(drawer).frame.minY, 16 + 24 + 8)
-        XCTAssertEqual(table(drawer).frame.maxY, 700 - 16)
+        XCTAssertEqual(table(drawer).frame.minY, 48)
+        XCTAssertEqual(table(drawer).frame.maxY, 684)
     }
 
     // MARK: - Scrollbar
@@ -214,7 +214,7 @@ final class PersonalizationDrawerTests: XCTestCase {
         let bar = KitTest.views(PersonalizationDrawer.Scrollbar.self, in: long)[0]
         XCTAssertFalse(bar.isHidden)
         XCTAssertEqual(bar.frame, CGRect(x: 386, y: 48, width: 10, height: 400))
-        XCTAssertEqual(bar.thumb.frame, CGRect(x: 2, y: 2, width: 6, height: 396 * 400 / 1600))
+        XCTAssertEqual(bar.thumb.frame, CGRect(x: 2, y: 2, width: 6, height: 99))
         XCTAssertEqual(bar.layer.cornerRadius, 5)
         assertColor(bar.backgroundColor, PersonalizationColor.lineGenericSubtle)
         assertColor(bar.thumb.backgroundColor, PersonalizationColor.lineGeneric)
