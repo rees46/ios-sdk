@@ -3,10 +3,14 @@ import UIKit
 /// Поле ввода дизайн-системы.
 ///
 /// Источник: Figma Mobile SDK UI Kit, секция Input (167:3746), фрейм Input Field (205:10194).
-/// Матрица: 3 размера x 4 состояния x 3 типа.
+/// Матрица: 3 размера x 5 состояний x 4 типа и поле пароля.
 ///
 /// Состояния из макета не задаются снаружи, а выводятся из самого поля:
 /// Default — пусто, Filled — есть текст, Focus — поле в фокусе, Disabled — `isEnabled`.
+/// Снаружи только Danger: рамка, подпись и сообщение цвета Semantic/Danger.
+///
+/// Подпись над полем (`label`) и сообщение под ним (`message`) — `PersonalizationFieldLabel`
+/// и `PersonalizationFieldMessage` того же размера.
 public final class PersonalizationInputField: UIView {
 
     public enum Size {
@@ -75,10 +79,21 @@ public final class PersonalizationInputField: UIView {
             case .md, .sm: return 24
             }
         }
+
+        /// Подпись и сообщение поля: 18/24, 16/20 и 14/16.
+        func captionStyle(_ weight: UIFont.Weight) -> PersonalizationTextStyle {
+            switch self {
+            case .lg: return PersonalizationTextStyle(size: 18, lineHeight: 24, tracking: PersonalizationTypography.lgDefault.tracking, weight: weight)
+            case .md: return PersonalizationTextStyle(size: 16, lineHeight: 20, tracking: PersonalizationTypography.baseDefault.tracking, weight: weight)
+            case .sm: return PersonalizationTextStyle(size: 14, lineHeight: 16, tracking: PersonalizationTypography.smDefault.tracking, weight: weight)
+            }
+        }
     }
 
+    /// Number — число с кнопками «меньше» и «больше» по краям, password — скрытый текст
+    /// с глазом, который его показывает.
     public enum FieldType {
-        case search, input, select
+        case search, input, select, number, password
     }
 
     public var text: String? {
@@ -93,12 +108,33 @@ public final class PersonalizationInputField: UIView {
         didSet { applyStateStyle() }
     }
 
+    /// Подпись над полем. `nil` или пустая — без неё.
+    public var label: String? {
+        didSet { applyCaptions() }
+    }
+
+    /// Сообщение под полем. `nil` или пустое — без него.
+    public var message: String? {
+        didSet { applyCaptions() }
+    }
+
+    /// Ошибка: рамка, подпись и сообщение цвета Semantic/Danger. У выключенного поля не видна.
+    public var danger: Bool = false {
+        didSet {
+            applyStateStyle()
+            applyCaptions()
+        }
+    }
+
     public var size: Size = .lg {
         didSet { applyAll() }
     }
 
     public var type: FieldType = .search {
-        didSet { applyAll() }
+        didSet {
+            leave(oldValue)
+            applyAll()
+        }
     }
 
     public override var isUserInteractionEnabled: Bool {
@@ -110,8 +146,34 @@ public final class PersonalizationInputField: UIView {
         didSet {
             textField.isEnabled = isEnabled
             applyStateStyle()
+            applyCaptions()
         }
     }
+
+    /// Число типа Number; `nil` — поле пустое. Заданное снаружи приводится к границам
+    /// и `onNumberChange` не зовёт.
+    public var number: Double? {
+        get { Self.number(from: textField.text) }
+        set { text = newValue.map { Self.string(from: clamped($0)) } }
+    }
+
+    /// Наименьшее число типа Number. `nil` — без границы.
+    public var minimum: Double? {
+        didSet { applyNumberLimits() }
+    }
+
+    /// Наибольшее число типа Number. `nil` — без границы.
+    public var maximum: Double? {
+        didSet { applyNumberLimits() }
+    }
+
+    /// Шаг кнопок типа Number.
+    public var step: Double = 1 {
+        didSet { applyNumberLimits() }
+    }
+
+    /// Показан ли пароль.
+    public private(set) var isPasswordVisible = false
 
     /// Нажатие на крестик у типа Search. Не задан — поле просто очищается.
     public var onClear: (() -> Void)?
@@ -122,20 +184,46 @@ public final class PersonalizationInputField: UIView {
     /// Текст изменился.
     public var onTextChange: ((String) -> Void)?
 
+    /// Число типа Number изменилось — кнопками или вводом. Введённое за границами приводится
+    /// к ним, когда поле теряет фокус. Пустое поле — `nil`.
+    public var onNumberChange: ((Double?) -> Void)?
+
+    /// Подписи кнопок для VoiceOver.
+    public var clearLabel: String? = "Clear" { didSet { applyAccessibility() } }
+    public var decreaseLabel: String? = "Decrease" { didSet { applyAccessibility() } }
+    public var increaseLabel: String? = "Increase" { didSet { applyAccessibility() } }
+    public var showPasswordLabel: String? = "Show password" { didSet { applyAccessibility() } }
+    public var hidePasswordLabel: String? = "Hide password" { didSet { applyAccessibility() } }
+
     /// Само поле ввода: отдано наружу, чтобы можно было задать клавиатуру и делегата.
     public let textField = UITextField()
 
+    private let column = UIStackView()
+    private let fieldLabel = PersonalizationFieldLabel()
+    private let fieldMessage = PersonalizationFieldMessage()
+    /// Сама рамка: фон, скругление и содержимое. Подпись и сообщение стоят вне её.
+    private let box = UIView()
     private let stack = UIStackView()
-    private let startIcon = UIImageView()
-    private let endButton = UIButton(type: .system)
+    private let startControl = PersonalizationIconControl(icon: nil, side: 32)
+    private let endControl = PersonalizationIconControl(icon: nil, side: 32)
+    private let selectTap = UITapGestureRecognizer()
     private var stackInsets: [NSLayoutConstraint] = []
-    private var iconConstraints: [NSLayoutConstraint] = []
 
-    public init(size: Size = .lg, type: FieldType = .search, placeholder: String? = nil) {
+    public init(
+        size: Size = .lg,
+        type: FieldType = .search,
+        placeholder: String? = nil,
+        label: String? = nil,
+        message: String? = nil,
+        danger: Bool = false
+    ) {
         super.init(frame: .zero)
         self.size = size
         self.type = type
         self.placeholder = placeholder
+        self.label = label
+        self.message = message
+        self.danger = danger
         setup()
     }
 
@@ -145,29 +233,41 @@ public final class PersonalizationInputField: UIView {
     }
 
     private func setup() {
-        clipsToBounds = true
-        layer.borderWidth = 1
+        column.axis = .vertical
+        column.alignment = .fill
+        column.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(column)
+        NSLayoutConstraint.activate([
+            column.topAnchor.constraint(equalTo: topAnchor),
+            column.bottomAnchor.constraint(equalTo: bottomAnchor),
+            column.leadingAnchor.constraint(equalTo: leadingAnchor),
+            column.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
+        [fieldLabel, box, fieldMessage].forEach(column.addArrangedSubview)
+
+        box.clipsToBounds = true
+        box.layer.borderWidth = 1
 
         stack.axis = .horizontal
         stack.alignment = .center
         stack.spacing = PersonalizationSpacing.md  // 8
         stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
+        box.addSubview(stack)
 
-        startIcon.contentMode = .scaleAspectFit
         textField.borderStyle = .none
         textField.setContentHuggingPriority(.defaultLow, for: .horizontal)
         textField.addTarget(self, action: #selector(editingChanged), for: .editingChanged)
         textField.addTarget(self, action: #selector(focusChanged), for: .editingDidBegin)
         textField.addTarget(self, action: #selector(focusChanged), for: .editingDidEnd)
-        endButton.addTarget(self, action: #selector(endTapped), for: .touchUpInside)
+        startControl.onTap = { [weak self] in self?.startTapped() }
+        endControl.onTap = { [weak self] in self?.endTapped() }
 
-        stack.addArrangedSubview(startIcon)
+        stack.addArrangedSubview(startControl)
         stack.addArrangedSubview(textField)
-        stack.addArrangedSubview(endButton)
+        stack.addArrangedSubview(endControl)
 
-        let tap = UITapGestureRecognizer(target: self, action: #selector(selectTapped))
-        addGestureRecognizer(tap)
+        selectTap.addTarget(self, action: #selector(selectTapped))
+        box.addGestureRecognizer(selectTap)
 
         applyAll()
     }
@@ -175,13 +275,23 @@ public final class PersonalizationInputField: UIView {
     @objc private func editingChanged() {
         applyStateStyle()
         onTextChange?(textField.text ?? "")
+        if type == .number { onNumberChange?(number) }
     }
 
     @objc private func focusChanged() {
+        // Введённое руками приводится к границам, когда ввод закончен: пока набирают «12»,
+        // первая цифра может быть меньше наименьшего.
+        if type == .number, !textField.isFirstResponder, let typed = number, clamped(typed) != typed {
+            change(to: typed)
+        }
         applyStateStyle()
     }
 
-    @objc private func endTapped() {
+    private func startTapped() {
+        if type == .number { move(by: -step) }
+    }
+
+    private func endTapped() {
         switch type {
         case .search:
             textField.text = ""
@@ -189,51 +299,123 @@ public final class PersonalizationInputField: UIView {
             // дошла до `onTextChange` тем же путём, что и ввод.
             textField.sendActions(for: .editingChanged)
             onClear?()
-        case .select:
-            onSelectTap?()
-        case .input:
+        case .number:
+            move(by: step)
+        case .password:
+            isPasswordVisible.toggle()
+            applyContent()
+            applyStateStyle()
+        case .select, .input:
             break
         }
     }
 
     @objc private func selectTapped() {
-        guard type == .select else { return }
+        guard type == .select, isEnabled else { return }
         onSelectTap?()
     }
 
-    private func applyAll() {
+    // MARK: - Число
+
+    private func move(by delta: Double) {
+        // Пустое поле считается нулём: первый шаг даёт его же или ближайшую границу.
+        change(to: (number ?? 0) + delta)
+    }
+
+    /// Ставит число, приведённое к границам, тем же путём, что и ввод.
+    private func change(to value: Double) {
+        textField.text = Self.string(from: clamped(value))
+        textField.sendActions(for: .editingChanged)
+    }
+
+    private func clamped(_ value: Double) -> Double {
+        // Верхняя граница последней: при перепутанных границах число не выйдет за наибольшее.
+        min(max(value, minimum ?? value), maximum ?? .greatestFiniteMagnitude)
+    }
+
+    private func applyNumberLimits() {
+        guard type == .number else { return }
         applyContent()
         applyStateStyle()
     }
 
-    private func applyContent() {
-        layer.cornerRadius = size.cornerRadius
+    private var canDecrease: Bool { minimum.map { (number ?? 0) > $0 } ?? true }
+    private var canIncrease: Bool { maximum.map { (number ?? 0) < $0 } ?? true }
 
-        startIcon.isHidden = type != .search
-        startIcon.image = PersonalizationIcons.magnifier
-        switch type {
-        case .select: endButton.setImage(PersonalizationIcons.angleDown, for: .normal)
-        case .search: endButton.setImage(PersonalizationIcons.cross, for: .normal)
-        case .input: endButton.setImage(nil, for: .normal)
+    private static func number(from text: String?) -> Double? {
+        guard let text, let value = Double(text.replacingOccurrences(of: ",", with: ".")), value.isFinite else { return nil }
+        return value
+    }
+
+    /// Целое — без дробной части, дробное — до шести знаков с разделителем языка устройства.
+    private static func string(from value: Double) -> String {
+        let formatter = NumberFormatter()
+        // Цифры всегда латинские: их же разбирает `number(from:)`; разделитель — языка устройства.
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.decimalSeparator = Locale.current.decimalSeparator ?? "."
+        formatter.usesGroupingSeparator = false
+        formatter.maximumFractionDigits = 6
+        return formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+    }
+
+    // MARK: - Вид
+
+    private func applyAll() {
+        applyContent()
+        applyStateStyle()
+        applyCaptions()
+    }
+
+    /// Снимает то, что тип ставил полю ввода сам: чужие настройки хоста не трогаются.
+    private func leave(_ previous: FieldType) {
+        guard previous != type else { return }
+        if previous == .password {
+            isPasswordVisible = false
+            textField.isSecureTextEntry = false
         }
+        if previous == .number { textField.keyboardType = .default }
+    }
 
-        // Select — не поле ввода: текст не редактируется, нажатие ловит контейнер.
+    private func applyContent() {
+        box.layer.cornerRadius = size.cornerRadius
+
+        startControl.side = size.iconSize
+        endControl.side = size.iconSize
+        switch type {
+        case .search:
+            startControl.icon = PersonalizationIcons.magnifier
+            endControl.icon = PersonalizationIcons.cross
+        case .select:
+            startControl.icon = nil
+            endControl.icon = PersonalizationIcons.angleDown
+        case .number:
+            startControl.icon = PersonalizationIcons.minusLarge
+            endControl.icon = PersonalizationIcons.plusLarge
+            textField.keyboardType = keyboardForNumber
+        case .password:
+            startControl.icon = nil
+            endControl.icon = PersonalizationIcons.eyeSlash
+            textField.isSecureTextEntry = !isPasswordVisible
+        case .input:
+            startControl.icon = nil
+            endControl.icon = nil
+        }
+        startControl.isHidden = startControl.icon == nil
+        // Лупа — рисунок, а не кнопка: нажатие на неё достаётся полю.
+        startControl.isUserInteractionEnabled = type == .number
+
+        // Select — не поле ввода: текст не редактируется, нажатие ловит контейнер. У остальных
+        // типов распознаватель выключен: иначе он отменял бы касания кнопок внутри рамки.
         textField.isUserInteractionEnabled = type != .select
-
-        NSLayoutConstraint.deactivate(iconConstraints)
-        iconConstraints = [
-            startIcon.widthAnchor.constraint(equalToConstant: size.iconSize),
-            startIcon.heightAnchor.constraint(equalToConstant: size.iconSize),
-            endButton.widthAnchor.constraint(equalToConstant: size.iconSize),
-            endButton.heightAnchor.constraint(equalToConstant: size.iconSize)
-        ]
-        NSLayoutConstraint.activate(iconConstraints)
+        endControl.isUserInteractionEnabled = type != .select
+        selectTap.isEnabled = type == .select
 
         let vertical = size.paddingVertical
         let leading: CGFloat
         let trailing: CGFloat
         switch type {
-        case .search:
+        case .search, .number:
             leading = vertical
             trailing = vertical
         case .input:
@@ -242,51 +424,103 @@ public final class PersonalizationInputField: UIView {
         case .select:
             leading = size.paddingSelectStart
             trailing = vertical
+        case .password:
+            // В макете поля пароля нет: слева как у Input, справа как у полей с иконкой.
+            leading = size.paddingInput
+            trailing = vertical
         }
 
         NSLayoutConstraint.deactivate(stackInsets)
         stackInsets = [
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: vertical),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -vertical),
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: leading),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -trailing)
+            stack.topAnchor.constraint(equalTo: box.topAnchor, constant: vertical),
+            stack.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -vertical),
+            stack.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: leading),
+            stack.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -trailing)
         ]
         NSLayoutConstraint.activate(stackInsets)
+    }
+
+    private var keyboardForNumber: UIKeyboardType {
+        if (minimum ?? 0) < 0 { return .numbersAndPunctuation }
+        return step.rounded() == step ? .numberPad : .decimalPad
     }
 
     private func applyStateStyle() {
         let filled = !(textField.text ?? "").isEmpty
         // Крестик — это очистка, поэтому он появляется только когда есть что чистить.
         switch type {
-        case .select: endButton.isHidden = false
-        case .search: endButton.isHidden = !(filled && isEnabled)
-        case .input: endButton.isHidden = true
+        case .search: endControl.isHidden = !(filled && isEnabled)
+        case .select, .number, .password: endControl.isHidden = false
+        case .input: endControl.isHidden = true
+        }
+        startControl.isEnabled = isEnabled && canDecrease
+        endControl.isEnabled = isEnabled && (type != .number || canIncrease)
+
+        // Лупа всегда Text/Secondary; крестик, стрелка и глаз — Text/Hint, глаз показанного
+        // пароля — Text/Brand; плюс и минус — Text/Secondary, пока на них можно нажать.
+        let hint = PersonalizationColor.textHint
+        let secondary = PersonalizationColor.textSecondary
+        startControl.tintColor = type == .number && !startControl.isEnabled ? hint : secondary
+        switch type {
+        case .number: endControl.tintColor = endControl.isEnabled ? secondary : hint
+        case .password: endControl.tintColor = isPasswordVisible && isEnabled ? PersonalizationColor.textBrand : hint
+        case .search, .select, .input: endControl.tintColor = hint
         }
 
-        let foreground = filled && isEnabled
-            ? PersonalizationColor.textPrimary
-            : PersonalizationColor.textHint
-        // В макете иконка идёт в цвет текста: серая в Default и Disabled, тёмная в Filled.
-        startIcon.tintColor = foreground
-        endButton.tintColor = foreground
-
         var attributes = fieldAttributes()
-        attributes[.foregroundColor] = foreground
+        attributes[.foregroundColor] = filled && isEnabled ? PersonalizationColor.textPrimary : hint
         textField.defaultTextAttributes = attributes
         if let placeholder {
-            var hint = fieldAttributes()
-            hint[.foregroundColor] = PersonalizationColor.textHint
-            textField.attributedPlaceholder = NSAttributedString(string: placeholder, attributes: hint)
+            var placeholderAttributes = fieldAttributes()
+            placeholderAttributes[.foregroundColor] = hint
+            textField.attributedPlaceholder = NSAttributedString(string: placeholder, attributes: placeholderAttributes)
         } else {
             textField.attributedPlaceholder = nil
         }
 
-        backgroundColor = isEnabled
+        box.backgroundColor = isEnabled
             ? PersonalizationColor.backgroundInput
             : PersonalizationColor.backgroundInputDisabled
-        layer.borderColor = (textField.isFirstResponder && isEnabled
-            ? PersonalizationColor.lineInputFocus
-            : PersonalizationColor.lineInput).cgColor
+        box.layer.borderColor = borderColor.resolvedColor(with: traitCollection).cgColor
+        applyAccessibility()
+    }
+
+    /// Рамка в текущем состоянии: ошибка видна и в фокусе, у выключенного поля рамка обычная.
+    private var borderColor: UIColor {
+        guard isEnabled else { return PersonalizationColor.lineInput }
+        if danger { return PersonalizationColor.semanticDanger }
+        return textField.isFirstResponder ? PersonalizationColor.lineInputFocus : PersonalizationColor.lineInput
+    }
+
+    private func applyCaptions() {
+        let state: PersonalizationFieldState = isEnabled ? (danger ? .danger : .normal) : .disabled
+        fieldLabel.size = size
+        fieldLabel.state = state
+        fieldLabel.text = label
+        fieldLabel.isHidden = (label ?? "").isEmpty
+        fieldMessage.size = size
+        fieldMessage.state = state
+        fieldMessage.text = message
+        fieldMessage.isHidden = (message ?? "").isEmpty
+        applyAccessibility()
+    }
+
+    private func applyAccessibility() {
+        let caption = (label ?? "").isEmpty ? nil : label
+        textField.accessibilityLabel = caption
+        startControl.isAccessibilityElement = type == .number
+        startControl.accessibilityLabel = decreaseLabel
+        switch type {
+        case .search: endControl.accessibilityLabel = clearLabel
+        case .number: endControl.accessibilityLabel = increaseLabel
+        case .password: endControl.accessibilityLabel = isPasswordVisible ? hidePasswordLabel : showPasswordLabel
+        case .select, .input: endControl.accessibilityLabel = nil
+        }
+        // Select целиком — кнопка: подпись и выбранное значение.
+        box.isAccessibilityElement = type == .select
+        box.accessibilityLabel = caption ?? placeholder
+        box.accessibilityValue = textField.text
+        box.accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
     }
 
     /// Атрибуты стиля рассчитаны на многострочный `UILabel`: `baselineOffset` там
@@ -296,6 +530,12 @@ public final class PersonalizationInputField: UIView {
     private func fieldAttributes() -> [NSAttributedString.Key: Any] {
         var attributes = size.textStyle.attributes
         attributes.removeValue(forKey: .baselineOffset)
+        if type == .number {
+            // Число стоит по центру; выравнивание живёт в абзаце.
+            let paragraph = (size.textStyle.paragraphStyle.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+            paragraph.alignment = .center
+            attributes[.paragraphStyle] = paragraph
+        }
         return attributes
     }
 
