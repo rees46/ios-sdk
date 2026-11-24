@@ -38,12 +38,15 @@ public final class PersonalizationRatingFull: UIView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         stars.setContentHuggingPriority(.required, for: .horizontal)
+        let hug = stack.trailingAnchor.constraint(equalTo: trailingAnchor)
+        hug.priority = .defaultLow
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             // Строка прижата к началу: если хост растянет компонент, числа не разъедутся.
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor)
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            hug
         ])
         isAccessibilityElement = true
         accessibilityTraits = .staticText

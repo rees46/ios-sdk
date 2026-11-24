@@ -89,11 +89,15 @@ public final class PersonalizationStatus: UIView {
         stack.spacing = PersonalizationSpacing.sm  // 4
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
+        // Своя ширина — по содержимому; растянутый хостом статус держит его у начала.
+        let hug = stack.trailingAnchor.constraint(equalTo: trailingAnchor)
+        hug.priority = .defaultLow
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor)
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            hug
         ])
         dot.backgroundColor = status.color
         isAccessibilityElement = true
