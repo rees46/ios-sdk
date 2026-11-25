@@ -221,6 +221,172 @@ final class PersonalizationCartAndOrdersTests: XCTestCase {
         item.oldPrice = nil
         XCTAssertNil(KitTest.label("$ 1 550 000 000", in: item))
     }
+
+    // MARK: - Order product
+
+    func testTheOrderProductHasTheSizesOfTheDesign() throws {
+        let product = PersonalizationOrderProduct(price: "$ 500", badgeText: "2 pcs")
+        XCTAssertEqual(KitTest.fit(product), CGSize(width: 100, height: 128))
+        XCTAssertEqual(KitTest.frame(product.image, in: product), CGRect(x: 0, y: 0, width: 100, height: 100))
+        XCTAssertEqual(product.image.layer.cornerRadius, 8)
+        let badge = try XCTUnwrap(KitTest.visible(PersonalizationBadge.self, in: product).first)
+        XCTAssertEqual(badge.size, .sm)
+        XCTAssertEqual(badge.view, .secondary)
+        XCTAssertEqual(KitTest.frame(badge, in: product).minX, 4, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(badge, in: product).maxY, 96, accuracy: 0.5)
+        assertText(KitTest.label("$ 500", in: product), 16, 24, .semibold, PersonalizationColor.textPrimary)
+        XCTAssertEqual(product.accessibilityLabel, "2 pcs, $ 500")
+
+        product.badgeText = nil
+        XCTAssertEqual(KitTest.visible(PersonalizationBadge.self, in: product).count, 0)
+    }
+
+    func testTheOrderProductTakesTouchesOnlyWithACallback() {
+        let product = PersonalizationOrderProduct(price: "$ 500")
+        KitTest.fit(product)
+        XCTAssertFalse(product.point(inside: CGPoint(x: 50, y: 50), with: nil))
+        XCTAssertEqual(product.accessibilityTraits, .staticText)
+        var taps = 0
+        product.onTap = { taps += 1 }
+        XCTAssertTrue(product.point(inside: CGPoint(x: 50, y: 50), with: nil))
+        XCTAssertEqual(product.accessibilityTraits, .button)
+        product.sendActions(for: .touchUpInside)
+        XCTAssertEqual(taps, 1)
+    }
+
+    // MARK: - Order card
+
+    private func orderCard(_ products: Int = 4) -> PersonalizationOrderCard {
+        let card = PersonalizationOrderCard()
+        card.title = "Order info"
+        card.delivery = "Delivery info"
+        card.actionText = "Rate the products"
+        card.onAction = {}
+        card.products = (0..<products).map { .init(image: .image(UIImage()), badgeText: "\($0 + 1) pcs", price: "$ \($0)") }
+        return card
+    }
+
+    func testTheOrderCardHasTheSizesOfTheDesign() throws {
+        let card = orderCard()
+        XCTAssertEqual(KitTest.fit(card, width: 360).height, 270, accuracy: 0.5)
+        XCTAssertEqual(card.layer.cornerRadius, 16)
+        XCTAssertEqual(card.layer.borderWidth, 1)
+        XCTAssertTrue(card.clipsToBounds)
+        XCTAssertNil(card.backgroundColor, "no fill")
+        let title = try XCTUnwrap(KitTest.label("Order info", in: card))
+        let delivery = try XCTUnwrap(KitTest.label("Delivery info", in: card))
+        assertText(title, 20, 28, .semibold, PersonalizationColor.textPrimary)
+        assertText(delivery, 16, 20, .regular, PersonalizationColor.textPrimary)
+        XCTAssertEqual(KitTest.frame(title, in: card).origin, CGPoint(x: 32, y: 12))
+        XCTAssertEqual(KitTest.frame(delivery, in: card).minY, 40, accuracy: 0.5)
+
+        let products = KitTest.views(PersonalizationOrderProduct.self, in: card)
+        XCTAssertEqual(KitTest.frame(products[0], in: card).origin, CGPoint(x: 16, y: 72))
+        XCTAssertEqual(KitTest.frame(products[1], in: card).minX, 120, accuracy: 0.5)
+        let scroll = KitTest.views(UIScrollView.self, in: card)[0]
+        XCTAssertEqual(KitTest.frame(scroll, in: card).maxX, 360, accuracy: 0.5, "under the border to the edge")
+        XCTAssertEqual(scroll.contentSize.width, 16 + 412 + 16, accuracy: 0.5)
+        let button = try XCTUnwrap(buttons(card).first)
+        XCTAssertEqual(KitTest.frame(button, in: card), CGRect(x: 16, y: 214, width: 328, height: 40))
+        XCTAssertEqual(button.view, .primary)
+        XCTAssertEqual(button.size, .md)
+    }
+
+    func testTheBarOfTheOrderCardHasTheColourOfTheStatusAndTheHeightOfTheHeading() {
+        let colors: [(PersonalizationOrderCard.Status, UIColor)] = [
+            (.neutral, PersonalizationColor.neutralSubtle), (.info, PersonalizationColor.semanticInfo),
+            (.success, PersonalizationColor.semanticSuccess), (.warning, PersonalizationColor.semanticWarning),
+            (.danger, PersonalizationColor.semanticDanger)
+        ]
+        let card = orderCard()
+        card.title = String(repeating: "Expected on the 7th of October ", count: 3)
+        KitTest.fit(card, width: 360)
+        let bar = KitTest.views(UIView.self, in: card).first { $0.bounds.width == 4 && $0.layer.cornerRadius == 2 }
+        XCTAssertEqual(card.status, .neutral)
+        XCTAssertGreaterThan(bar?.bounds.height ?? 0, 48, "as tall as a title of several lines")
+        for (status, color) in colors {
+            card.status = status
+            assertColor(bar?.backgroundColor, color, "\(status)")
+        }
+    }
+
+    func testThePartsOfTheOrderCardThatHaveNothingToShowAreHidden() {
+        let card = orderCard(0)
+        card.delivery = nil
+        card.onAction = nil
+        XCTAssertEqual(KitTest.fit(card, width: 360).height, 12 + 28 + 16, accuracy: 0.5)
+        XCTAssertEqual(buttons(card).count, 0)
+    }
+
+    func testTheCallbacksOfTheOrderCard() throws {
+        var log: [String] = []
+        let card = orderCard()
+        let gesture = try XCTUnwrap(tap(card))
+        XCTAssertFalse(gesture.isEnabled)
+        card.onTap = { log.append("card") }
+        XCTAssertTrue(gesture.isEnabled)
+        card.onAction = { log.append("action") }
+        KitTest.fit(card, width: 360)
+        let products = KitTest.views(PersonalizationOrderProduct.self, in: card)
+        XCTAssertFalse(products[1].point(inside: CGPoint(x: 10, y: 10), with: nil), "goes to the card")
+        card.onProductTap = { log.append("product \($0)") }
+        XCTAssertTrue(products[1].point(inside: CGPoint(x: 10, y: 10), with: nil))
+        products[1].sendActions(for: .touchUpInside)
+        buttons(card)[0].sendActions(for: .touchUpInside)
+        XCTAssertEqual(log, ["product 1", "action"])
+        let touch = ControlTouch()
+        touch.hit = products[0]
+        XCTAssertFalse(card.gestureRecognizer(gesture, shouldReceive: touch))
+        touch.hit = card
+        XCTAssertTrue(card.gestureRecognizer(gesture, shouldReceive: touch))
+    }
+
+    func testTheHostLoadsThePicturesOfTheProducts() {
+        let card = PersonalizationOrderCard()
+        var loaded: [String] = []
+        card.products = [.init(image: .url("a")), .init(image: .image(UIImage())), .init()]
+        card.imageLoader = { _, url in loaded.append(url) }
+        XCTAssertEqual(loaded, ["a"])
+        let images = KitTest.views(PersonalizationOrderProduct.self, in: card).map(\.image.imageView.image)
+        XCTAssertNil(images[0])
+        XCTAssertNotNil(images[1])
+        XCTAssertNil(images[2])
+        card.products = [.init(image: .url("b"))]
+        XCTAssertEqual(loaded, ["a", "b"])
+    }
+
+    // MARK: - Profile card
+
+    func testTheProfileCard() throws {
+        let card = PersonalizationProfileCard(name: "User Name", details: "+7 (123) 123-45-67")
+        card.avatar.initials = "UN"
+        XCTAssertEqual(KitTest.fit(card, width: 402).height, 80)
+        XCTAssertEqual(card.avatar.size, .lg)
+        XCTAssertEqual(KitTest.frame(card.avatar, in: card), CGRect(x: 0, y: 0, width: 80, height: 80))
+        XCTAssertEqual(buttons(card).count, 0, "no callback, no button")
+        let name = try XCTUnwrap(KitTest.label("User Name", in: card))
+        let details = try XCTUnwrap(KitTest.label("+7 (123) 123-45-67", in: card))
+        assertText(name, 20, 32, .semibold, PersonalizationColor.textPrimary)
+        assertText(details, 14, 20, .regular, PersonalizationColor.textHint)
+        XCTAssertEqual(KitTest.frame(name, in: card).minX, 96, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(name, in: card).minY, 14, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(details, in: card).minY, 46, accuracy: 0.5)
+    }
+
+    func testTheEditButtonOfTheProfileCardComesWithItsCallback() throws {
+        let card = PersonalizationProfileCard(name: "User Name")
+        var edits = 0
+        card.onEdit = { edits += 1 }
+        KitTest.fit(card, width: 402)
+        let button = try XCTUnwrap(buttons(card).first)
+        XCTAssertEqual(KitTest.frame(button, in: card), CGRect(x: 362, y: 20, width: 40, height: 40))
+        XCTAssertEqual(button.iconStart, PersonalizationIcons.penPaper)
+        assertColor(icon(button)?.tintColor, PersonalizationColor.textPrimary)
+        XCTAssertEqual(button.accessibilityLabel, "Edit")
+        button.sendActions(for: .touchUpInside)
+        XCTAssertEqual(edits, 1)
+        XCTAssertEqual(KitTest.texts(in: card), ["User Name"])
+    }
 }
 
 /// A touch on a set view.
