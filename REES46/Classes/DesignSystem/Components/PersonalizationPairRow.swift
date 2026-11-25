@@ -3,8 +3,9 @@ import UIKit
 /// Ряд из двух частей, который не сжимает их, а переносит вторую на следующую строку, когда
 /// вместе они не влезают: цена со старой ценой, кнопки карточки корзины, имя с датой.
 ///
-/// Решение принимается по естественным ширинам частей на каждой раскладке. Скрытая часть места
-/// не держит; после смены текстов и видимости нужен `update()`.
+/// Решение принимается по естественным ширинам частей на каждой раскладке, своя ширина ряда —
+/// обе части в строку. Скрытая часть места не держит; после смены текстов и видимости нужен
+/// `update()`.
 final class PersonalizationPairRow: UIView {
 
     enum Placement {
@@ -56,10 +57,12 @@ final class PersonalizationPairRow: UIView {
         self.alignment = alignment
         self.wrappedToEnd = wrappedToEnd
         super.init(frame: .zero)
+        setContentCompressionResistancePriority(UILayoutPriority(500), for: .horizontal)
         for view in [first, second] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
+        limitLabels()
         apply(wraps: false)
     }
 
@@ -69,17 +72,38 @@ final class PersonalizationPairRow: UIView {
     /// Части поменяли текст или видимость.
     func update() {
         apply(wraps: bounds.width > 0 && needsWrap(bounds.width))
+        invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
 
+    override var intrinsicContentSize: CGSize {
+        CGSize(width: naturalWidth, height: UIView.noIntrinsicMetric)
+    }
+
     override func layoutSubviews() {
+        limitLabels()
         if bounds.width > 0 { apply(wraps: needsWrap(bounds.width)) }
         super.layoutSubviews()
     }
 
+    /// Подписи переносятся по ширине ряда. Сами они берут свою прошлую ширину и после узкой
+    /// раскладки остались бы узкими.
+    private func limitLabels() {
+        let width = bounds.width > 0 ? bounds.width : 10_000
+        let parts = [first, second].flatMap { ($0 as? UIStackView)?.arrangedSubviews ?? [$0] }
+        for case let label as UILabel in parts where label.preferredMaxLayoutWidth != width {
+            label.preferredMaxLayoutWidth = width
+        }
+    }
+
     private func needsWrap(_ width: CGFloat) -> Bool {
         guard !first.isHidden, !second.isHidden else { return false }
-        return naturalWidth(first) + gap + naturalWidth(second) > width + 0.5
+        return naturalWidth > width + 0.5
+    }
+
+    private var naturalWidth: CGFloat {
+        let widths = [first, second].filter { !$0.isHidden }.map(naturalWidth)
+        return widths.reduce(0, +) + (widths.count > 1 ? gap : 0)
     }
 
     private func naturalWidth(_ view: UIView) -> CGFloat {
@@ -110,10 +134,8 @@ final class PersonalizationPairRow: UIView {
         case .start:
             result.append(second.leadingAnchor.constraint(equalTo: first.trailingAnchor, constant: gap))
             result.append(second.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor))
-            result.append(weak(second.trailingAnchor.constraint(equalTo: trailingAnchor)))
         case .spaceBetween:
             result.append(second.leadingAnchor.constraint(greaterThanOrEqualTo: first.trailingAnchor, constant: gap))
-            result.append(weak(second.leadingAnchor.constraint(equalTo: first.trailingAnchor, constant: gap)))
             result.append(second.trailingAnchor.constraint(equalTo: trailingAnchor))
         }
         switch alignment {
@@ -149,24 +171,18 @@ final class PersonalizationPairRow: UIView {
         return [
             view.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
             view.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
-            edge,
-            weak(view.widthAnchor.constraint(equalTo: widthAnchor))
+            edge
         ] + hugging([view])
     }
 
-    /// Своя ширина ряда — по содержимому, когда его никто не растягивает.
-    private func weak(_ constraint: NSLayoutConstraint) -> NSLayoutConstraint {
-        constraint.priority = UILayoutPriority(1)
-        return constraint
-    }
-
-    /// Высота ряда — по самой высокой части.
+    /// Высота ряда — по самой высокой части. Остальные при этом сохраняют свою высоту, поэтому
+    /// слабее всего, что держит высоту части, но сильнее свободного места рядом.
     private func hugging(_ views: [UIView]) -> [NSLayoutConstraint] {
         views.flatMap { view -> [NSLayoutConstraint] in
             let top = view.topAnchor.constraint(equalTo: topAnchor)
             let bottom = view.bottomAnchor.constraint(equalTo: bottomAnchor)
-            top.priority = .defaultLow
-            bottom.priority = .defaultLow
+            top.priority = UILayoutPriority(2)
+            bottom.priority = UILayoutPriority(2)
             return [
                 view.topAnchor.constraint(greaterThanOrEqualTo: topAnchor),
                 view.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor),

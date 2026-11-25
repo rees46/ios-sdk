@@ -90,12 +90,14 @@ final class PersonalizationPhotoPager: UIView {
     }
 
     override func layoutSubviews() {
-        super.layoutSubviews()
         if bounds.size != laidOutSize {
             laidOutSize = bounds.size
-            flow.invalidateLayout()
+            // Раскладка не принимает пустой размер. Размер по делегату после смены своего
+            // размера она не переспрашивает, поэтому он задан здесь.
+            flow.itemSize = CGSize(width: max(bounds.width, 1), height: max(bounds.height, 1))
             needsPosition = true
         }
+        super.layoutSubviews()
         guard needsPosition, bounds.width > 0, !images.isEmpty else { return }
         collection.layoutIfNeeded()
         collection.contentOffset = CGPoint(x: offset(of: selectedIndex), y: 0)
@@ -144,7 +146,7 @@ final class PersonalizationPhotoPager: UIView {
     }
 }
 
-extension PersonalizationPhotoPager: UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+extension PersonalizationPhotoPager: UICollectionViewDataSource, UICollectionViewDelegate {
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         images.count
@@ -159,11 +161,6 @@ extension PersonalizationPhotoPager: UICollectionViewDataSource, UICollectionVie
         page.accessibilityLabel = pageLabel(indexPath.item + 1, images.count)
         page.accessibilityTraits = onTap == nil ? .image : [.image, .button]
         return page
-    }
-
-    func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
-        // Пока ленты нет, страница не нулевая: раскладка не принимает пустой размер.
-        CGSize(width: max(collectionView.bounds.width, 1), height: max(collectionView.bounds.height, 1))
     }
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {

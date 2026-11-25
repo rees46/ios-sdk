@@ -107,7 +107,8 @@ public final class PersonalizationMessageGroup: UIControl {
 
         let inset = PersonalizationSpacing.lg  // 12
         let hug = side.widthAnchor.constraint(equalToConstant: 0)
-        hug.priority = UILayoutPriority(1)
+        // Сильнее прижатия текстов: лишнюю ширину берут они.
+        hug.priority = .defaultHigh
         NSLayoutConstraint.activate([
             surface.topAnchor.constraint(equalTo: topAnchor),
             surface.bottomAnchor.constraint(equalTo: bottomAnchor),

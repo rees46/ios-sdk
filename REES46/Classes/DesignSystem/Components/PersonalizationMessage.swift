@@ -34,6 +34,7 @@ public final class PersonalizationMessage: UIView {
     private let titleLabel = UILabel()
     private let textLabel = UILabel()
     private let timeLabel = UILabel()
+    private let inset = PersonalizationSpacing.lg  // 12
 
     public init(title: String? = nil, text: String? = nil, time: String? = nil) {
         super.init(frame: .zero)
@@ -56,7 +57,6 @@ public final class PersonalizationMessage: UIView {
         for view in [bubble, column] { view.translatesAutoresizingMaskIntoConstraints = false }
         addSubview(bubble)
         bubble.addSubview(column)
-        let inset = PersonalizationSpacing.lg  // 12
         NSLayoutConstraint.activate([
             bubble.topAnchor.constraint(equalTo: topAnchor),
             bubble.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -75,6 +75,16 @@ public final class PersonalizationMessage: UIView {
         isAccessibilityElement = true
         accessibilityTraits = .staticText
         applyTexts()
+    }
+
+    public override func layoutSubviews() {
+        // Тексты переносятся по ширине пузыря. Сами они берут свою прошлую ширину и после узкого
+        // экрана остались бы узкими.
+        let width = max(bounds.width * Self.widthShare - 2 * inset, 1)
+        for label in [titleLabel, textLabel, timeLabel] where label.preferredMaxLayoutWidth != width {
+            label.preferredMaxLayoutWidth = width
+        }
+        super.layoutSubviews()
     }
 
     private func applyTexts() {

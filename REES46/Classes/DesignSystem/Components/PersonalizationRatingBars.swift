@@ -103,7 +103,8 @@ public final class PersonalizationRatingBars: UIView {
             star.tintColor = PersonalizationColor.semanticWarningSubtle
             star.contentMode = .scaleAspectFit
             for label in [digitLabel, countLabel] {
-                label.setContentHuggingPriority(.required, for: .horizontal)
+                // Не `.required`: подписи строк одной ширины, и узкие растянуты под самую широкую.
+                label.setContentHuggingPriority(.defaultHigh, for: .horizontal)
                 label.setContentCompressionResistancePriority(.required, for: .horizontal)
             }
             let mark = UIStackView(arrangedSubviews: [digitLabel, star])

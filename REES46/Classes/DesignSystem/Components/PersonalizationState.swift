@@ -107,8 +107,8 @@ public final class PersonalizationState: UIView {
             content.centerYAnchor.constraint(equalTo: area.centerYAnchor),
             content.topAnchor.constraint(greaterThanOrEqualTo: area.topAnchor),
             texts.widthAnchor.constraint(equalTo: content.widthAnchor),
-            titleLabel.widthAnchor.constraint(lessThanOrEqualTo: texts.widthAnchor),
-            messageLabel.widthAnchor.constraint(lessThanOrEqualTo: texts.widthAnchor),
+            titleLabel.widthAnchor.constraint(equalTo: texts.widthAnchor),
+            messageLabel.widthAnchor.constraint(equalTo: texts.widthAnchor),
             button.widthAnchor.constraint(lessThanOrEqualTo: content.widthAnchor),
             hug
         ])

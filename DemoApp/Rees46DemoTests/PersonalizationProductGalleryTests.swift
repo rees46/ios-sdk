@@ -98,6 +98,7 @@ final class PersonalizationProductGalleryTests: XCTestCase {
         gallery.constraints.first { $0.firstAttribute == .width && $0.constant == 370 }?.constant = 300
         window.layoutIfNeeded()
         XCTAssertEqual(pages(gallery).contentOffset.x, 600)
+        XCTAssertEqual(pages(gallery).visibleCells.map(\.bounds.size), [CGSize(width: 300, height: 300)])
         XCTAssertEqual(changes, [])
     }
 
