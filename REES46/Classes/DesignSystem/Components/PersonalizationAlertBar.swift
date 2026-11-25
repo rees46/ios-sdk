@@ -7,7 +7,7 @@ import UIKit
 /// Heavy, текст 16/24 Text/Secondary, крестик 32 Text/Secondary. Иконка и крестик — с прозрачностью
 /// слоя 65%, текст — без неё.
 ///
-/// В макете она тёмная в обеих темах, поэтому тема вью всегда тёмная.
+/// Она, как и плашка, тёмная в обеих темах.
 public final class PersonalizationAlertBar: UIView {
 
     private static let iconSide: CGFloat = 48

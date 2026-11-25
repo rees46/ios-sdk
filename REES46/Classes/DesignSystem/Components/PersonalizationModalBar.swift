@@ -5,6 +5,7 @@ import UIKit
 /// Источник: Figma Mobile SDK UI Kit, компонент Modal/Template (665:13604). Фон Background/Modal,
 /// верхние углы — радиус Modal, поля 16 по вертикали и 20 по горизонтали, шаг между вью 20.
 /// Содержимое даёт хост: свободную ширину забирает вью, которая слабее держит свой размер.
+/// В макете плашка тёмная в обеих темах, поэтому тема вью всегда тёмная — и у содержимого тоже.
 ///
 /// Прижатая к низу экрана, она продолжает фон под системную полосу, а содержимое держит над ней.
 public final class PersonalizationModalBar: UIView {
@@ -32,6 +33,7 @@ public final class PersonalizationModalBar: UIView {
     }
 
     private func setup() {
+        overrideUserInterfaceStyle = .dark
         backgroundColor = PersonalizationColor.backgroundModal
         layer.cornerRadius = PersonalizationRadius.modal
         layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]

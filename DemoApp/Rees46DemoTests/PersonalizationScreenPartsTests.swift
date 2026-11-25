@@ -286,6 +286,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         left.heightAnchor.constraint(equalToConstant: 56).isActive = true
         let bar = PersonalizationModalBar(content: [left, right])
         XCTAssertEqual(KitTest.fit(bar, width: 381).height, 88)
+        XCTAssertEqual(bar.overrideUserInterfaceStyle, .dark, "dark in both themes")
         assertColor(bar.backgroundColor, PersonalizationColor.backgroundModal)
         XCTAssertEqual(bar.layer.cornerRadius, 24)
         XCTAssertEqual(bar.layer.maskedCorners, [.layerMinXMinYCorner, .layerMaxXMinYCorner])
