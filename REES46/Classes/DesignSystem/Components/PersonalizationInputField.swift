@@ -207,6 +207,8 @@ public final class PersonalizationInputField: UIView {
     private let startControl = PersonalizationIconControl(icon: nil, side: 32)
     private let endControl = PersonalizationIconControl(icon: nil, side: 32)
     private let selectTap = UITapGestureRecognizer()
+    /// Подпись VoiceOver у `textField` — от `label`, а не от хоста.
+    private var namesTextField = false
     private lazy var textHeight = textField.heightAnchor.constraint(equalToConstant: size.textStyle.lineHeight)
     private var stackInsets: [NSLayoutConstraint] = []
 
@@ -512,7 +514,11 @@ public final class PersonalizationInputField: UIView {
 
     private func applyAccessibility() {
         let caption = (label ?? "").isEmpty ? nil : label
-        textField.accessibilityLabel = caption
+        // Без своей подписи поле не трогает ту, что дал хост.
+        if caption != nil || namesTextField {
+            textField.accessibilityLabel = caption
+            namesTextField = caption != nil
+        }
         startControl.isAccessibilityElement = type == .number
         startControl.accessibilityLabel = decreaseLabel
         switch type {

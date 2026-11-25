@@ -310,6 +310,13 @@ final class PersonalizationInputFieldTests: XCTestCase {
         field.decreaseLabel = "Меньше"
         XCTAssertEqual(icons(field)[0].accessibilityLabel, "Меньше")
 
+        field.label = nil
+        XCTAssertNil(field.textField.accessibilityLabel)
+        field.textField.accessibilityLabel = "Host's own"
+        field.number = 4
+        field.danger = true
+        XCTAssertEqual(field.textField.accessibilityLabel, "Host's own")
+
         let select = PersonalizationInputField(size: .md, type: .select, placeholder: "Size", label: "Your size")
         select.text = "42"
         let box = box(select)
