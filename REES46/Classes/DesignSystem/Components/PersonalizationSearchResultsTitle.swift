@@ -5,6 +5,8 @@ import UIKit
 /// Источник: Figma Mobile SDK UI Kit, секция Title (167:3802), символ Search results (167:3807).
 /// Три ряда: заголовок с кнопкой «назад» и переключателем вида, строка с фильтром,
 /// сортировкой и числом найденного, ряд применённых фильтров-тегов.
+/// У категории с подкатегориями (Title/Page/Category, 733:20353) справа от заголовка ещё
+/// стрелка `angle-large-down` — она есть, только если задан `onSubcategories`.
 /// Два нижних ряда в макете скрываемые (showResults, showFilters) — здесь они
 /// прячутся сами, когда данных нет.
 ///
@@ -39,6 +41,16 @@ public final class PersonalizationSearchResultsTitle: UIView {
     public var onFilters: (() -> Void)?
     public var onSort: (() -> Void)?
 
+    /// Нажатие на стрелку подкатегорий. `nil` — без стрелки.
+    public var onSubcategories: (() -> Void)? {
+        didSet { subcategoriesButton.isHidden = onSubcategories == nil }
+    }
+
+    /// Подпись стрелки подкатегорий для VoiceOver.
+    public var subcategoriesLabel: String? = "Subcategories" {
+        didSet { subcategoriesButton.accessibilityLabel = subcategoriesLabel }
+    }
+
     /// Кнопки фильтров и сортировки; в макете они есть всегда, но виджет может их убрать.
     public var showFiltersButton: Bool = true {
         didSet { filtersButton.isHidden = !showFiltersButton }
@@ -51,6 +63,7 @@ public final class PersonalizationSearchResultsTitle: UIView {
     private let column = UIStackView()
     private let titleRow = PersonalizationTitle()
     private let backButton = PersonalizationButton(size: .md, view: .ghost)
+    private let subcategoriesButton = PersonalizationButton(size: .md, view: .ghost, iconStart: PersonalizationIcons.angleLargeDown)
     private let viewSwitch = PersonalizationButtonGroup(size: .md)
 
     private let resultsRow = UIStackView()
@@ -95,8 +108,17 @@ public final class PersonalizationSearchResultsTitle: UIView {
         ]
         viewSwitch.onSelected = { [weak self] index in self?.onViewChanged?(index) }
 
+        subcategoriesButton.iconColor = PersonalizationColor.textHint
+        subcategoriesButton.accessibilityLabel = subcategoriesLabel
+        subcategoriesButton.isHidden = true
+        subcategoriesButton.addTarget(self, action: #selector(subcategoriesTapped), for: .touchUpInside)
+        let trailing = UIStackView(arrangedSubviews: [subcategoriesButton, viewSwitch])
+        trailing.axis = .horizontal
+        trailing.alignment = .center
+        trailing.spacing = PersonalizationSpacing.sm  // 4
+
         titleRow.leading = backButton
-        titleRow.trailing = viewSwitch
+        titleRow.trailing = trailing
         column.addArrangedSubview(titleRow)
 
         buildResultsRow()
@@ -141,6 +163,7 @@ public final class PersonalizationSearchResultsTitle: UIView {
     @objc private func backTapped() { onBack?() }
     @objc private func filtersTapped() { onFilters?() }
     @objc private func sortTapped() { onSort?() }
+    @objc private func subcategoriesTapped() { onSubcategories?() }
 
     /// Строка «найдено N товаров». Слова — параметры, локализация за интегратором.
     /// Не задана — ряд скрыт. `count` = `nil` — число ещё неизвестно (выдача грузится):

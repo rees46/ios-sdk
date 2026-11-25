@@ -20,6 +20,12 @@ public final class PersonalizationCategoryScreen: PersonalizationResultsScreen<C
         didSet { if oldValue != categoryId { scheduleReload() } }
     }
 
+    /// Нажатие на стрелку подкатегорий справа от заголовка. `nil` — без стрелки.
+    public var onSubcategories: (() -> Void)? {
+        get { title.onSubcategories }
+        set { title.onSubcategories = newValue }
+    }
+
     /// Категория, для которой уже ушло `categoryView`.
     private var trackedCategoryId: String?
 

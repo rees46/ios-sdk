@@ -167,6 +167,16 @@ final class PersonalizationCategoryScreenTests: XCTestCase {
         XCTAssertNil(screen.catalog.onFavoriteChange)
     }
 
+    func testSubcategories_openFromTheArrowOfTheTitle() {
+        var taps = 0
+        XCTAssertNil(screen.title.onSubcategories)
+        screen.onSubcategories = { taps += 1 }
+        screen.title.onSubcategories?()
+        XCTAssertEqual(taps, 1)
+        screen.onSubcategories = nil
+        XCTAssertNil(screen.title.onSubcategories)
+    }
+
     // MARK: - Filters
 
     func testFilterSections_comeFromTheCategoryResponse_withoutColorsAndSizes() {

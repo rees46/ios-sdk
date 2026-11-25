@@ -178,6 +178,34 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         XCTAssertEqual(paragraph?.alignment, .center)
     }
 
+    // MARK: - Category title
+
+    func testTheArrowOfSubcategoriesIsThereOnlyWithACallback() throws {
+        let title = PersonalizationSearchResultsTitle()
+        title.text = "Subcategory"
+        let plain = KitTest.fit(title, width: 370)
+        XCTAssertEqual(buttons(title).map(\.iconStart), [PersonalizationIcons.arrowLeft])
+
+        let arrowed = PersonalizationSearchResultsTitle()
+        arrowed.text = "Subcategory"
+        var taps = 0
+        arrowed.onSubcategories = { taps += 1 }
+        XCTAssertEqual(KitTest.fit(arrowed, width: 370), plain, "the arrow does not change the row")
+        let arrow = try XCTUnwrap(buttons(arrowed).first { $0.iconStart == PersonalizationIcons.angleLargeDown })
+        XCTAssertEqual(arrow.bounds.size, CGSize(width: 40, height: 40))
+        assertColor(icon(arrow)?.tintColor, PersonalizationColor.textHint)
+        XCTAssertEqual(arrow.accessibilityLabel, "Subcategories")
+        let label = try XCTUnwrap(KitTest.label("Subcategory", in: arrowed))
+        XCTAssertGreaterThanOrEqual(KitTest.frame(arrow, in: arrowed).minX, KitTest.frame(label, in: arrowed).maxX)
+        let group = KitTest.visible(PersonalizationButtonGroup.self, in: arrowed)[0]
+        XCTAssertEqual(KitTest.frame(group, in: arrowed).minX - KitTest.frame(arrow, in: arrowed).maxX, 4, accuracy: 0.01)
+        XCTAssertEqual(KitTest.frame(group, in: arrowed).maxX, 370, accuracy: 0.01)
+        arrow.sendActions(for: .touchUpInside)
+        XCTAssertEqual(taps, 1)
+        arrowed.onSubcategories = nil
+        XCTAssertEqual(buttons(arrowed).count, 1)
+    }
+
     // MARK: - Menu item
 
     func testTheMenuItem() throws {
