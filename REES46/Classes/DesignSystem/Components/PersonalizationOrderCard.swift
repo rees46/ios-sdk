@@ -3,9 +3,9 @@ import UIKit
 /// Карточка заказа: состояние, способ доставки, товары и кнопка.
 ///
 /// Источник: Figma Mobile SDK UI Kit, компонент Card/Order/Order info (669:19592). Рамка 1 внутри
-/// Line/Generic, радиус Card, без заливки, поля 12/16/16/16, шаг 12. Шапка — полоса 4 цвета
+/// Line/Generic, радиус Card, без заливки, поля 12/16/16/16 от рамки, шаг 12. Шапка — полоса 4 цвета
 /// состояния и через 12 заголовок 20/28 полужирный и доставка 16/20. Товары — лента
-/// `PersonalizationOrderProduct` с шагом 4: начинается в 16 от края карточки и уходит под её рамку.
+/// `PersonalizationOrderProduct` с шагом 4: начинается с поля карточки и уходит под её рамку.
 /// Кнопка primary MD во всю ширину.
 ///
 /// Ленты без товаров, доставки и кнопки без подписи или обработчика нет. Картинки товаров адресом
@@ -86,6 +86,8 @@ public final class PersonalizationOrderCard: UIView {
     private static let titleStyle = PersonalizationTextStyle(size: 20, lineHeight: 28, tracking: 0, weight: .semibold)
     private static let deliveryStyle = PersonalizationTextStyle(size: 16, lineHeight: 20, tracking: 0, weight: .regular)
     private static let barWidth: CGFloat = 4
+    /// Рамка занимает место внутри карточки: поля отсчитываются от неё.
+    private static let border: CGFloat = 1
 
     private let bar = UIView()
     private let titleLabel = UILabel()
@@ -109,7 +111,7 @@ public final class PersonalizationOrderCard: UIView {
     private func setup() {
         clipsToBounds = true
         layer.cornerRadius = PersonalizationRadius.card  // 16
-        layer.borderWidth = 1
+        layer.borderWidth = Self.border
         applyBorder()
 
         bar.backgroundColor = status.color
@@ -143,10 +145,10 @@ public final class PersonalizationOrderCard: UIView {
         column.translatesAutoresizingMaskIntoConstraints = false
         addSubview(column)
 
-        let side = PersonalizationSpacing.paddingX  // 16
+        let side = PersonalizationSpacing.paddingX + Self.border  // 16
         NSLayoutConstraint.activate([
-            column.topAnchor.constraint(equalTo: topAnchor, constant: PersonalizationSpacing.lg),  // 12
-            column.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -PersonalizationSpacing.paddingY),  // 16
+            column.topAnchor.constraint(equalTo: topAnchor, constant: PersonalizationSpacing.lg + Self.border),  // 12
+            column.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -PersonalizationSpacing.paddingY - Self.border),  // 16
             column.leadingAnchor.constraint(equalTo: leadingAnchor),
             column.trailingAnchor.constraint(equalTo: trailingAnchor),
             bar.topAnchor.constraint(equalTo: heading.topAnchor),

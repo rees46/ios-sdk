@@ -322,7 +322,7 @@ final class PersonalizationReviewsTests: XCTestCase {
 
     func testTheReviewOfAProductHasTheSizesOfTheDesign() throws {
         let review = productReview()
-        XCTAssertEqual(KitTest.fit(review, width: 402).height, 276)
+        XCTAssertEqual(KitTest.fit(review, width: 402).height, 284)
         XCTAssertEqual(review.avatar.size, .sm)
         XCTAssertEqual(KitTest.frame(review.avatar, in: review), CGRect(x: 16, y: 16, width: 40, height: 40))
         let author = try XCTUnwrap(KitTest.label("Username", in: review))

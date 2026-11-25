@@ -6,6 +6,22 @@ import XCTest
 /// A grid card with long prices puts the old price above the price instead of cutting it.
 final class PersonalizationProductCardTests: XCTestCase {
 
+    /// The heights of the design file, 390, 327 and 120 with a rating; without it the row of 24 and its gap are gone.
+    func testTheCardsAreAsTallAsInTheDesign() {
+        let cards: [(PersonalizationProductCard.CardType, width: CGFloat, rated: CGFloat, plain: CGFloat)] = [
+            (.carousel, 220, 390, 358), (.grid, 161, 327, 295), (.list, 391, 120, 120)
+        ]
+        for (type, width, rated, plain) in cards {
+            for (rating, height) in [("4,7", rated), (nil, plain)] as [(String?, CGFloat)] {
+                let card = PersonalizationProductCard(type: type)
+                card.show(PersonalizationProduct(
+                    id: "1", name: "Product", price: "Price", brand: "Brand", ratingValue: rating, oldPrice: "Old price", discount: "-15%", actionText: "Action"
+                ))
+                XCTAssertEqual(KitTest.fit(card, width: width).height, height, accuracy: 0.5, "\(type), rating \(rating ?? "none")")
+            }
+        }
+    }
+
     func testWideListCardKeepsPriceAndButtonOnOneLine() {
         let card = listCard()
         layOut(card, width: 600)

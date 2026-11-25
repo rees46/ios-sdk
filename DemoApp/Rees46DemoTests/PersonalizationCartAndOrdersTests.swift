@@ -277,17 +277,17 @@ final class PersonalizationCartAndOrdersTests: XCTestCase {
         let delivery = try XCTUnwrap(KitTest.label("Delivery info", in: card))
         assertText(title, 20, 28, .semibold, PersonalizationColor.textPrimary)
         assertText(delivery, 16, 20, .regular, PersonalizationColor.textPrimary)
-        XCTAssertEqual(KitTest.frame(title, in: card).origin, CGPoint(x: 32, y: 12))
-        XCTAssertEqual(KitTest.frame(delivery, in: card).minY, 40, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(title, in: card).origin, CGPoint(x: 33, y: 13), "the paddings are from the border")
+        XCTAssertEqual(KitTest.frame(delivery, in: card).minY, 41, accuracy: 0.5)
 
         let products = KitTest.views(PersonalizationOrderProduct.self, in: card)
-        XCTAssertEqual(KitTest.frame(products[0], in: card).origin, CGPoint(x: 16, y: 72))
-        XCTAssertEqual(KitTest.frame(products[1], in: card).minX, 120, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(products[0], in: card).origin, CGPoint(x: 17, y: 73))
+        XCTAssertEqual(KitTest.frame(products[1], in: card).minX, 121, accuracy: 0.5)
         let scroll = KitTest.views(UIScrollView.self, in: card)[0]
         XCTAssertEqual(KitTest.frame(scroll, in: card).maxX, 360, accuracy: 0.5, "under the border to the edge")
-        XCTAssertEqual(scroll.contentSize.width, 16 + 412 + 16, accuracy: 0.5)
+        XCTAssertEqual(scroll.contentSize.width, 17 + 412 + 17, accuracy: 0.5)
         let button = try XCTUnwrap(buttons(card).first)
-        XCTAssertEqual(KitTest.frame(button, in: card), CGRect(x: 16, y: 214, width: 328, height: 40))
+        XCTAssertEqual(KitTest.frame(button, in: card), CGRect(x: 17, y: 213, width: 326, height: 40))
         XCTAssertEqual(button.view, .primary)
         XCTAssertEqual(button.size, .md)
     }
@@ -314,7 +314,7 @@ final class PersonalizationCartAndOrdersTests: XCTestCase {
         let card = orderCard(0)
         card.delivery = nil
         card.onAction = nil
-        XCTAssertEqual(KitTest.fit(card, width: 360).height, 12 + 28 + 16, accuracy: 0.5)
+        XCTAssertEqual(KitTest.fit(card, width: 360).height, 58, accuracy: 0.5, "the paddings of 12 and 16, the border and the title")
         XCTAssertEqual(buttons(card).count, 0)
     }
 
