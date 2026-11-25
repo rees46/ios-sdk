@@ -354,8 +354,7 @@ final class PersonalizationIndicatorsTests: XCTestCase {
         XCTAssertEqual(marks(dots).count, 2)
 
         dots.view = .round
-        dots.superview?.layoutIfNeeded()
-        XCTAssertEqual(dots.bounds.height, 32)
+        XCTAssertEqual(KitTest.fit(dots, width: 370).height, 32)
         XCTAssertEqual(marks(dots).map(\.bounds.size), Array(repeating: CGSize(width: 16, height: 16), count: 2))
         assertColor(marks(dots)[0].backgroundColor, PersonalizationColor.brandPrimary)
         assertColor(marks(dots)[1].backgroundColor, PersonalizationColor.textLightHint)
