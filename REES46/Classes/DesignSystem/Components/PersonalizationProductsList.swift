@@ -41,6 +41,16 @@ public final class PersonalizationProductsList: UIView {
     /// Нажатие на карточку — открыть товар.
     public var onProductTap: ((PersonalizationProduct) -> Void)?
 
+    /// Id товаров в избранном. Нажатие на сердце меняет набор само, заданное хостом главнее.
+    public var favoriteIds: Set<String> = [] {
+        didSet { if oldValue != favoriteIds { applyFavorites() } }
+    }
+
+    /// Нажатие на сердце карточки: товар и новое значение. `nil` — карточки без сердец.
+    public var onFavoriteChange: ((PersonalizationProduct, Bool) -> Void)? {
+        didSet { if (oldValue == nil) != (onFavoriteChange == nil) { applyFavorites() } }
+    }
+
     /// Пропорция картинок карточек, см. `PersonalizationProductCard.imageAspect`.
     public var imageAspect: PersonalizationProductImage.Aspect = .square {
         didSet {
@@ -186,6 +196,27 @@ public final class PersonalizationProductsList: UIView {
         }
     }
 
+    /// Сердца уже созданных карточек — без перезагрузки: их картинки не грузятся заново.
+    private func applyFavorites() {
+        for path in collectionView.indexPathsForVisibleItems {
+            if let cell = collectionView.cellForItem(at: path) as? Cell { showFavorite(cell.card, at: path) }
+        }
+    }
+
+    private func showFavorite(_ card: PersonalizationProductCard, at indexPath: IndexPath) {
+        guard products.indices.contains(indexPath.item) else { return }
+        let product = products[indexPath.item]
+        card.isFavorite = favoriteIds.contains(product.id)
+        card.onFavoriteChange = onFavoriteChange == nil ? nil : { [weak self] favorite in
+            self?.favoriteChanged(product, favorite)
+        }
+    }
+
+    private func favoriteChanged(_ product: PersonalizationProduct, _ favorite: Bool) {
+        if favorite { favoriteIds.insert(product.id) } else { favoriteIds.remove(product.id) }
+        onFavoriteChange?(product, favorite)
+    }
+
     private final class Cell: UICollectionViewCell {
         static let reuseId = "PersonalizationProductsList.Cell"
         let card = PersonalizationProductCard()
@@ -227,9 +258,15 @@ extension PersonalizationProductsList: UICollectionViewDataSource, UICollectionV
         card.show(product)
         card.onAction = { [weak self] in self?.onProductAction?(product) }
         card.onTap = { [weak self] in self?.onProductTap?(product) }
+        showFavorite(card, at: indexPath)
         card.image.imageView.image = nil
         imageLoader?(card.image.imageView, product)
         return cell
+    }
+
+    /// Ячейка, заготовленная заранее, могла не застать смену избранного.
+    public func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        if let cell = cell as? Cell { showFavorite(cell.card, at: indexPath) }
     }
 
     public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {

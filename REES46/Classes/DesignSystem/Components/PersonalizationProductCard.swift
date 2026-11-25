@@ -14,6 +14,10 @@ import UIKit
 /// Собрана из готовых блоков: `PersonalizationProductImage`, `PersonalizationRating`,
 /// `PersonalizationBadge` (скидка, вид danger), `PersonalizationButton`.
 /// Изображение хост грузит сам в `image.imageView`.
+///
+/// Сердце «в избранном» (`PersonalizationHeartBadge` MD) стоит в правом верхнем углу картинки,
+/// если задан `onFavoriteChange`. Скидка плитки и карусели, обычно занимающая этот угол, с ним
+/// уходит в левый нижний — как на мастер-компоненте Figma.
 public final class PersonalizationProductCard: UIView {
 
     public enum CardType {
@@ -81,8 +85,23 @@ public final class PersonalizationProductCard: UIView {
 
     public var onAction: (() -> Void)?
 
-    /// Нажатие на карточку целиком (не на кнопку) — открыть товар.
+    /// Нажатие на карточку целиком (не на кнопку и не на сердце) — открыть товар.
     public var onTap: (() -> Void)?
+
+    /// Товар в избранном. Нажатие на сердце меняет его само.
+    public var isFavorite = false {
+        didSet { heart.checked = isFavorite }
+    }
+
+    /// Нажатие на сердце: новое значение. `nil` — без сердца.
+    public var onFavoriteChange: ((Bool) -> Void)? {
+        didSet { if (oldValue == nil) != (onFavoriteChange == nil) { applyFavorite() } }
+    }
+
+    /// Подпись сердца для VoiceOver.
+    public var favoriteLabel: String? = "Favorite" {
+        didSet { heart.accessibilityLabel = favoriteLabel }
+    }
 
     /// Изображение: хост грузит картинку в `image.imageView`.
     public let image = PersonalizationProductImage()
@@ -95,6 +114,7 @@ public final class PersonalizationProductCard: UIView {
 
     private let imageContainer = UIView()
     private let imageBadge = PersonalizationBadge(size: .sm, view: .danger)
+    private let heart = PersonalizationHeartBadge(size: .md)
     private let brandLabel = UILabel()
     private let nameLabel = UILabel()
     private let rating = PersonalizationRating()
@@ -154,9 +174,16 @@ public final class PersonalizationProductCard: UIView {
     private func setup() {
         image.translatesAutoresizingMaskIntoConstraints = false
         imageBadge.translatesAutoresizingMaskIntoConstraints = false
+        heart.translatesAutoresizingMaskIntoConstraints = false
+        heart.isHidden = true
+        heart.accessibilityLabel = favoriteLabel
         imageContainer.addSubview(image)
         imageContainer.addSubview(imageBadge)
+        imageContainer.addSubview(heart)
+        let heartInset = PersonalizationSpacing.sm  // 4
         NSLayoutConstraint.activate([
+            heart.topAnchor.constraint(equalTo: imageContainer.topAnchor, constant: heartInset),
+            heart.trailingAnchor.constraint(equalTo: imageContainer.trailingAnchor, constant: -heartInset),
             image.topAnchor.constraint(equalTo: imageContainer.topAnchor),
             image.bottomAnchor.constraint(equalTo: imageContainer.bottomAnchor),
             image.leadingAnchor.constraint(equalTo: imageContainer.leadingAnchor),
@@ -172,6 +199,38 @@ public final class PersonalizationProductCard: UIView {
         addGestureRecognizer(tap)
 
         rebuild()
+    }
+
+    /// Сердце видно и нажимается, только когда хост ждёт нажатий.
+    private func applyFavorite() {
+        heart.isHidden = onFavoriteChange == nil
+        heart.onChange = onFavoriteChange == nil ? nil : { [weak self] checked in
+            self?.isFavorite = checked
+            self?.onFavoriteChange?(checked)
+        }
+        placeImageBadge()
+    }
+
+    /// Скидка на картинке: в правом верхнем углу, а рядом с сердцем — в левом нижнем.
+    /// У списка она стоит у цены, на картинке её нет.
+    private func placeImageBadge() {
+        NSLayoutConstraint.deactivate(badgeConstraints)
+        badgeConstraints = []
+        guard type != .list else { return }
+        if onFavoriteChange == nil {
+            let inset = type == .grid ? PersonalizationSpacing.sm : PersonalizationSpacing.md
+            badgeConstraints = [
+                imageBadge.topAnchor.constraint(equalTo: imageContainer.topAnchor, constant: inset),
+                imageBadge.trailingAnchor.constraint(equalTo: imageContainer.trailingAnchor, constant: -inset)
+            ]
+        } else {
+            let inset = PersonalizationSpacing.sm  // 4
+            badgeConstraints = [
+                imageBadge.bottomAnchor.constraint(equalTo: imageContainer.bottomAnchor, constant: -inset),
+                imageBadge.leadingAnchor.constraint(equalTo: imageContainer.leadingAnchor, constant: inset)
+            ]
+        }
+        NSLayoutConstraint.activate(badgeConstraints)
     }
 
     @objc private func actionTapped() {
@@ -229,13 +288,7 @@ public final class PersonalizationProductCard: UIView {
     /// даже когда название ушло на две строки. В макете такой случай не нарисован:
     /// там названия в одну строку. Сама по себе колонка остаётся по содержимому.
     private func buildColumn() -> UIStackView {
-        let inset = type == .grid ? PersonalizationSpacing.sm : PersonalizationSpacing.md
-        NSLayoutConstraint.deactivate(badgeConstraints)
-        badgeConstraints = [
-            imageBadge.topAnchor.constraint(equalTo: imageContainer.topAnchor, constant: inset),
-            imageBadge.trailingAnchor.constraint(equalTo: imageContainer.trailingAnchor, constant: -inset)
-        ]
-        NSLayoutConstraint.activate(badgeConstraints)
+        placeImageBadge()
 
         let priceSpacer = PersonalizationFlexibleSpace()
         let priceRow = UIStackView(arrangedSubviews: [priceLabel, oldPriceLabel, priceSpacer])
@@ -270,8 +323,7 @@ public final class PersonalizationProductCard: UIView {
     /// цена с кнопкой снизу (в узкой колонке кнопка под ценой). Высоту строки задаёт картинка
     /// по своей пропорции.
     private func buildList() -> UIStackView {
-        NSLayoutConstraint.deactivate(badgeConstraints)
-        badgeConstraints = []
+        placeImageBadge()
         listImageWidth = imageContainer.widthAnchor.constraint(equalToConstant: Self.listImageSide)
         listImageWidth?.isActive = true
 

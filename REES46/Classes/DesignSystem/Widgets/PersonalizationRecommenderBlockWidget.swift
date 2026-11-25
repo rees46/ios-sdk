@@ -44,6 +44,10 @@ public struct PersonalizationRecommenderBlockWidget: UIViewRepresentable {
     public var onShowAll: (() -> Void)?
     public var onProductTap: ((PersonalizationProduct) -> Void)?
     public var onProductAction: ((PersonalizationProduct) -> Void)?
+    /// Id товаров в избранном. Нажатие на сердце меняет его сразу, новый набор от хоста главнее.
+    public var favoriteIds: Set<String>
+    /// Нажатие на сердце карточки; `nil` — карточки без сердец.
+    public var onFavoriteChange: ((PersonalizationProduct, Bool) -> Void)?
     public var onLoaded: ((Int) -> Void)?
     public var onError: ((SdkError) -> Void)?
 
@@ -66,6 +70,8 @@ public struct PersonalizationRecommenderBlockWidget: UIViewRepresentable {
         onShowAll: (() -> Void)? = nil,
         onProductTap: ((PersonalizationProduct) -> Void)? = nil,
         onProductAction: ((PersonalizationProduct) -> Void)? = nil,
+        favoriteIds: Set<String> = [],
+        onFavoriteChange: ((PersonalizationProduct, Bool) -> Void)? = nil,
         onLoaded: ((Int) -> Void)? = nil,
         onError: ((SdkError) -> Void)? = nil
     ) {
@@ -86,6 +92,8 @@ public struct PersonalizationRecommenderBlockWidget: UIViewRepresentable {
         self.onShowAll = onShowAll
         self.onProductTap = onProductTap
         self.onProductAction = onProductAction
+        self.favoriteIds = favoriteIds
+        self.onFavoriteChange = onFavoriteChange
         self.onLoaded = onLoaded
         self.onError = onError
     }
@@ -121,6 +129,8 @@ public struct PersonalizationRecommenderBlockWidget: UIViewRepresentable {
         view.onShowAll = onShowAll
         view.onProductTap = onProductTap
         view.onProductAction = onProductAction
+        view.onFavoriteChange = onFavoriteChange
+        view.setGivenFavoriteIds(favoriteIds)
         view.onLoaded = onLoaded
         view.onError = onError
         controller?.block = view
@@ -158,6 +168,8 @@ extension PersonalizationRecommenderBlockWidget {
         onShowAll: (() -> Void)? = nil,
         onProductTap: ((PersonalizationProduct) -> Void)? = nil,
         onProductAction: ((PersonalizationProduct) -> Void)? = nil,
+        favoriteIds: Set<String> = [],
+        onFavoriteChange: ((PersonalizationProduct, Bool) -> Void)? = nil,
         onLoaded: ((Int) -> Void)? = nil,
         onError: ((SdkError) -> Void)? = nil
     ) {
@@ -168,6 +180,7 @@ extension PersonalizationRecommenderBlockWidget {
             showAllText: showAllText, showDots: showDots, showRating: showRating,
             imageLoader: imageLoader, controller: controller, onShowAll: onShowAll,
             onProductTap: onProductTap, onProductAction: onProductAction,
+            favoriteIds: favoriteIds, onFavoriteChange: onFavoriteChange,
             onLoaded: onLoaded, onError: onError
         )
     }
@@ -191,6 +204,8 @@ extension PersonalizationRecommenderBlockWidget {
         onShowAll: (() -> Void)? = nil,
         onProductTap: ((PersonalizationProduct) -> Void)? = nil,
         onProductAction: ((PersonalizationProduct) -> Void)? = nil,
+        favoriteIds: Set<String> = [],
+        onFavoriteChange: ((PersonalizationProduct, Bool) -> Void)? = nil,
         onLoaded: ((Int) -> Void)? = nil,
         onError: ((SdkError) -> Void)? = nil
     ) {
@@ -201,6 +216,7 @@ extension PersonalizationRecommenderBlockWidget {
             showAllText: showAllText, showDots: showDots, showRating: showRating,
             imageLoader: imageLoader, controller: controller, onShowAll: onShowAll,
             onProductTap: onProductTap, onProductAction: onProductAction,
+            favoriteIds: favoriteIds, onFavoriteChange: onFavoriteChange,
             onLoaded: onLoaded, onError: onError
         )
     }

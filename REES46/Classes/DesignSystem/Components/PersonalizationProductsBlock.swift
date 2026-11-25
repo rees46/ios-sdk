@@ -65,6 +65,18 @@ public final class PersonalizationProductsBlock: UIView {
         set { list.onProductTap = newValue }
     }
 
+    /// Id товаров в избранном, см. `PersonalizationProductsList.favoriteIds`.
+    public var favoriteIds: Set<String> {
+        get { list.favoriteIds }
+        set { list.favoriteIds = newValue }
+    }
+
+    /// Нажатие на сердце карточки: товар и новое значение. `nil` — карточки без сердец.
+    public var onFavoriteChange: ((PersonalizationProduct, Bool) -> Void)? {
+        get { list.onFavoriteChange }
+        set { list.onFavoriteChange = newValue }
+    }
+
     /// Пропорция картинок карточек, см. `PersonalizationProductCard.imageAspect`.
     public var imageAspect: PersonalizationProductImage.Aspect {
         get { list.imageAspect }

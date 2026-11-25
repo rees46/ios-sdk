@@ -119,6 +119,25 @@ final class PersonalizationRecommenderBlockTests: XCTestCase {
         XCTAssertEqual(titleRow(of: block)?.isHidden, true)
     }
 
+    // MARK: - Favourites
+
+    func testFavourites_reachTheCards_andTheTapReachesTheHost() {
+        var changes: [String] = []
+        sdk.recommendResults = [recommendations(2)]
+        let block = makeBlock {
+            $0.favoriteIds = ["1"]
+            $0.onFavoriteChange = { changes.append("\($0.id) \($1)") }
+        }
+        window.layoutIfNeeded()
+
+        let hearts = views(PersonalizationHeartBadge.self, in: block)
+        XCTAssertEqual(hearts.filter { $0.checked && !$0.isHidden }.count, 1)
+        hearts.first { !$0.checked }?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(changes, ["0 true"])
+        XCTAssertEqual(block.favoriteIds, ["0", "1"])
+        XCTAssertTrue(sdk.storedSources.isEmpty, "a heart sends nothing")
+    }
+
     // MARK: - Request, states, callbacks
 
     func testRequest_carriesTheBlockParameters_extended() {

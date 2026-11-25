@@ -206,6 +206,24 @@ public class PersonalizationResultsScreen<Item>: UIView {
     public var onSortTap: (() -> Void)?
     public var onProductTap: ((Item) -> Void)?
     public var onProductAction: ((Item) -> Void)?
+
+    /// Id товаров в избранном, см. `PersonalizationCatalog.favoriteIds`.
+    public var favoriteIds: Set<String> {
+        get { catalog.favoriteIds }
+        set { catalog.favoriteIds = newValue }
+    }
+
+    /// Нажатие на сердце карточки: товар и новое значение. `nil` — карточки без сердец.
+    public var onFavoriteChange: ((Item, Bool) -> Void)? {
+        didSet {
+            guard (oldValue == nil) != (onFavoriteChange == nil) else { return }
+            catalog.onFavoriteChange = onFavoriteChange == nil ? nil : { [weak self] card, favorite in
+                guard let self, let item = self.item(for: card) else { return }
+                self.onFavoriteChange?(item, favorite)
+            }
+        }
+    }
+
     public var onError: ((SdkError) -> Void)?
 
     /// Загруженные товары в порядке выдачи.

@@ -128,6 +128,29 @@ public final class PersonalizationRecommenderBlock: UIView {
     public var onProductTap: ((PersonalizationProduct) -> Void)?
     /// Нажатие на кнопку карточки.
     public var onProductAction: ((PersonalizationProduct) -> Void)?
+    /// Id товаров в избранном, см. `PersonalizationProductsList.favoriteIds`.
+    public var favoriteIds: Set<String> {
+        get { block.favoriteIds }
+        set { block.favoriteIds = newValue }
+    }
+
+    /// Нажатие на сердце карточки: товар и новое значение. `nil` — карточки без сердец.
+    public var onFavoriteChange: ((PersonalizationProduct, Bool) -> Void)? {
+        get { block.onFavoriteChange }
+        set { block.onFavoriteChange = newValue }
+    }
+
+    /// Избранное, которое хост отдал через SwiftUI последним.
+    private var givenFavoriteIds: Set<String>?
+
+    /// Избранное из SwiftUI ставится, только когда хост его поменял: обновление по другому
+    /// поводу не должно гасить сердце, которое пользователь только что нажал.
+    func setGivenFavoriteIds(_ ids: Set<String>) {
+        guard givenFavoriteIds != ids else { return }
+        givenFavoriteIds = ids
+        favoriteIds = ids
+    }
+
     /// Ответ пришёл: сколько товаров показано, 0 — блок скрыт.
     public var onLoaded: ((Int) -> Void)?
     /// Ответ не пришёл, пустой код или id, неоднозначный магазин; блок скрыт.
