@@ -43,13 +43,12 @@ public final class PersonalizationButton: UIControl {
             }
         }
 
-        /// Горизонтальный отступ кнопки-иконки: у LG он 12 при вертикальном 8,
-        /// у остальных равен вертикальному.
+        /// Отступ кнопки-иконки со всех сторон: квадраты 48, 40 и 32. У SM в макете отступ 4
+        /// и наименьшая сторона 32 — иконка 20 стоит по центру.
         var paddingIconOnly: CGFloat {
             switch self {
-            case .lg: return PersonalizationSpacing.lg  // 12
-            case .md: return PersonalizationSpacing.md  // 8
-            case .sm: return PersonalizationSpacing.sm  // 4
+            case .lg, .md: return PersonalizationSpacing.md  // 8
+            case .sm: return 6
             }
         }
 
@@ -232,10 +231,10 @@ public final class PersonalizationButton: UIControl {
             trailing = iconEnd == nil ? size.paddingWide : size.paddingNarrow
             vertical = size.paddingVertical
         } else {
-            // Кнопка-иконка: по вертикали как у текстовой, по горизонтали своё — 12/8/4.
+            // Кнопка-иконка — квадрат: отступ один со всех сторон.
             leading = size.paddingIconOnly
             trailing = size.paddingIconOnly
-            vertical = size.paddingVertical
+            vertical = size.paddingIconOnly
         }
 
         NSLayoutConstraint.deactivate(stackInsets)
