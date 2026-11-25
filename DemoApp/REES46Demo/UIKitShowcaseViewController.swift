@@ -6,6 +6,7 @@ import REES46
 ///
 /// "Components" walks through the primitives in every size, view and state the design file
 /// defines; "Blocks" shows the compositions built from them (product cards, the products block,
+/// the cards of the cart, the orders, the messages, the profile and the reviews, the product gallery,
 /// instant search, the catalogue, the filters screen, in-app popups, the toast, the loyalty card)
 /// and the data-bound recommender block of the demo shop (`RecommenderExhibits`).
 /// "Search" runs the two data-bound search widgets against the demo shop: the instant search
@@ -300,6 +301,15 @@ enum Exhibits {
                     disabled
                 ])
             }),
+            ("Button — icon only: LG / MD / SM, primary · secondary · ghost, rounded", {
+                column([PersonalizationButton.Size.lg, .md, .sm].map { size in
+                    let rounded = PersonalizationButton(size: size, view: .secondary, iconStart: PersonalizationIcons.crossLarge)
+                    rounded.rounded = true
+                    return row([PersonalizationButton.View.primary, .secondary, .ghost].map {
+                        PersonalizationButton(size: size, view: $0, iconStart: PersonalizationIcons.heart)
+                    } + [rounded])
+                })
+            }),
             ("Button Group — icons: primary and secondary, MD and SM", {
                 row([
                     buttonGroup(size: .md), buttonGroup(size: .sm),
@@ -326,6 +336,12 @@ enum Exhibits {
                 row([PersonalizationLink(text: "Cancel"), PersonalizationLink(text: "Clear")])
             }),
             ("Search Results Title", { searchResultsTitle() }),
+            ("Category title — with the arrow of subcategories", {
+                let title = searchResultsTitle()
+                title.text = "Subcategory"
+                title.onSubcategories = {}
+                return title
+            }),
             ("Accordion — collapsed with count, expanded", {
                 column([
                     PersonalizationAccordion(text: "Brand", count: 12),
@@ -353,6 +369,12 @@ enum Exhibits {
                 let count = PersonalizationCount()
                 count.set(prefix: "Showing", shown: 12, separator: "of", total: 128)
                 return column([PersonalizationDots(count: 5, selectedIndex: 1), count], alignment: .leading)
+            }),
+            ("Dots — on dark", {
+                let dots = PersonalizationDots(count: 5, selectedIndex: 1)
+                dots.onDark = true
+                dots.backgroundColor = PersonalizationColor.brandBlack
+                return dots
             })
         ]
         let others: [ShowcaseViewController.Exhibit] = [
@@ -391,6 +413,16 @@ enum Exhibits {
                 grid.widthAnchor.constraint(equalToConstant: 161).isActive = true
                 return column([carousel, grid, productCard(type: .list, product: DemoProducts.all[2])], alignment: .leading)
             }),
+            ("Product Card — with a heart: carousel, grid, list", {
+                let cards = [PersonalizationProductCard.CardType.carousel, .grid, .list].enumerated().map { index, type -> UIView in
+                    let card = productCard(type: type, product: DemoProducts.all[index * 2])
+                    card.isFavorite = index == 1
+                    card.onFavoriteChange = { _ in }
+                    if type == .grid { card.widthAnchor.constraint(equalToConstant: 161).isActive = true }
+                    return card
+                }
+                return column(cards, alignment: .leading)
+            }),
             ("Product Card — image 4:3, 1:1, 3:4 (carousel and list)", {
                 let aspects: [PersonalizationProductImage.Aspect] = [.landscape, .square, .portrait]
                 let carousel = aspects.enumerated().map { index, aspect -> UIView in
@@ -409,8 +441,11 @@ enum Exhibits {
             ("Products Block — carousel", {
                 productsBlock(layout: .carousel, title: "Recommended for you", products: DemoProducts.all)
             }),
-            ("Products Block — grid", {
-                productsBlock(layout: .grid, title: "Similar products", products: Array(DemoProducts.all.prefix(4)))
+            ("Products Block — grid with hearts", {
+                let block = productsBlock(layout: .grid, title: "Similar products", products: Array(DemoProducts.all.prefix(4)))
+                block.favoriteIds = ["2"]
+                block.onFavoriteChange = { _, _ in }
+                return block
             }),
             ("Products Block — list", {
                 productsBlock(layout: .list, title: "Recently viewed", products: Array(DemoProducts.all.prefix(3)))
@@ -444,7 +479,7 @@ enum Exhibits {
             ("Loyalty Card — brand colour, stamps 4 of 5", { loyaltyCard(stamps: 4, brand: true) })
         ]
         // The data-bound recommender block of the demo shop goes right after its static exhibits.
-        return products + RecommenderExhibits.all() + others
+        return products + RecommenderExhibits.all() + KitCardExhibits.all() + others
     }
 
     /// The loyalty card as a host fills it: the SDK's loyalty status carries no balance, stamps

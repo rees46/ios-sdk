@@ -130,12 +130,14 @@ enum KitControlExhibits {
                 let shown: [UIView] = sizes.map { PersonalizationReviewStars(rating: 3, size: $0) }
                 return Exhibits.column(shown + [PersonalizationReviewStars(rating: 0, size: .lg, onChange: { _ in })], alignment: .leading)
             }),
-            ("Heart Badge — default, checked, tappable", {
-                Exhibits.row([
-                    PersonalizationHeartBadge(),
-                    PersonalizationHeartBadge(checked: true),
-                    PersonalizationHeartBadge(onChange: { _ in })
-                ])
+            ("Heart Badge — MD and LG: default, checked, tappable", {
+                Exhibits.column([PersonalizationHeartBadge.Size.md, .lg].map { size in
+                    Exhibits.row([
+                        PersonalizationHeartBadge(size: size),
+                        PersonalizationHeartBadge(checked: true, size: size),
+                        PersonalizationHeartBadge(size: size, onChange: { _ in })
+                    ])
+                })
             }),
             ("Status — five colours, LG / MD / SM, without a label", {
                 let statuses: [(PersonalizationStatus.Status, String)] = [
@@ -147,11 +149,12 @@ enum KitControlExhibits {
                 let dots = Exhibits.row(statuses.map { PersonalizationStatus(text: $0.1, status: $0.0, size: .lg, showLabel: false) })
                 return Exhibits.column(rows + [dots])
             }),
-            ("Avatar — LG / MD / SM, initials and image", {
+            ("Avatar — LG / MD / SM, initials and image, five backgrounds", {
                 let image = UIImage(named: "uikit-jacket")
                 return Exhibits.column([
                     Exhibits.row([PersonalizationAvatar.Size.lg, .md, .sm].map { PersonalizationAvatar(initials: "AV", size: $0) }),
-                    Exhibits.row([PersonalizationAvatar.Size.lg, .md, .sm].map { PersonalizationAvatar(initials: "AV", size: $0, image: image) })
+                    Exhibits.row([PersonalizationAvatar.Size.lg, .md, .sm].map { PersonalizationAvatar(initials: "AV", size: $0, image: image) }),
+                    Exhibits.row([PersonalizationAvatar.View.neutral, .info, .success, .warning, .danger].map { PersonalizationAvatar(initials: "AV", size: .sm, view: $0) })
                 ])
             }),
             ("Progress Bar — 0, 50, 100 %", {
@@ -215,7 +218,7 @@ enum KitScreenExhibits {
                     PersonalizationState(icon: PersonalizationIcons.shoppingCart, title: "The cart is empty")
                 ])
             }),
-            ("Modal Bar — a slot at the bottom of a screen", {
+            ("Modal Bar — a slot at the bottom of a screen, dark in both themes", {
                 let total = UILabel()
                 total.attributedText = NSAttributedString(string: "$ 8 450", attributes: PersonalizationTypography.xlEmphasized.attributes.merging([.foregroundColor: PersonalizationColor.textPrimary]) { $1 })
                 total.setContentHuggingPriority(UILayoutPriority(1), for: .horizontal)
