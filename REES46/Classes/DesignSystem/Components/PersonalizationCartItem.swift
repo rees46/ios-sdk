@@ -142,7 +142,8 @@ public final class PersonalizationCartItem: UIView {
         imageContainer.addSubview(plate)
 
         nameLabel.numberOfLines = Self.nameLines
-        oldPriceLabel.numberOfLines = 1
+        priceLabel.numberOfLines = 0
+        oldPriceLabel.numberOfLines = 0
         // Название занимает остаток высоты картинки и стоит у её верха.
         let texts = UIStackView(arrangedSubviews: [priceRow, nameLabel, PersonalizationFlexibleSpace(axis: .vertical)])
         texts.axis = .vertical
@@ -253,10 +254,10 @@ public final class PersonalizationCartItem: UIView {
 
     private func applyTexts() {
         priceLabel.attributedText = price.map {
-            PersonalizationTypography.baseEmphasized.attributed($0, color: PersonalizationColor.textPrimary, lineBreak: .byTruncatingTail)
+            PersonalizationTypography.baseEmphasized.attributed($0, color: PersonalizationColor.textPrimary)
         }
         oldPriceLabel.attributedText = oldPrice.map {
-            PersonalizationTypography.smDefault.attributed($0, color: PersonalizationColor.textHint, lineBreak: .byTruncatingTail)
+            PersonalizationTypography.smDefault.attributed($0, color: PersonalizationColor.textHint)
         }
         oldPriceLabel.isHidden = (oldPrice ?? "").isEmpty
         nameLabel.attributedText = name.map {
