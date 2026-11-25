@@ -85,7 +85,7 @@ final class PersonalizationResizeTests: XCTestCase {
             let card = PersonalizationOrderCard()
             card.title = "Received on 30 September"
             card.delivery = words
-            card.products = (0..<4).map { _ in .init(image: picture, badgeText: "2 pcs", price: "$500") }
+            card.products = (0..<4).map { _ in .init(image: picture, quantityText: "2 pcs", price: "$500") }
             card.actionText = "Rate the products"
             card.onAction = {}
             return card

@@ -225,7 +225,7 @@ final class PersonalizationCartAndOrdersTests: XCTestCase {
     // MARK: - Order product
 
     func testTheOrderProductHasTheSizesOfTheDesign() throws {
-        let product = PersonalizationOrderProduct(price: "$ 500", badgeText: "2 pcs")
+        let product = PersonalizationOrderProduct(price: "$ 500", quantityText: "2 pcs")
         XCTAssertEqual(KitTest.fit(product), CGSize(width: 100, height: 128))
         XCTAssertEqual(KitTest.frame(product.image, in: product), CGRect(x: 0, y: 0, width: 100, height: 100))
         XCTAssertEqual(product.image.layer.cornerRadius, 8)
@@ -237,7 +237,7 @@ final class PersonalizationCartAndOrdersTests: XCTestCase {
         assertText(KitTest.label("$ 500", in: product), 16, 24, .semibold, PersonalizationColor.textPrimary)
         XCTAssertEqual(product.accessibilityLabel, "2 pcs, $ 500")
 
-        product.badgeText = nil
+        product.quantityText = nil
         XCTAssertEqual(KitTest.visible(PersonalizationBadge.self, in: product).count, 0)
     }
 
@@ -262,7 +262,7 @@ final class PersonalizationCartAndOrdersTests: XCTestCase {
         card.delivery = "Delivery info"
         card.actionText = "Rate the products"
         card.onAction = {}
-        card.products = (0..<products).map { .init(image: .image(UIImage()), badgeText: "\($0 + 1) pcs", price: "$ \($0)") }
+        card.products = (0..<products).map { .init(image: .image(UIImage()), quantityText: "\($0 + 1) pcs", price: "$ \($0)") }
         return card
     }
 

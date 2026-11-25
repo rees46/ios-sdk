@@ -31,12 +31,12 @@ public final class PersonalizationOrderCard: UIView {
     public struct Product {
         public let image: PersonalizationImageSource?
         /// Количество строкой хоста — «2 pcs».
-        public let badgeText: String?
+        public let quantityText: String?
         public let price: String?
 
-        public init(image: PersonalizationImageSource? = nil, badgeText: String? = nil, price: String? = nil) {
+        public init(image: PersonalizationImageSource? = nil, quantityText: String? = nil, price: String? = nil) {
             self.image = image
-            self.badgeText = badgeText
+            self.quantityText = quantityText
             self.price = price
         }
     }
@@ -192,7 +192,7 @@ public final class PersonalizationOrderCard: UIView {
     private func rebuildProducts() {
         productsRow.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for product in products {
-            let view = PersonalizationOrderProduct(price: product.price, badgeText: product.badgeText)
+            let view = PersonalizationOrderProduct(price: product.price, quantityText: product.quantityText)
             product.image?.show(in: view.image.imageView, loader: imageLoader)
             productsRow.addArrangedSubview(view)
         }

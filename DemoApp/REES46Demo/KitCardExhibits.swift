@@ -59,7 +59,7 @@ enum KitCardExhibits {
             }),
             ("Cart and orders — order product", {
                 Exhibits.row([
-                    orderProduct("jacket", "$175", "2 pcs"), orderProduct("bottle", "$35", nil), PersonalizationOrderProduct(price: "$ 500", badgeText: "1 pc")
+                    orderProduct("jacket", "$175", "2 pcs"), orderProduct("bottle", "$35", nil), PersonalizationOrderProduct(price: "$ 500", quantityText: "1 pc")
                 ])
             }),
             ("Cart and orders — category card", {
@@ -96,12 +96,12 @@ enum KitCardExhibits {
     private static func orderProducts(_ count: Int) -> [PersonalizationOrderCard.Product] {
         let all = [("jacket", "$175"), ("bottle", "$35"), ("watch", "$449"), ("sneakers", "$95"), ("backpack", "$89")]
         return all.prefix(count).enumerated().map { index, item in
-            .init(image: .image(picture(item.0)), badgeText: "\(index + 1) pcs", price: item.1)
+            .init(image: .image(picture(item.0)), quantityText: "\(index + 1) pcs", price: item.1)
         }
     }
 
     private static func orderProduct(_ name: String, _ price: String, _ badge: String?) -> PersonalizationOrderProduct {
-        let product = PersonalizationOrderProduct(price: price, badgeText: badge)
+        let product = PersonalizationOrderProduct(price: price, quantityText: badge)
         product.image.imageView.image = picture(name)
         return product
     }

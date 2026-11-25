@@ -15,7 +15,7 @@ public final class PersonalizationOrderProduct: UIControl {
     public let image = PersonalizationProductImage()
 
     /// Количество строкой хоста — «2 pcs». `nil` или пустая — без бейджа.
-    public var badgeText: String? {
+    public var quantityText: String? {
         didSet { applyTexts() }
     }
 
@@ -30,10 +30,10 @@ public final class PersonalizationOrderProduct: UIControl {
     private let badge = PersonalizationBadge(size: .sm, view: .secondary)
     private let priceLabel = UILabel()
 
-    public init(price: String? = nil, badgeText: String? = nil) {
+    public init(price: String? = nil, quantityText: String? = nil) {
         super.init(frame: .zero)
         self.price = price
-        self.badgeText = badgeText
+        self.quantityText = quantityText
         setup()
     }
 
@@ -77,8 +77,8 @@ public final class PersonalizationOrderProduct: UIControl {
     }
 
     private func applyTexts() {
-        badge.text = badgeText
-        badge.isHidden = (badgeText ?? "").isEmpty
+        badge.text = quantityText
+        badge.isHidden = (quantityText ?? "").isEmpty
         priceLabel.attributedText = price.map {
             PersonalizationTypography.baseEmphasized.attributed($0, color: PersonalizationColor.textPrimary)
         }
@@ -86,7 +86,7 @@ public final class PersonalizationOrderProduct: UIControl {
     }
 
     private func applyAccessibility() {
-        accessibilityLabel = [badgeText, price].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        accessibilityLabel = [quantityText, price].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         accessibilityTraits = onTap == nil ? .staticText : .button
     }
 
