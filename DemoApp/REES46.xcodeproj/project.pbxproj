@@ -129,6 +129,7 @@
 		C0DE5EED0000000000000474 /* PersonalizationCartAndOrdersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED0000000000000475 /* PersonalizationCartAndOrdersTests.swift */; };
 		C0DE5EED0000000000000476 /* PersonalizationMessagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED0000000000000477 /* PersonalizationMessagesTests.swift */; };
 		C0DE5EED0000000000000478 /* PersonalizationProductGalleryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED0000000000000479 /* PersonalizationProductGalleryTests.swift */; };
+		C0DE5EED000000000000047A /* PersonalizationReviewsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED000000000000047B /* PersonalizationReviewsTests.swift */; };
 		A1B2C3D4000000000000001D /* PersonalizationToastTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4000000000000001E /* PersonalizationToastTests.swift */; };
 		A1B2C3D40000000000000041 /* PersonalizationStoriesV2MediaTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40000000000000042 /* PersonalizationStoriesV2MediaTests.swift */; };
 		A1B2C3D400000000000000F1 /* PersonalizationStoriesV2GifTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D400000000000000F2 /* PersonalizationStoriesV2GifTests.swift */; };
@@ -330,6 +331,7 @@
 		C0DE5EED0000000000000475 /* PersonalizationCartAndOrdersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationCartAndOrdersTests.swift; sourceTree = "<group>"; };
 		C0DE5EED0000000000000477 /* PersonalizationMessagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationMessagesTests.swift; sourceTree = "<group>"; };
 		C0DE5EED0000000000000479 /* PersonalizationProductGalleryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationProductGalleryTests.swift; sourceTree = "<group>"; };
+		C0DE5EED000000000000047B /* PersonalizationReviewsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationReviewsTests.swift; sourceTree = "<group>"; };
 		A1B2C3D4000000000000001E /* PersonalizationToastTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationToastTests.swift; sourceTree = "<group>"; };
 		A1B2C3D40000000000000042 /* PersonalizationStoriesV2MediaTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationStoriesV2MediaTests.swift; sourceTree = "<group>"; };
 		A1B2C3D400000000000000F2 /* PersonalizationStoriesV2GifTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationStoriesV2GifTests.swift; sourceTree = "<group>"; };
@@ -721,6 +723,7 @@
 				C0DE5EED0000000000000475 /* PersonalizationCartAndOrdersTests.swift */,
 				C0DE5EED0000000000000477 /* PersonalizationMessagesTests.swift */,
 				C0DE5EED0000000000000479 /* PersonalizationProductGalleryTests.swift */,
+				C0DE5EED000000000000047B /* PersonalizationReviewsTests.swift */,
 				A1B2C3D4000000000000001E /* PersonalizationToastTests.swift */,
 				C0DE5EED000000000000046D /* PersonalizationScreenPartsTests.swift */,
 				C0DE5EED000000000000046B /* PersonalizationDrawerTests.swift */,
@@ -1215,6 +1218,7 @@
 				C0DE5EED0000000000000474 /* PersonalizationCartAndOrdersTests.swift in Sources */,
 				C0DE5EED0000000000000476 /* PersonalizationMessagesTests.swift in Sources */,
 				C0DE5EED0000000000000478 /* PersonalizationProductGalleryTests.swift in Sources */,
+				C0DE5EED000000000000047A /* PersonalizationReviewsTests.swift in Sources */,
 				A1B2C3D4000000000000001D /* PersonalizationToastTests.swift in Sources */,
 				C0DE5EED000000000000046C /* PersonalizationScreenPartsTests.swift in Sources */,
 				C0DE5EED000000000000046A /* PersonalizationDrawerTests.swift in Sources */,
