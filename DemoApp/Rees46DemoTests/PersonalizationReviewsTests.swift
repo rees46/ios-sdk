@@ -71,19 +71,37 @@ final class PersonalizationReviewsTests: XCTestCase {
         KitTest.fit(view, width: 332)
         let tile = tiles(view)[1]
         XCTAssertEqual(KitTest.frame(tile.remove.plate, in: tile), CGRect(x: 42, y: 0, width: 18, height: 18))
-        XCTAssertEqual(KitTest.frame(tile.remove.icon, in: tile), CGRect(x: 42, y: 0, width: 16, height: 16))
+        XCTAssertEqual(KitTest.frame(tile.remove.icon, in: tile), CGRect(x: 44, y: 0, width: 16, height: 16), "paddings of 2 at the left and at the bottom")
         assertColor(tile.remove.plate.backgroundColor, PersonalizationColor.brandBackground)
         assertColor(tile.remove.icon.tintColor, PersonalizationColor.semanticDanger)
         XCTAssertEqual(tile.remove.plate.layer.cornerRadius, 6)
         XCTAssertEqual(tile.remove.plate.layer.maskedCorners, .layerMinXMaxYCorner)
-        XCTAssertEqual(tile.remove.frame, CGRect(x: 28, y: 0, width: 32, height: 32))
-        XCTAssertTrue(tile.hitTest(CGPoint(x: 30, y: 30), with: nil) === tile.remove)
-        XCTAssertTrue(tile.hitTest(CGPoint(x: 10, y: 50), with: nil) === tile)
+        XCTAssertEqual(tile.remove.frame, CGRect(x: 32, y: 0, width: 28, height: 28))
+        XCTAssertTrue(tile.hitTest(CGPoint(x: 33, y: 27), with: nil) === tile.remove)
+        for point in [CGPoint(x: 30, y: 30), CGPoint(x: 30, y: 10), CGPoint(x: 50, y: 30), CGPoint(x: 10, y: 50)] {
+            XCTAssertTrue(tile.hitTest(point, with: nil) === tile, "\(point) opens")
+        }
         tile.sendActions(for: .touchUpInside)
         tile.remove.sendActions(for: .touchUpInside)
         XCTAssertEqual(log, ["open 1", "remove 1"])
         XCTAssertEqual(tile.accessibilityCustomActions?.map(\.name), ["Remove photo"])
         XCTAssertEqual(tile.accessibilityTraits, [.image, .button])
+    }
+
+    func testTheRemoveCornerIsAtTheEndOfTheTile() {
+        let view = PersonalizationReviewPhotos(photos: photos(1))
+        view.semanticContentAttribute = .forceRightToLeft
+        view.onRemove = { _ in }
+        KitTest.fit(view, width: 332)
+        let tile = tiles(view)[0]
+        for part in [tile, tile.remove, tile.remove.plate] { part.semanticContentAttribute = .forceRightToLeft }
+        tile.setNeedsLayout()
+        tile.remove.setNeedsLayout()
+        tile.layoutIfNeeded()
+        XCTAssertEqual(tile.remove.frame, CGRect(x: 0, y: 0, width: 28, height: 28))
+        XCTAssertEqual(KitTest.frame(tile.remove.plate, in: tile), CGRect(x: 0, y: 0, width: 18, height: 18))
+        XCTAssertEqual(KitTest.frame(tile.remove.icon, in: tile), CGRect(x: 0, y: 0, width: 16, height: 16))
+        XCTAssertTrue(tile.hitTest(CGPoint(x: 30, y: 30), with: nil) === tile, "the middle opens")
     }
 
     func testTheAddTileIsThereUntilTheLastPhoto() {

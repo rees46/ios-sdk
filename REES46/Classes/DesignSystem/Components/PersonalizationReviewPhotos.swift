@@ -9,7 +9,8 @@ import UIKit
 /// `maxPhotos`, в конце пустая плитка с `plus-large` 24 Text/Hint. Не влезающие плитки
 /// прокручиваются.
 ///
-/// Плитка целиком открывает фото, её угол 32x32 удаляет. Фото адресом хост грузит сам в `imageLoader`.
+/// Плитка целиком открывает фото, её угол 28x28 удаляет: середина плитки в него не входит. Фото
+/// адресом хост грузит сам в `imageLoader`.
 public final class PersonalizationReviewPhotos: UIView {
 
     static let side: CGFloat = 60
@@ -217,10 +218,11 @@ public final class PersonalizationReviewPhotos: UIView {
         }
     }
 
-    /// Угол плитки, который удаляет фото: площадка 32x32, в её внешнем углу плашка 18x18.
+    /// Угол плитки, который удаляет фото: площадка 28x28, в её внешнем углу плашка 18x18 с полями 2
+    /// со стороны картинки.
     final class RemoveCorner: UIControl {
 
-        static let area: CGFloat = 32
+        static let area: CGFloat = 28
         static let plateSide: CGFloat = 18
         private static let iconSide: CGFloat = 16
 
@@ -245,7 +247,7 @@ public final class PersonalizationReviewPhotos: UIView {
                 plate.widthAnchor.constraint(equalToConstant: Self.plateSide),
                 plate.heightAnchor.constraint(equalToConstant: Self.plateSide),
                 icon.topAnchor.constraint(equalTo: plate.topAnchor),
-                icon.leadingAnchor.constraint(equalTo: plate.leadingAnchor),
+                icon.trailingAnchor.constraint(equalTo: plate.trailingAnchor),
                 icon.widthAnchor.constraint(equalToConstant: Self.iconSide),
                 icon.heightAnchor.constraint(equalToConstant: Self.iconSide)
             ])
