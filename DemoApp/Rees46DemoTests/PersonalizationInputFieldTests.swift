@@ -286,6 +286,81 @@ final class PersonalizationInputFieldTests: XCTestCase {
         XCTAssertTrue(field.textField.isSecureTextEntry)
     }
 
+    // MARK: - Many lines
+
+    func testAFieldOfManyLinesIsTwoAndAHalfLinesAtLeast() {
+        for (size, height) in [(PersonalizationInputField.Size.lg, CGFloat(104)), (.md, 76), (.sm, 68)] {
+            let field = PersonalizationInputField(size: size, type: .input, placeholder: "Value", multiline: true)
+            XCTAssertEqual(KitTest.fit(field, width: 320).height, height, "\(size)")
+            field.text = "One line"
+            field.superview?.layoutIfNeeded()
+            XCTAssertEqual(field.bounds.height, height, "\(size)")
+        }
+    }
+
+    func testItGrowsWithTheTextUpToSixLinesAndThenScrollsInside() {
+        let field = PersonalizationInputField(size: .md, type: .input, multiline: true)
+        show(field)
+        func height(_ lines: Int) -> CGFloat {
+            field.text = Array(repeating: "Line", count: lines).joined(separator: "\n")
+            for _ in 0..<2 { window.layoutIfNeeded() }
+            return field.bounds.height
+        }
+        XCTAssertEqual(height(2), 76, accuracy: 0.5)
+        XCTAssertEqual(height(4), 16 + 24 * 4, accuracy: 1)
+        XCTAssertEqual(height(6), 16 + 24 * 6, accuracy: 1)
+        XCTAssertFalse(field.textView.isScrollEnabled)
+        XCTAssertEqual(height(9), 16 + 24 * 6, accuracy: 1)
+        XCTAssertTrue(field.textView.isScrollEnabled)
+        XCTAssertEqual(height(1), 76, accuracy: 0.5)
+        XCTAssertEqual(field.textView.frame.minY, 0, accuracy: 0.5, "the text is at the top")
+    }
+
+    func testTheLooksOfManyLinesAreThoseOfOne() {
+        let field = PersonalizationInputField(size: .md, type: .input, placeholder: "Value", label: "Label", message: "Message", multiline: true)
+        show(field)
+        let box = field.textView.superview?.superview
+        XCTAssertEqual(KitTest.label("Value", in: field).map { KitTest.frame($0, in: field).minY }, KitTest.frame(field.textView, in: field).minY)
+        XCTAssertEqual(field.bounds.height, 28 + 76 + 24, accuracy: 0.5)
+        assertColor(box?.backgroundColor, PersonalizationColor.backgroundInput)
+        field.text = "Text"
+        XCTAssertNil(KitTest.label("Value", in: field), "the hint goes away")
+        XCTAssertEqual(field.textView.textStorage.string, "Text")
+        assertColor(field.textView.textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor, PersonalizationColor.textPrimary)
+        field.danger = true
+        let border = { box?.layer.borderColor.map(UIColor.init(cgColor:)) ?? .clear }
+        XCTAssertEqual(KitTest.hex(border(), field.traitCollection), KitTest.hex(PersonalizationColor.semanticDanger, field.traitCollection))
+        field.danger = false
+        field.textView.becomeFirstResponder()
+        XCTAssertEqual(KitTest.hex(border(), field.traitCollection), KitTest.hex(PersonalizationColor.lineInputFocus, field.traitCollection))
+        field.textView.resignFirstResponder()
+        field.isEnabled = false
+        XCTAssertFalse(field.textView.isEditable)
+        assertColor(box?.backgroundColor, PersonalizationColor.backgroundInputDisabled)
+        assertColor(field.textView.textStorage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor, PersonalizationColor.textHint)
+        XCTAssertEqual(field.textView.accessibilityLabel, "Label")
+    }
+
+    func testTheTextMovesBetweenOneLineAndManyAndIsReported() {
+        let field = PersonalizationInputField(size: .md, type: .input)
+        var texts: [String] = []
+        field.onTextChange = { texts.append($0) }
+        field.text = "Text"
+        field.multiline = true
+        XCTAssertEqual(field.textView.text, "Text")
+        XCTAssertTrue(field.textField.isHidden)
+        XCTAssertFalse(field.textView.isHidden)
+        field.textView.text = "First\nSecond"
+        NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: field.textView)
+        XCTAssertEqual(field.text, "First\nSecond")
+        XCTAssertEqual(texts, ["First\nSecond"])
+
+        field.type = .search
+        XCTAssertFalse(field.textField.isHidden, "only the input type has many lines")
+        XCTAssertTrue(field.textView.isHidden)
+        XCTAssertEqual(KitTest.fit(PersonalizationInputField(size: .md, type: .select, multiline: true), width: 320).height, 40)
+    }
+
     // MARK: - Search, select, VoiceOver
 
     func testTheCrossClearsTheSearch() {

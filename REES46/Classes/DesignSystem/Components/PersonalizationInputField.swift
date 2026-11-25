@@ -11,6 +11,9 @@ import UIKit
 ///
 /// Подпись над полем (`label`) и сообщение под ним (`message`) — `PersonalizationFieldLabel`
 /// и `PersonalizationFieldMessage` того же размера.
+///
+/// Тип Input бывает многострочным (`multiline`): не ниже двух с половиной строк, растёт до шести,
+/// дальше прокручивается внутри; текст у верха, Return переводит строку.
 public final class PersonalizationInputField: UIView {
 
     public enum Size {
@@ -97,10 +100,19 @@ public final class PersonalizationInputField: UIView {
     }
 
     public var text: String? {
-        get { textField.text }
+        get { isMultiline ? textView.text : textField.text }
         set {
-            textField.text = newValue
+            if isMultiline { textView.text = newValue } else { textField.text = newValue }
             applyStateStyle()
+        }
+    }
+
+    /// Несколько строк. Работает у типа Input, у остальных ничего не меняет.
+    public var multiline: Bool = false {
+        didSet {
+            guard oldValue != multiline else { return }
+            applyMultiline()
+            applyAll()
         }
     }
 
@@ -133,6 +145,7 @@ public final class PersonalizationInputField: UIView {
     public var type: FieldType = .search {
         didSet {
             leave(oldValue)
+            applyMultiline()
             applyAll()
         }
     }
@@ -145,6 +158,7 @@ public final class PersonalizationInputField: UIView {
     public var isEnabled: Bool = true {
         didSet {
             textField.isEnabled = isEnabled
+            if hasTextView { textView.isEditable = isEnabled }
             applyStateStyle()
             applyCaptions()
         }
@@ -198,6 +212,9 @@ public final class PersonalizationInputField: UIView {
     /// Само поле ввода: отдано наружу, чтобы можно было задать клавиатуру и делегата.
     public let textField = UITextField()
 
+    /// Поле многострочного ввода — вместо `textField`, пока включён `multiline`.
+    public private(set) lazy var textView = makeTextView()
+
     private let column = UIStackView()
     private let fieldLabel = PersonalizationFieldLabel()
     private let fieldMessage = PersonalizationFieldMessage()
@@ -209,6 +226,12 @@ public final class PersonalizationInputField: UIView {
     private let selectTap = UITapGestureRecognizer()
     /// Подпись VoiceOver у `textField` — от `label`, а не от хоста.
     private var namesTextField = false
+    private let textViewHint = UILabel()
+    private var hasTextView = false
+    /// Текст сейчас в `textView`.
+    private var isMultiline = false
+    private lazy var textViewHeight = textView.heightAnchor.constraint(equalToConstant: 0)
+    private var measuredTextWidth: CGFloat = -1
     private lazy var textHeight = textField.heightAnchor.constraint(equalToConstant: size.textStyle.lineHeight)
     private var stackInsets: [NSLayoutConstraint] = []
 
@@ -218,7 +241,8 @@ public final class PersonalizationInputField: UIView {
         placeholder: String? = nil,
         label: String? = nil,
         message: String? = nil,
-        danger: Bool = false
+        danger: Bool = false,
+        multiline: Bool = false
     ) {
         super.init(frame: .zero)
         self.size = size
@@ -227,6 +251,7 @@ public final class PersonalizationInputField: UIView {
         self.label = label
         self.message = message
         self.danger = danger
+        self.multiline = multiline
         setup()
     }
 
@@ -275,7 +300,12 @@ public final class PersonalizationInputField: UIView {
         selectTap.addTarget(self, action: #selector(selectTapped))
         box.addGestureRecognizer(selectTap)
 
+        applyMultiline()
         applyAll()
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
     }
 
     @objc private func editingChanged() {
@@ -320,6 +350,108 @@ public final class PersonalizationInputField: UIView {
         guard type == .select, isEnabled else { return }
         onSelectTap?()
     }
+
+    // MARK: - Несколько строк
+
+    private static let minimumLines: CGFloat = 2.5
+    private static let maximumLines: CGFloat = 6
+
+    private func makeTextView() -> UITextView {
+        hasTextView = true
+        let view = UITextView()
+        view.backgroundColor = .clear
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.isScrollEnabled = false
+        view.isEditable = isEnabled
+        view.isHidden = true
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        // Делегат остаётся хосту: смена текста и фокуса приходит уведомлениями.
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(textViewChanged), name: UITextView.textDidChangeNotification, object: view)
+        center.addObserver(self, selector: #selector(focusChanged), name: UITextView.textDidBeginEditingNotification, object: view)
+        center.addObserver(self, selector: #selector(focusChanged), name: UITextView.textDidEndEditingNotification, object: view)
+        return view
+    }
+
+    /// Переключает поле между одной строкой и несколькими, текст переезжает.
+    private func applyMultiline() {
+        let wanted = multiline && type == .input
+        guard wanted != isMultiline else { return }
+        let text = self.text
+        isMultiline = wanted
+        if wanted, textView.superview == nil {
+            stack.insertArrangedSubview(textView, at: 2)
+            textViewHint.numberOfLines = 0
+            textViewHint.isAccessibilityElement = false
+            textViewHint.isUserInteractionEnabled = false
+            textViewHint.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(textViewHint)
+            textViewHeight.isActive = true
+            NSLayoutConstraint.activate([
+                textViewHint.topAnchor.constraint(equalTo: textView.topAnchor),
+                textViewHint.leadingAnchor.constraint(equalTo: textView.leadingAnchor),
+                textViewHint.trailingAnchor.constraint(equalTo: textView.trailingAnchor),
+                textViewHint.bottomAnchor.constraint(lessThanOrEqualTo: textView.bottomAnchor)
+            ])
+        }
+        textField.isHidden = wanted
+        if hasTextView { textView.isHidden = !wanted }
+        textViewHint.isHidden = !wanted
+        self.text = text
+        measuredTextWidth = -1
+        setNeedsLayout()
+    }
+
+    @objc private func textViewChanged() {
+        applyStateStyle()
+        onTextChange?(textView.text ?? "")
+    }
+
+    /// Высота по тексту: от двух с половиной строк до шести, дальше прокрутка внутри.
+    private func applyTextViewHeight() {
+        guard isMultiline else { return }
+        let line = size.textStyle.lineHeight
+        let smallest = line * Self.minimumLines
+        let largest = line * Self.maximumLines
+        let width = textView.bounds.width
+        let content = width > 0
+            ? textView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+            : smallest
+        let height = min(max(content.rounded(.up), smallest), largest)
+        textView.isScrollEnabled = content > largest + 0.5
+        guard textViewHeight.constant != height else { return }
+        textViewHeight.constant = height
+        // Поле могло стоять в стеке хоста: оно растёт вместе с текстом.
+        invalidateIntrinsicContentSize()
+    }
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        guard isMultiline else { return }
+        box.layoutIfNeeded()
+        if textView.bounds.width != measuredTextWidth {
+            measuredTextWidth = textView.bounds.width
+            applyTextViewHeight()
+        }
+    }
+
+    /// Вид текста многострочного поля: набранного, набираемого и подсказки.
+    private func applyTextViewStyle(color: UIColor) {
+        guard isMultiline else { return }
+        var attributes = size.textStyle.attributes
+        attributes[.foregroundColor] = color
+        textView.typingAttributes = attributes
+        // Недописанный иероглиф держит свои атрибуты: их менять нельзя.
+        if textView.markedTextRange == nil {
+            textView.textStorage.setAttributes(attributes, range: NSRange(location: 0, length: textView.textStorage.length))
+        }
+        textViewHint.attributedText = placeholder.map { size.textStyle.attributed($0, color: PersonalizationColor.textHint) }
+        textViewHint.isHidden = !(textView.text ?? "").isEmpty
+        applyTextViewHeight()
+    }
+
+    private var isEditingText: Bool { isMultiline ? textView.isFirstResponder : textField.isFirstResponder }
 
     // MARK: - Число
 
@@ -453,7 +585,7 @@ public final class PersonalizationInputField: UIView {
     }
 
     private func applyStateStyle() {
-        let filled = !(textField.text ?? "").isEmpty
+        let filled = !(text ?? "").isEmpty
         // Крестик — это очистка, поэтому он появляется только когда есть что чистить.
         switch type {
         case .search: endControl.isHidden = !(filled && isEnabled)
@@ -474,9 +606,11 @@ public final class PersonalizationInputField: UIView {
         case .search, .select, .input: endControl.tintColor = hint
         }
 
+        let foreground = filled && isEnabled ? PersonalizationColor.textPrimary : hint
         var attributes = fieldAttributes()
-        attributes[.foregroundColor] = filled && isEnabled ? PersonalizationColor.textPrimary : hint
+        attributes[.foregroundColor] = foreground
         textField.defaultTextAttributes = attributes
+        applyTextViewStyle(color: isEnabled ? PersonalizationColor.textPrimary : hint)
         if let placeholder {
             var placeholderAttributes = fieldAttributes()
             placeholderAttributes[.foregroundColor] = hint
@@ -496,7 +630,7 @@ public final class PersonalizationInputField: UIView {
     private var borderColor: UIColor {
         guard isEnabled else { return PersonalizationColor.lineInput }
         if danger { return PersonalizationColor.semanticDanger }
-        return textField.isFirstResponder ? PersonalizationColor.lineInputFocus : PersonalizationColor.lineInput
+        return isEditingText ? PersonalizationColor.lineInputFocus : PersonalizationColor.lineInput
     }
 
     private func applyCaptions() {
@@ -519,6 +653,7 @@ public final class PersonalizationInputField: UIView {
             textField.accessibilityLabel = caption
             namesTextField = caption != nil
         }
+        if isMultiline { textView.accessibilityLabel = caption ?? placeholder }
         startControl.isAccessibilityElement = type == .number
         startControl.accessibilityLabel = decreaseLabel
         switch type {
