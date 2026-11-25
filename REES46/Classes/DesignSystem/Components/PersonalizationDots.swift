@@ -6,7 +6,8 @@ import UIKit
 /// символы Dots (90:669) и Dot (90:685).
 /// В макете нарисовано пять точек, число вынесено в API.
 /// Вид: круглые 16 с шагом 12 (по умолчанию) или полоски 24x4 с шагом 4 — как в галерее товара и
-/// просмотре фото. Поверх тёмного (`onDark`, просмотр фото) неактивные точки Text/Light Hint.
+/// просмотре фото. Неактивные: круглые Line/Generic, полоски Semantic/Neutral Subtle, поверх тёмного
+/// (`onDark`, просмотр фото) те и другие Text/Light Hint.
 public final class PersonalizationDots: UIView {
 
     public enum View {
@@ -21,6 +22,10 @@ public final class PersonalizationDots: UIView {
 
         var gap: CGFloat {
             self == .bar ? PersonalizationSpacing.sm : PersonalizationSpacing.lg  // 4, 12
+        }
+
+        var inactiveColor: UIColor {
+            self == .bar ? PersonalizationColor.neutralSubtle : PersonalizationColor.lineGeneric
         }
     }
 
@@ -97,7 +102,7 @@ public final class PersonalizationDots: UIView {
     }
 
     private func applySelection() {
-        let inactive = onDark ? PersonalizationColor.textLightHint : PersonalizationColor.lineGeneric
+        let inactive = onDark ? PersonalizationColor.textLightHint : view.inactiveColor
         for (index, dot) in dots.enumerated() {
             dot.backgroundColor = index == selectedIndex ? PersonalizationColor.brandPrimary : inactive
         }

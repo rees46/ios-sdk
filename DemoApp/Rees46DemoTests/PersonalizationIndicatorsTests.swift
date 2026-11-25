@@ -343,7 +343,7 @@ final class PersonalizationIndicatorsTests: XCTestCase {
         XCTAssertEqual(KitTest.fit(dots, width: 370).height, 20, "paddings of 8")
         XCTAssertEqual(marks(dots).map { KitTest.frame($0, in: dots) }, [117, 145, 173, 201, 229].map { CGRect(x: $0, y: 8, width: 24, height: 4) }, "in the middle, the gap is 4")
         XCTAssertEqual(marks(dots).map(\.layer.cornerRadius), Array(repeating: 2, count: 5))
-        assertColor(marks(dots)[0].backgroundColor, PersonalizationColor.lineGeneric)
+        assertColor(marks(dots)[0].backgroundColor, PersonalizationColor.neutralSubtle)
         assertColor(marks(dots)[1].backgroundColor, PersonalizationColor.brandPrimary)
         dots.onDark = true
         assertColor(marks(dots)[0].backgroundColor, PersonalizationColor.textLightHint)
@@ -358,6 +358,9 @@ final class PersonalizationIndicatorsTests: XCTestCase {
         XCTAssertEqual(dots.bounds.height, 32)
         XCTAssertEqual(marks(dots).map(\.bounds.size), Array(repeating: CGSize(width: 16, height: 16), count: 2))
         assertColor(marks(dots)[0].backgroundColor, PersonalizationColor.brandPrimary)
+        assertColor(marks(dots)[1].backgroundColor, PersonalizationColor.textLightHint)
+        dots.onDark = false
+        assertColor(marks(dots)[1].backgroundColor, PersonalizationColor.lineGeneric)
     }
 
     // MARK: - Progress bar
