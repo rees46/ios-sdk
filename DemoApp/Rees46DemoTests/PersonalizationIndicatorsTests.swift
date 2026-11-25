@@ -309,6 +309,21 @@ final class PersonalizationIndicatorsTests: XCTestCase {
         XCTAssertEqual(avatar.accessibilityLabel, "AV")
     }
 
+    // MARK: - Dots
+
+    func testTheDotsOnDarkAreLightAndTheOthersStayAsTheyWere() {
+        let dots = PersonalizationDots(count: 3, selectedIndex: 1)
+        func colors() -> [UIColor?] { KitTest.views(UIStackView.self, in: dots)[0].arrangedSubviews.map(\.backgroundColor) }
+        assertColor(colors()[0], PersonalizationColor.lineGeneric)
+        assertColor(colors()[1], PersonalizationColor.brandPrimary)
+        dots.onDark = true
+        assertColor(colors()[0], PersonalizationColor.textLightHint)
+        assertColor(colors()[1], PersonalizationColor.brandPrimary)
+        dots.selectedIndex = 0
+        assertColor(colors()[0], PersonalizationColor.brandPrimary)
+        assertColor(colors()[1], PersonalizationColor.textLightHint)
+    }
+
     // MARK: - Progress bar
 
     func testTheProgressBarIsAPillFilledByTheValue() {

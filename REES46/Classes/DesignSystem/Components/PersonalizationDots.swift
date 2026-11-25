@@ -5,6 +5,7 @@ import UIKit
 /// Источник: Figma Mobile SDK UI Kit, секция Navigation (90:660),
 /// символы Dots (90:669) и Dot (90:685).
 /// В макете нарисовано пять точек, число вынесено в API.
+/// Поверх тёмного (`onDark`, просмотр фото) неактивные точки Text/Light Hint.
 public final class PersonalizationDots: UIView {
 
     public var count: Int = 0 {
@@ -15,6 +16,11 @@ public final class PersonalizationDots: UIView {
     }
 
     public var selectedIndex: Int = 0 {
+        didSet { applySelection() }
+    }
+
+    /// Точки стоят поверх тёмного.
+    public var onDark: Bool = false {
         didSet { applySelection() }
     }
 
@@ -70,10 +76,9 @@ public final class PersonalizationDots: UIView {
     }
 
     private func applySelection() {
+        let inactive = onDark ? PersonalizationColor.textLightHint : PersonalizationColor.lineGeneric
         for (index, dot) in dots.enumerated() {
-            dot.backgroundColor = index == selectedIndex
-                ? PersonalizationColor.brandPrimary
-                : PersonalizationColor.lineGeneric
+            dot.backgroundColor = index == selectedIndex ? PersonalizationColor.brandPrimary : inactive
         }
     }
 
