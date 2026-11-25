@@ -219,6 +219,8 @@ final class PersonalizationChoiceTests: XCTestCase {
         let rows = KitTest.views(PersonalizationRadioWithLabel.self, in: group)
         XCTAssertEqual(rows.map(\.checked), [true, false, false])
         XCTAssertEqual(rows.map(\.isEnabled), [true, true, false])
+        XCTAssertEqual(KitTest.fit(group).height, 84, "three rows of 20 and two gaps of 12")
+        XCTAssertEqual(rows.map { KitTest.frame($0, in: group).minY }, [0, 32, 64])
 
         rows[1].sendActions(for: .touchUpInside)
         rows[1].sendActions(for: .touchUpInside)

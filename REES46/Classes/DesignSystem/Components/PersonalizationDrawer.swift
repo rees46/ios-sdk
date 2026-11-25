@@ -4,8 +4,8 @@ import UIKit
 ///
 /// Источник: Figma Mobile SDK UI Kit, компоненты Drawer/Catalog (815:14081), Drawer/Title
 /// (746:21554), Drawer/Menuitem (735:21277) и Scrollbar (746:21622). Фон Background/Generic,
-/// поля 16. Заголовок 20/24 полужирный, со второго уровня — «назад» `angle-large-left`, справа
-/// крестик `cross-large`.
+/// поля 16. Заголовок 20/24 полужирный Text/Primary, со второго уровня — «назад»
+/// `angle-large-left` Text/Secondary, справа крестик `cross-large` Text/Hint.
 ///
 /// Первый уровень — строки 40, полужирные Text/Primary, со стрелкой `angle-right`, если внутри
 /// что-то есть. Дальше экран уровня показывает его строки и сразу под каждой — вложенные: строки 32,
@@ -106,7 +106,8 @@ public final class PersonalizationDrawer: UIView {
         titleLabel.numberOfLines = 0
         titleLabel.accessibilityTraits = .header
         titleLabel.setContentHuggingPriority(UILayoutPriority(249), for: .horizontal)
-        for button in [backButton, closeButton] { button.tintColor = PersonalizationColor.textPrimary }
+        backButton.tintColor = PersonalizationColor.textSecondary
+        closeButton.tintColor = PersonalizationColor.textHint
         backButton.accessibilityLabel = backLabel
         closeButton.accessibilityLabel = closeLabel
         backButton.onTap = { [weak self] in

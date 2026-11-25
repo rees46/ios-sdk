@@ -4,7 +4,7 @@ import UIKit
 ///
 /// Источник: Figma Mobile SDK UI Kit, компоненты _Title/Page (679:21903) и _Title/Page/Details
 /// (688:7858). Высота 40, шаг 4, кнопки — ghost MD 40x40 с иконками `angle-large-left`
-/// и `cross-large`. Заголовок 20/32 полужирный Text/Primary.
+/// Text/Primary и `cross-large` Text/Hint. Заголовок 20/32 полужирный Text/Primary.
 ///
 /// С аватаром или описанием (`avatar`, `details`) — вариант Details: аватар SM, через 8 заголовок
 /// 20/20 и под ним через 4 описание 14/16 Text/Hint.
@@ -94,6 +94,7 @@ public final class PersonalizationPageTitle: UIView {
     private func setup() {
         backButton.accessibilityLabel = backLabel
         closeButton.accessibilityLabel = closeLabel
+        closeButton.iconColor = PersonalizationColor.textHint
         backButton.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
         backButton.isHidden = !showBack

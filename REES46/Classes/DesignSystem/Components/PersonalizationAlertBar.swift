@@ -4,13 +4,15 @@ import UIKit
 ///
 /// Источник: Figma Mobile SDK UI Kit, компонент Modal/Template/Subscription alert (730:17478).
 /// Плашка `PersonalizationModalBar` с шагом 8: иконка `exclamation-circle` 48 Semantic/Warning
-/// Heavy, текст 16/24 Text/Secondary, крестик 32.
+/// Heavy, текст 16/24 Text/Secondary, крестик 32 Text/Secondary. Иконка и крестик — с прозрачностью
+/// слоя 65%, текст — без неё.
 ///
 /// В макете она тёмная в обеих темах, поэтому тема вью всегда тёмная.
 public final class PersonalizationAlertBar: UIView {
 
     private static let iconSide: CGFloat = 48
     private static let closeSide: CGFloat = 32
+    private static let iconOpacity: CGFloat = 0.65
 
     public var text: String? {
         didSet { applyText() }
@@ -45,9 +47,11 @@ public final class PersonalizationAlertBar: UIView {
 
         iconView.contentMode = .scaleAspectFit
         iconView.tintColor = PersonalizationColor.semanticWarningHeavy
+        iconView.alpha = Self.iconOpacity
         label.numberOfLines = 0
         label.setContentHuggingPriority(UILayoutPriority(249), for: .horizontal)
         closeButton.tintColor = PersonalizationColor.textSecondary
+        closeButton.alpha = Self.iconOpacity
         closeButton.accessibilityLabel = closeLabel
         closeButton.onTap = { [weak self] in self?.onClose?() }
 

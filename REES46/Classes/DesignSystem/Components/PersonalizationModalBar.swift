@@ -35,6 +35,7 @@ public final class PersonalizationModalBar: UIView {
         backgroundColor = PersonalizationColor.backgroundModal
         layer.cornerRadius = PersonalizationRadius.modal
         layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        clipsToBounds = true
 
         stack.axis = .horizontal
         stack.alignment = .center

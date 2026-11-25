@@ -9,6 +9,10 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         KitTest.visible(PersonalizationButton.self, in: view)
     }
 
+    private func icon(_ button: PersonalizationButton) -> UIImageView? {
+        KitTest.visible(UIImageView.self, in: button).first
+    }
+
     private func tapAll(_ view: UIView) {
         buttons(view).forEach { $0.sendActions(for: .touchUpInside) }
     }
@@ -83,6 +87,8 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         ])
         XCTAssertEqual(buttons(title).map(\.iconStart), [PersonalizationIcons.angleLargeLeft, PersonalizationIcons.crossLarge])
         XCTAssertEqual(buttons(title).map(\.accessibilityLabel), ["Back", "Close"])
+        assertColor(icon(buttons(title)[0])?.tintColor, PersonalizationColor.textPrimary, "back")
+        assertColor(icon(buttons(title)[1])?.tintColor, PersonalizationColor.textHint, "the cross")
         let label = try XCTUnwrap(KitTest.label("Title", in: title))
         assertText(label, 20, 32, .semibold, PersonalizationColor.textPrimary)
         XCTAssertEqual(KitTest.frame(label, in: title).minX, 44)
@@ -127,6 +133,18 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         title.avatar = nil
         XCTAssertNil(avatar.superview)
         assertText(KitTest.label("Title", in: title), 20, 32, .semibold, PersonalizationColor.textPrimary)
+    }
+
+    func testTheIconColourOfAButtonGivesWayToTheDisabledOne() {
+        let button = PersonalizationButton(size: .md, view: .ghost, iconStart: PersonalizationIcons.crossLarge)
+        assertColor(icon(button)?.tintColor, PersonalizationColor.textPrimary)
+        button.iconColor = PersonalizationColor.textSecondary
+        assertColor(icon(button)?.tintColor, PersonalizationColor.textSecondary)
+        button.isEnabled = false
+        assertColor(icon(button)?.tintColor, PersonalizationColor.textHint)
+        button.isEnabled = true
+        button.iconColor = nil
+        assertColor(icon(button)?.tintColor, PersonalizationColor.textPrimary)
     }
 
     // MARK: - Section title, message date
@@ -243,6 +261,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         assertColor(bar.backgroundColor, PersonalizationColor.backgroundModal)
         XCTAssertEqual(bar.layer.cornerRadius, 24)
         XCTAssertEqual(bar.layer.maskedCorners, [.layerMinXMinYCorner, .layerMaxXMinYCorner])
+        XCTAssertTrue(bar.clipsToBounds)
         XCTAssertEqual(KitTest.frame(left, in: bar).origin, CGPoint(x: 20, y: 16))
         XCTAssertEqual(KitTest.frame(right, in: bar).maxX, 361, accuracy: 0.01)
         XCTAssertEqual(KitTest.frame(right, in: bar).minX - KitTest.frame(left, in: bar).maxX, 20, accuracy: 0.01)
@@ -265,6 +284,10 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         let cross = try XCTUnwrap(KitTest.visible(PersonalizationIconControl.self, in: alert).first)
         XCTAssertEqual(KitTest.frame(cross, in: alert), CGRect(x: 329, y: 16, width: 32, height: 32))
         XCTAssertEqual(cross.accessibilityLabel, "Close")
+        assertColor(cross.tintColor, PersonalizationColor.textSecondary)
+        XCTAssertEqual(icon.alpha, 0.65, accuracy: 0.001)
+        XCTAssertEqual(cross.alpha, 0.65, accuracy: 0.001)
+        XCTAssertEqual(label.alpha, 1, "the text is not faded")
         var closed = 0
         alert.onClose = { closed += 1 }
         cross.sendActions(for: .touchUpInside)

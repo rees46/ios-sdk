@@ -126,6 +126,12 @@ public final class PersonalizationButton: UIControl {
         didSet { applyContent() }
     }
 
+    /// Цвет иконок вместо цвета вида: крестик заголовка страницы в макете Text/Hint.
+    /// Подпись и выключенную кнопку не перекрашивает.
+    var iconColor: UIColor? {
+        didSet { applyStyle() }
+    }
+
     public override var isHighlighted: Bool {
         didSet { applyStyle() }
     }
@@ -268,8 +274,9 @@ public final class PersonalizationButton: UIControl {
     private func applyStyle() {
         backgroundColor = backgroundColorForState()
         let foreground = foregroundColorForState()
-        iconStartView.tintColor = foreground
-        iconEndView.tintColor = foreground
+        let iconTint = isEnabled ? iconColor ?? foreground : foreground
+        iconStartView.tintColor = iconTint
+        iconEndView.tintColor = iconTint
 
         guard let text, !text.isEmpty else {
             label.attributedText = nil

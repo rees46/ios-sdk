@@ -197,9 +197,10 @@ final class PersonalizationDrawerTests: XCTestCase {
         XCTAssertEqual(label.map { KitTest.frame($0, in: drawer).origin }, CGPoint(x: 48, y: 16))
         for button in buttons(drawer) {
             XCTAssertEqual(button.bounds.size, CGSize(width: 24, height: 24))
-            assertColor(button.tintColor, PersonalizationColor.textPrimary)
             XCTAssertTrue(button.point(inside: CGPoint(x: -9, y: 33), with: nil), "a 44 touch target")
         }
+        assertColor(buttons(drawer)[0].tintColor, PersonalizationColor.textSecondary, "back")
+        assertColor(buttons(drawer)[1].tintColor, PersonalizationColor.textHint, "the cross")
         XCTAssertEqual(table(drawer).frame.minY, 48)
         XCTAssertEqual(table(drawer).frame.maxY, 684)
     }
