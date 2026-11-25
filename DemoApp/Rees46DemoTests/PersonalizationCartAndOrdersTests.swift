@@ -387,6 +387,76 @@ final class PersonalizationCartAndOrdersTests: XCTestCase {
         XCTAssertEqual(edits, 1)
         XCTAssertEqual(KitTest.texts(in: card), ["User Name"])
     }
+
+    // MARK: - Category card
+
+    func testTheCategoryCardFillsItsWidth() throws {
+        let card = PersonalizationCategoryCard(title: "Category")
+        XCTAssertEqual(KitTest.fit(card, width: 177), CGSize(width: 177, height: 205))
+        XCTAssertEqual(KitTest.frame(card.image, in: card), CGRect(x: 0, y: 0, width: 177, height: 177))
+        XCTAssertEqual(card.image.layer.cornerRadius, 10)
+        assertText(KitTest.label("Category", in: card), 16, 24, .semibold, PersonalizationColor.textPrimary)
+        let long = PersonalizationCategoryCard(title: "Plumbing, tools and heating")
+        XCTAssertEqual(KitTest.fit(long, width: 177).height, 229, "the title wraps")
+    }
+
+    func testTheCategoryCardIsAButtonOnlyWithACallback() {
+        let card = PersonalizationCategoryCard(title: "Category")
+        KitTest.fit(card, width: 177)
+        XCTAssertFalse(card.point(inside: CGPoint(x: 10, y: 10), with: nil))
+        XCTAssertEqual(card.accessibilityLabel, "Category")
+        XCTAssertEqual(card.accessibilityTraits, .staticText)
+        var taps = 0
+        card.onTap = { taps += 1 }
+        XCTAssertTrue(card.point(inside: CGPoint(x: 10, y: 10), with: nil))
+        XCTAssertEqual(card.accessibilityTraits, .button)
+        card.sendActions(for: .touchUpInside)
+        XCTAssertEqual(taps, 1)
+    }
+
+    // MARK: - Cart bar
+
+    func testTheCartBarHasTheSizesOfTheDesign() throws {
+        let bar = PersonalizationCartBar(caption: "5 products for:", total: "$ 8 450", oldTotal: "$ 12 450", actionText: "Checkout")
+        XCTAssertEqual(KitTest.fit(bar, width: 381).height, 88, accuracy: 0.5)
+        let caption = try XCTUnwrap(KitTest.label("5 products for:", in: bar))
+        let total = try XCTUnwrap(KitTest.label("$ 8 450", in: bar))
+        let old = try XCTUnwrap(KitTest.label("$ 12 450", in: bar))
+        assertText(caption, 16, 24, .regular, PersonalizationColor.textSecondary)
+        assertText(total, 20, 32, .semibold, PersonalizationColor.textPrimary)
+        assertText(old, 16, 24, .semibold, PersonalizationColor.textHint)
+        XCTAssertNil(old.attributedText?.attribute(.strikethroughStyle, at: 0, effectiveRange: nil), "not struck through")
+        XCTAssertEqual(KitTest.frame(caption, in: bar).origin, CGPoint(x: 20, y: 16))
+        XCTAssertEqual(KitTest.frame(total, in: bar).minY, 40, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(old, in: bar).minX - KitTest.frame(total, in: bar).maxX, 8, accuracy: 0.5)
+        let button = try XCTUnwrap(buttons(bar).first)
+        XCTAssertEqual(KitTest.frame(button, in: bar).maxX, 361, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(button, in: bar).midY, 44, accuracy: 0.5)
+        XCTAssertEqual(button.view, .primary)
+        XCTAssertEqual(button.size, .md)
+        XCTAssertEqual(KitTest.views(PersonalizationModalBar.self, in: bar)[0].overrideUserInterfaceStyle, .dark)
+        var actions = 0
+        bar.onAction = { actions += 1 }
+        button.sendActions(for: .touchUpInside)
+        XCTAssertEqual(actions, 1)
+    }
+
+    func testTheButtonOfTheCartBarMovesUnderTheTextWhenItDoesNotFit() throws {
+        let bar = PersonalizationCartBar(caption: "5 products for:", total: "$ 8 450 000", oldTotal: "$ 12 450 000", actionText: "Place the order")
+        KitTest.fit(bar, width: 320)
+        let total = try XCTUnwrap(KitTest.label("$ 8 450 000", in: bar))
+        let button = try XCTUnwrap(buttons(bar).first)
+        XCTAssertGreaterThanOrEqual(KitTest.frame(button, in: bar).minY, KitTest.frame(total, in: bar).maxY)
+        XCTAssertEqual(KitTest.frame(button, in: bar).minX, 20, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(button, in: bar).maxY, bar.bounds.height - 16, accuracy: 0.5)
+    }
+
+    func testThePartsOfTheCartBarAreOptional() {
+        let bar = PersonalizationCartBar(total: "$ 8 450")
+        XCTAssertEqual(KitTest.fit(bar, width: 381).height, 64, accuracy: 0.5)
+        XCTAssertEqual(KitTest.texts(in: bar), ["$ 8 450"])
+        XCTAssertEqual(buttons(bar).count, 0)
+    }
 }
 
 /// A touch on a set view.

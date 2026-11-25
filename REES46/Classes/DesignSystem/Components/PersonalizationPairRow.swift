@@ -110,8 +110,10 @@ final class PersonalizationPairRow: UIView {
         case .start:
             result.append(second.leadingAnchor.constraint(equalTo: first.trailingAnchor, constant: gap))
             result.append(second.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor))
+            result.append(weak(second.trailingAnchor.constraint(equalTo: trailingAnchor)))
         case .spaceBetween:
             result.append(second.leadingAnchor.constraint(greaterThanOrEqualTo: first.trailingAnchor, constant: gap))
+            result.append(weak(second.leadingAnchor.constraint(equalTo: first.trailingAnchor, constant: gap)))
             result.append(second.trailingAnchor.constraint(equalTo: trailingAnchor))
         }
         switch alignment {
@@ -147,8 +149,15 @@ final class PersonalizationPairRow: UIView {
         return [
             view.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor),
             view.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
-            edge
+            edge,
+            weak(view.widthAnchor.constraint(equalTo: widthAnchor))
         ] + hugging([view])
+    }
+
+    /// Своя ширина ряда — по содержимому, когда его никто не растягивает.
+    private func weak(_ constraint: NSLayoutConstraint) -> NSLayoutConstraint {
+        constraint.priority = UILayoutPriority(1)
+        return constraint
     }
 
     /// Высота ряда — по самой высокой части.
