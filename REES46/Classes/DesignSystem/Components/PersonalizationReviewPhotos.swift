@@ -150,7 +150,9 @@ public final class PersonalizationReviewPhotos: UIView {
             super.init(frame: .zero)
             clipsToBounds = true
             layer.cornerRadius = PersonalizationRadius.buttonSm  // 8
-            layer.borderWidth = 1
+            // Рамка у картинки, а не у плитки: у той она легла бы поверх плашки.
+            imageView.layer.cornerRadius = PersonalizationRadius.buttonSm
+            imageView.layer.borderWidth = 1
             backgroundColor = PersonalizationColor.neutral50
             imageView.contentMode = .scaleAspectFill
             imageView.clipsToBounds = true
@@ -208,7 +210,7 @@ public final class PersonalizationReviewPhotos: UIView {
         }
 
         private func applyBorder() {
-            layer.borderColor = PersonalizationColor.lineGenericSubtle.resolvedColor(with: traitCollection).cgColor
+            imageView.layer.borderColor = PersonalizationColor.lineGenericSubtle.resolvedColor(with: traitCollection).cgColor
         }
 
         override func traitCollectionDidChange(_ previous: UITraitCollection?) {

@@ -56,7 +56,9 @@ final class PersonalizationReviewsTests: XCTestCase {
         ])
         let tile = tiles(view)[0]
         XCTAssertEqual(tile.layer.cornerRadius, 8)
-        XCTAssertEqual(tile.layer.borderWidth, 1)
+        XCTAssertEqual(tile.imageView.layer.borderWidth, 1)
+        XCTAssertEqual(tile.imageView.layer.cornerRadius, 8)
+        XCTAssertEqual(tile.layer.borderWidth, 0, "the plate covers the border")
         XCTAssertEqual(tile.imageView.contentMode, .scaleAspectFill)
         XCTAssertTrue(tile.remove.isHidden, "not editable without a callback")
         XCTAssertEqual(tile.accessibilityLabel, "Photo 1 of 3")
