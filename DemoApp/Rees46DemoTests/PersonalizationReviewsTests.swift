@@ -141,6 +141,10 @@ final class PersonalizationReviewsTests: XCTestCase {
         KitTest.visible(PersonalizationButton.self, in: viewer.view)
     }
 
+    private func button(_ label: String, of viewer: PersonalizationReviewPhotoViewer) -> PersonalizationButton? {
+        buttons(viewer).first { $0.accessibilityLabel == label }
+    }
+
     private func dots(_ viewer: PersonalizationReviewPhotoViewer) -> PersonalizationDots? {
         KitTest.visible(PersonalizationDots.self, in: viewer.view).first
     }
@@ -155,17 +159,15 @@ final class PersonalizationReviewsTests: XCTestCase {
         XCTAssertEqual(viewer.overrideUserInterfaceStyle, .dark)
         XCTAssertEqual(viewer.modalPresentationStyle, .fullScreen)
 
-        let back = buttons(viewer)[0]
+        let back = try XCTUnwrap(button("Back", of: viewer))
         XCTAssertEqual(KitTest.frame(back, in: viewer.view), CGRect(x: 16, y: safe.top + 16, width: 40, height: 40))
         XCTAssertTrue(back.onDark)
         XCTAssertEqual(back.view, .secondary)
-        XCTAssertEqual(back.accessibilityLabel, "Back")
 
         let bottom = 874 - max(64, safe.bottom)
-        let remove = buttons(viewer)[1]
+        let remove = try XCTUnwrap(button("Remove photo", of: viewer))
         assertColor(remove.backgroundColor, PersonalizationColor.semanticDanger)
         assertColor(KitTest.visible(UIImageView.self, in: remove).first?.tintColor, PersonalizationColor.textLightPrimary)
-        XCTAssertEqual(remove.accessibilityLabel, "Remove photo")
         XCTAssertEqual(KitTest.frame(remove, in: viewer.view).size, CGSize(width: 40, height: 40))
         XCTAssertEqual(KitTest.frame(remove, in: viewer.view).midX, 201, accuracy: 0.5)
         let dots = try XCTUnwrap(dots(viewer))
@@ -209,7 +211,7 @@ final class PersonalizationReviewsTests: XCTestCase {
         viewer.onRemove = { removed.append($0) }
         viewer.onClose = { closed += 1 }
         show(viewer)
-        buttons(viewer)[1].sendActions(for: .touchUpInside)
+        button("Remove photo", of: viewer)?.sendActions(for: .touchUpInside)
         XCTAssertEqual(removed, [2])
         XCTAssertEqual(viewer.photos.count, 3, "the list is the host's")
         viewer.photos = photos(2)
@@ -225,7 +227,7 @@ final class PersonalizationReviewsTests: XCTestCase {
         var closed = 0
         viewer.onClose = { closed += 1 }
         show(viewer)
-        buttons(viewer)[0].sendActions(for: .touchUpInside)
+        button("Back", of: viewer)?.sendActions(for: .touchUpInside)
         XCTAssertEqual(closed, 1)
         XCTAssertTrue(viewer.accessibilityPerformEscape())
         XCTAssertEqual(closed, 2)

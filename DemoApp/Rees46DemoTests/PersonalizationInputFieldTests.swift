@@ -320,7 +320,8 @@ final class PersonalizationInputFieldTests: XCTestCase {
         let field = PersonalizationInputField(size: .md, type: .input, placeholder: "Value", label: "Label", message: "Message", multiline: true)
         show(field)
         let box = field.textView.superview?.superview
-        XCTAssertEqual(KitTest.label("Value", in: field).map { KitTest.frame($0, in: field).minY }, KitTest.frame(field.textView, in: field).minY)
+        let hint = KitTest.label("Value", in: field).map { KitTest.frame($0, in: field).minY } ?? 0
+        XCTAssertEqual(hint, KitTest.frame(field.textView, in: field).minY + field.textView.textContainerInset.top, accuracy: 0.5, "where the text will be")
         XCTAssertEqual(field.bounds.height, 28 + 76 + 24, accuracy: 0.5)
         assertColor(box?.backgroundColor, PersonalizationColor.backgroundInput)
         field.text = "Text"

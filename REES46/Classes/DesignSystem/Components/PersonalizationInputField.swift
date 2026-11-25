@@ -231,6 +231,7 @@ public final class PersonalizationInputField: UIView {
     /// Текст сейчас в `textView`.
     private var isMultiline = false
     private lazy var textViewHeight = textView.heightAnchor.constraint(equalToConstant: 0)
+    private lazy var hintTop = textViewHint.topAnchor.constraint(equalTo: textView.topAnchor)
     private var measuredTextWidth: CGFloat = -1
     private lazy var textHeight = textField.heightAnchor.constraint(equalToConstant: size.textStyle.lineHeight)
     private var stackInsets: [NSLayoutConstraint] = []
@@ -360,7 +361,6 @@ public final class PersonalizationInputField: UIView {
         hasTextView = true
         let view = UITextView()
         view.backgroundColor = .clear
-        view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
         view.isScrollEnabled = false
         view.isEditable = isEnabled
@@ -389,7 +389,7 @@ public final class PersonalizationInputField: UIView {
             box.addSubview(textViewHint)
             textViewHeight.isActive = true
             NSLayoutConstraint.activate([
-                textViewHint.topAnchor.constraint(equalTo: textView.topAnchor),
+                hintTop,
                 textViewHint.leadingAnchor.constraint(equalTo: textView.leadingAnchor),
                 textViewHint.trailingAnchor.constraint(equalTo: textView.trailingAnchor),
                 textViewHint.bottomAnchor.constraint(lessThanOrEqualTo: textView.bottomAnchor)
@@ -439,16 +439,37 @@ public final class PersonalizationInputField: UIView {
     /// Вид текста многострочного поля: набранного, набираемого и подсказки.
     private func applyTextViewStyle(color: UIColor) {
         guard isMultiline else { return }
-        var attributes = size.textStyle.attributes
+        var attributes = multilineAttributes()
+        // Остаток интерлиньяжа — поровну сверху и снизу текста, в строках он стоит между ними.
+        let half = lineSpacing / 2
+        textView.textContainerInset = UIEdgeInsets(top: half, left: 0, bottom: half, right: 0)
+        hintTop.constant = half
+        textViewHint.attributedText = placeholder.map { text in
+            attributes[.foregroundColor] = PersonalizationColor.textHint
+            return NSAttributedString(string: text, attributes: attributes)
+        }
         attributes[.foregroundColor] = color
         textView.typingAttributes = attributes
         // Недописанный иероглиф держит свои атрибуты: их менять нельзя.
         if textView.markedTextRange == nil {
             textView.textStorage.setAttributes(attributes, range: NSRange(location: 0, length: textView.textStorage.length))
         }
-        textViewHint.attributedText = placeholder.map { size.textStyle.attributed($0, color: PersonalizationColor.textHint) }
         textViewHint.isHidden = !(textView.text ?? "").isEmpty
         applyTextViewHeight()
+    }
+
+    /// Насколько интерлиньяж ступени больше строки шрифта.
+    private var lineSpacing: CGFloat { max(0, size.textStyle.lineHeight - size.textStyle.font.lineHeight) }
+
+    /// Интерлиньяж многострочного поля — промежутком между строками: с высотой строки и сдвигом
+    /// базовой линии, как у `UILabel`, каретка была бы ниже текста, а строки теснее макета.
+    private func multilineAttributes() -> [NSAttributedString.Key: Any] {
+        var attributes = size.textStyle.attributes
+        attributes.removeValue(forKey: .baselineOffset)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        attributes[.paragraphStyle] = paragraph
+        return attributes
     }
 
     private var isEditingText: Bool { isMultiline ? textView.isFirstResponder : textField.isFirstResponder }
