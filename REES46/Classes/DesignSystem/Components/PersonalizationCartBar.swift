@@ -27,6 +27,12 @@ public final class PersonalizationCartBar: UIView {
         didSet { applyTexts() }
     }
 
+    /// Нажимается ли кнопка: неактивная остаётся на месте.
+    public var actionEnabled: Bool {
+        get { button.isEnabled }
+        set { button.isEnabled = newValue }
+    }
+
     public var onAction: (() -> Void)?
 
     private let bar = PersonalizationModalBar()

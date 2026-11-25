@@ -451,6 +451,25 @@ final class PersonalizationCartAndOrdersTests: XCTestCase {
         XCTAssertEqual(KitTest.frame(button, in: bar).maxY, bar.bounds.height - 16, accuracy: 0.5)
     }
 
+    func testADisabledButtonOfTheCartBarStaysInPlace() throws {
+        let bar = PersonalizationCartBar(caption: "5 products for:", total: "$ 8 450", actionText: "Checkout")
+        let height = KitTest.fit(bar, width: 381).height
+        let button = try XCTUnwrap(buttons(bar).first)
+        let frame = KitTest.frame(button, in: bar)
+        XCTAssertTrue(bar.actionEnabled)
+        bar.actionEnabled = false
+        bar.layoutIfNeeded()
+        XCTAssertFalse(button.isEnabled)
+        XCTAssertTrue(button.accessibilityTraits.contains(.notEnabled))
+        XCTAssertEqual(buttons(bar).count, 1, "drawn, not hidden")
+        XCTAssertEqual(bar.bounds.height, height)
+        XCTAssertEqual(KitTest.frame(button, in: bar), frame)
+        bar.actionText = "Place the order"
+        XCTAssertFalse(button.isEnabled, "other texts keep it")
+        bar.actionEnabled = true
+        XCTAssertTrue(button.isEnabled)
+    }
+
     func testThePartsOfTheCartBarAreOptional() {
         let bar = PersonalizationCartBar(total: "$ 8 450")
         XCTAssertEqual(KitTest.fit(bar, width: 381).height, 64, accuracy: 0.5)
