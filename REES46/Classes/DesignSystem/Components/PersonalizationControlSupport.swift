@@ -6,10 +6,29 @@ enum PersonalizationTouchArea {
     static let minimum: CGFloat = 44
 
     static func contains(_ point: CGPoint, in bounds: CGRect) -> Bool {
+        area(of: bounds).contains(point)
+    }
+
+    /// То же у контрола в углу: за край родителя касание не доходит, поэтому площадка
+    /// сдвигается внутрь него.
+    static func contains(_ point: CGPoint, inside view: UIView) -> Bool {
+        var area = area(of: view.bounds)
+        if let limits = view.superview.map({ view.convert($0.bounds, from: $0) }) {
+            if area.width <= limits.width {
+                area.origin.x = min(max(area.minX, limits.minX), limits.maxX - area.width)
+            }
+            if area.height <= limits.height {
+                area.origin.y = min(max(area.minY, limits.minY), limits.maxY - area.height)
+            }
+        }
+        return area.contains(point)
+    }
+
+    private static func area(of bounds: CGRect) -> CGRect {
         bounds.insetBy(
             dx: min(0, (bounds.width - minimum) / 2),
             dy: min(0, (bounds.height - minimum) / 2)
-        ).contains(point)
+        )
     }
 }
 

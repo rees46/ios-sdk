@@ -1,18 +1,38 @@
 import UIKit
 
-/// Сердце «в избранном», 24x24.
+/// Сердце «в избранном»: MD 24x24, LG 32x32.
 ///
-/// Источник: Figma Mobile SDK UI Kit, компонент Badge/Favorites (669:18405). Обычное — сердце
-/// Background/Generic с внутренней рамкой 2 Line/Generic, отмеченное — сердце Semantic/Danger.
+/// Источник: Figma Mobile SDK UI Kit, компонент Badge/Favorites (669:18405); LG — на галерее
+/// товара (817:19561). Обычное — сердце Background/Generic с внутренней рамкой 2 Line/Generic
+/// в обоих размерах, отмеченное — сердце Semantic/Danger.
 /// Звезда закреплённой сторис — другой компонент, `PersonalizationFavoritesBadge`.
 ///
 /// Нажимается, только если задан `onChange`: без него касания проходят к карточке под сердцем.
-/// Площадка касания не меньше 44x44. Подпись для VoiceOver хост отдаёт в `accessibilityLabel`.
+/// Площадка касания не меньше 44x44; у сердца в углу картинки она сдвинута внутрь картинки.
+/// Подпись для VoiceOver хост отдаёт в `accessibilityLabel`.
 public final class PersonalizationHeartBadge: UIControl {
 
-    public static let side: CGFloat = 24
+    public enum Size {
+        case lg, md
 
+        var side: CGFloat {
+            switch self {
+            case .lg: return 32
+            case .md: return 24
+            }
+        }
+    }
+
+    /// Сторона макета, под которую задан контур.
+    private static let designSide: CGFloat = 24
     private static let border: CGFloat = 2
+
+    public var size: Size {
+        didSet {
+            invalidateIntrinsicContentSize()
+            setNeedsDisplay()
+        }
+    }
 
     public var checked: Bool {
         didSet { applyState() }
@@ -27,15 +47,17 @@ public final class PersonalizationHeartBadge: UIControl {
         didSet { applyState() }
     }
 
-    public init(checked: Bool = false, onChange: ((Bool) -> Void)? = nil) {
+    public init(checked: Bool = false, size: Size = .md, onChange: ((Bool) -> Void)? = nil) {
         self.checked = checked
+        self.size = size
         self.onChange = onChange
-        super.init(frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side))
+        super.init(frame: CGRect(x: 0, y: 0, width: size.side, height: size.side))
         setup()
     }
 
     required init?(coder: NSCoder) {
         self.checked = false
+        self.size = .md
         super.init(coder: coder)
         setup()
     }
@@ -54,7 +76,7 @@ public final class PersonalizationHeartBadge: UIControl {
     }
 
     public override var intrinsicContentSize: CGSize {
-        CGSize(width: Self.side, height: Self.side)
+        CGSize(width: size.side, height: size.side)
     }
 
     @objc private func tapped() {
@@ -81,10 +103,12 @@ public final class PersonalizationHeartBadge: UIControl {
 
     public override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
-        // Геометрия макета задана для 24x24; при другом размере всё масштабируется.
+        // Контур задан для 24x24 и масштабируется; рамка в любом размере одной толщины.
         let side = min(bounds.width, bounds.height)
+        let scale = side / Self.designSide
+        guard scale > 0 else { return }
         context.translateBy(x: bounds.midX - side / 2, y: bounds.midY - side / 2)
-        context.scaleBy(x: side / Self.side, y: side / Self.side)
+        context.scaleBy(x: scale, y: scale)
 
         let heart = Self.heart
         fillColor.setFill()
@@ -92,7 +116,7 @@ public final class PersonalizationHeartBadge: UIControl {
         guard let borderColor else { return }
         // Рамка внутри контура: видна половина штриха, остальное срезает обрезка.
         heart.addClip()
-        heart.lineWidth = Self.border * 2
+        heart.lineWidth = Self.border * 2 / scale
         borderColor.setStroke()
         heart.stroke()
     }
@@ -114,7 +138,7 @@ public final class PersonalizationHeartBadge: UIControl {
     }
 
     public override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        onChange != nil && PersonalizationTouchArea.contains(point, in: bounds)
+        onChange != nil && PersonalizationTouchArea.contains(point, inside: self)
     }
 
     public override func traitCollectionDidChange(_ previous: UITraitCollection?) {

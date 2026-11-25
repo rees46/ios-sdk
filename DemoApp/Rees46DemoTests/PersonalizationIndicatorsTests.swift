@@ -185,11 +185,32 @@ final class PersonalizationIndicatorsTests: XCTestCase {
 
         var reports: [Bool] = []
         heart.onChange = { reports.append($0) }
-        XCTAssertTrue(heart.point(inside: CGPoint(x: -9, y: 33), with: nil), "44 around the 24 of the heart")
+        XCTAssertTrue(heart.point(inside: CGPoint(x: 43, y: 43), with: nil), "44 from the corner the heart is in")
+        XCTAssertFalse(heart.point(inside: CGPoint(x: -1, y: 10), with: nil), "a touch does not reach past the parent")
         XCTAssertEqual(heart.accessibilityTraits, .button)
         heart.sendActions(for: .touchUpInside)
         heart.sendActions(for: .touchUpInside)
         XCTAssertEqual(reports, [true, false])
+    }
+
+    func testTheLargeHeartIs32WithTheSameColoursAndTouchArea() {
+        let heart = PersonalizationHeartBadge(size: .lg, onChange: { _ in })
+        XCTAssertEqual(KitTest.fit(heart), CGSize(width: 32, height: 32))
+        assertColor(heart.fillColor, PersonalizationColor.backgroundGeneric)
+        assertColor(heart.borderColor, PersonalizationColor.lineGeneric)
+        XCTAssertTrue(heart.point(inside: CGPoint(x: 43, y: 43), with: nil))
+        XCTAssertFalse(heart.point(inside: CGPoint(x: 45, y: 10), with: nil))
+        heart.size = .md
+        XCTAssertEqual(heart.intrinsicContentSize, CGSize(width: 24, height: 24))
+    }
+
+    func testTheTouchAreaOfAHeartInTheMiddleIsAroundIt() {
+        let parent = UIView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let heart = PersonalizationHeartBadge(onChange: { _ in })
+        heart.frame = CGRect(x: 100, y: 100, width: 24, height: 24)
+        parent.addSubview(heart)
+        XCTAssertTrue(heart.point(inside: CGPoint(x: -9, y: 33), with: nil))
+        XCTAssertFalse(heart.point(inside: CGPoint(x: -11, y: 12), with: nil))
     }
 
     func testTheHeartDrawsItsShape() throws {
