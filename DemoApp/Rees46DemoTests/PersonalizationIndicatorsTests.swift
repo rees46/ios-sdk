@@ -276,6 +276,23 @@ final class PersonalizationIndicatorsTests: XCTestCase {
         }
     }
 
+    func testTheAvatarHasFiveBackgroundsAndOneColourOfInitials() {
+        let views: [(PersonalizationAvatar.View, UIColor)] = [
+            (.neutral, PersonalizationColor.neutralSubtle), (.info, PersonalizationColor.semanticInfoSubtle),
+            (.success, PersonalizationColor.semanticSuccessSubtle), (.warning, PersonalizationColor.semanticWarningSubtle),
+            (.danger, PersonalizationColor.semanticDangerSubtle)
+        ]
+        for (view, color) in views {
+            let avatar = PersonalizationAvatar(initials: "AV", size: .sm, view: view)
+            assertColor(avatar.backgroundColor, color, "\(view)")
+            assertText(KitTest.label("AV", in: avatar), 18, 28, .semibold, PersonalizationColor.textSecondary)
+        }
+        let avatar = PersonalizationAvatar(initials: "AV")
+        XCTAssertEqual(avatar.view, .neutral)
+        avatar.view = .success
+        assertColor(avatar.backgroundColor, PersonalizationColor.semanticSuccessSubtle)
+    }
+
     func testTheInitialsGiveWayToTheImageAndComeBack() {
         let avatar = PersonalizationAvatar(initials: "AV")
         avatar.image = UIImage()
