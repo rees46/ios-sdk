@@ -190,6 +190,9 @@ final class PersonalizationReviewsTests: XCTestCase {
         XCTAssertEqual(KitTest.frame(remove, in: viewer.view).midX, 201, accuracy: 0.5)
         let dots = try XCTUnwrap(dots(viewer))
         XCTAssertTrue(dots.onDark)
+        XCTAssertEqual(dots.view, .bar)
+        XCTAssertEqual(KitTest.frame(dots, in: viewer.view).height, 20)
+        XCTAssertEqual(KitTest.frame(remove, in: viewer.view).minY, bottom - 144 + 78, accuracy: 0.5)
         XCTAssertEqual(KitTest.frame(remove, in: viewer.view).minY - KitTest.frame(dots, in: viewer.view).maxY, 32, accuracy: 0.5)
         let middle = (KitTest.frame(dots, in: viewer.view).minY + KitTest.frame(remove, in: viewer.view).maxY) / 2
         XCTAssertEqual(middle, bottom - 72, accuracy: 0.5, "in the middle of the block of 144")

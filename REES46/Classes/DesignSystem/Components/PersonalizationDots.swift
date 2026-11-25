@@ -5,8 +5,24 @@ import UIKit
 /// Источник: Figma Mobile SDK UI Kit, секция Navigation (90:660),
 /// символы Dots (90:669) и Dot (90:685).
 /// В макете нарисовано пять точек, число вынесено в API.
-/// Поверх тёмного (`onDark`, просмотр фото) неактивные точки Text/Light Hint.
+/// Вид: круглые 16 с шагом 12 (по умолчанию) или полоски 24x4 с шагом 4 — как в галерее товара и
+/// просмотре фото. Поверх тёмного (`onDark`, просмотр фото) неактивные точки Text/Light Hint.
 public final class PersonalizationDots: UIView {
+
+    public enum View {
+        /// Круглые 16, шаг 12, ряд высотой 32.
+        case round
+        /// Полоски 24x4, шаг 4, ряд высотой 20.
+        case bar
+
+        var size: CGSize {
+            self == .bar ? CGSize(width: 24, height: 4) : CGSize(width: 16, height: 16)
+        }
+
+        var gap: CGFloat {
+            self == .bar ? PersonalizationSpacing.sm : PersonalizationSpacing.lg  // 4, 12
+        }
+    }
 
     public var count: Int = 0 {
         didSet {
@@ -19,6 +35,10 @@ public final class PersonalizationDots: UIView {
         didSet { applySelection() }
     }
 
+    public var view: View = .round {
+        didSet { if oldValue != view { rebuild() } }
+    }
+
     /// Точки стоят поверх тёмного.
     public var onDark: Bool = false {
         didSet { applySelection() }
@@ -27,10 +47,11 @@ public final class PersonalizationDots: UIView {
     private let stack = UIStackView()
     private var dots: [UIView] = []
 
-    public init(count: Int = 0, selectedIndex: Int = 0) {
+    public init(count: Int = 0, selectedIndex: Int = 0, view: View = .round) {
         super.init(frame: .zero)
         self.count = count
         self.selectedIndex = selectedIndex
+        self.view = view
         setup()
     }
 
@@ -42,7 +63,6 @@ public final class PersonalizationDots: UIView {
     private func setup() {
         stack.axis = .horizontal
         stack.alignment = .center
-        stack.spacing = PersonalizationSpacing.lg  // 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
@@ -61,13 +81,14 @@ public final class PersonalizationDots: UIView {
     private func rebuild() {
         dots.forEach { $0.removeFromSuperview() }
         dots = []
+        stack.spacing = view.gap
         for _ in 0..<max(0, count) {
             let dot = UIView()
-            dot.layer.cornerRadius = Self.dotSize / 2
+            dot.layer.cornerRadius = view.size.height / 2
             dot.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
-                dot.widthAnchor.constraint(equalToConstant: Self.dotSize),
-                dot.heightAnchor.constraint(equalToConstant: Self.dotSize)
+                dot.widthAnchor.constraint(equalToConstant: view.size.width),
+                dot.heightAnchor.constraint(equalToConstant: view.size.height)
             ])
             stack.addArrangedSubview(dot)
             dots.append(dot)
@@ -81,6 +102,4 @@ public final class PersonalizationDots: UIView {
             dot.backgroundColor = index == selectedIndex ? PersonalizationColor.brandPrimary : inactive
         }
     }
-
-    private static let dotSize: CGFloat = 16
 }

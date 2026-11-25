@@ -3,7 +3,7 @@ import UIKit
 /// Галерея товара: картинки по одной, точки, бейдж и сердце.
 ///
 /// Источник: Figma Mobile SDK UI Kit, компонент Product/Details (817:19561). Квадратные картинки
-/// во всю ширину со скруглением Button LG, через 4 — точки кита. Бейдж SM (по умолчанию warning)
+/// во всю ширину со скруглением Button LG, через 4 — точки полосками. Бейдж SM (по умолчанию warning)
 /// в 12 от левого и нижнего краёв картинки, сердце LG в 12 от верхнего и правого; на листание они
 /// не сдвигаются. Одна картинка — без точек и без листания, ни одной — заглушка.
 ///
@@ -78,7 +78,7 @@ public final class PersonalizationProductGallery: UIView {
     private let pager = PersonalizationPhotoPager(contentMode: .scaleAspectFill, placeholder: PersonalizationColor.neutral50)
     private let badge = PersonalizationBadge(size: .sm, view: .warning)
     private let heart = PersonalizationHeartBadge(size: .lg)
-    private let dots = PersonalizationDots()
+    private let dots = PersonalizationDots(view: .bar)
 
     public init(images: [PersonalizationImageSource] = []) {
         super.init(frame: .zero)

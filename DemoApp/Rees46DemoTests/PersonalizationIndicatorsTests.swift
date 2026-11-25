@@ -324,6 +324,42 @@ final class PersonalizationIndicatorsTests: XCTestCase {
         assertColor(colors()[1], PersonalizationColor.textLightHint)
     }
 
+    private func marks(_ dots: PersonalizationDots) -> [UIView] {
+        KitTest.views(UIStackView.self, in: dots)[0].arrangedSubviews
+    }
+
+    func testTheDotsAreRoundUntilTheHostAsksForBars() {
+        let dots = PersonalizationDots(count: 5, selectedIndex: 1)
+        XCTAssertEqual(dots.view, .round)
+        XCTAssertEqual(KitTest.fit(dots, width: 370).height, 32)
+        XCTAssertEqual(marks(dots).map(\.bounds.size), Array(repeating: CGSize(width: 16, height: 16), count: 5))
+        XCTAssertEqual(marks(dots).map(\.layer.cornerRadius), Array(repeating: 8, count: 5))
+        XCTAssertEqual(KitTest.frame(marks(dots)[1], in: dots).minX - KitTest.frame(marks(dots)[0], in: dots).maxX, 12, accuracy: 0.5)
+        XCTAssertEqual(PersonalizationDots().view, .round)
+    }
+
+    func testTheBars() {
+        let dots = PersonalizationDots(count: 5, selectedIndex: 1, view: .bar)
+        XCTAssertEqual(KitTest.fit(dots, width: 370).height, 20, "paddings of 8")
+        XCTAssertEqual(marks(dots).map { KitTest.frame($0, in: dots) }, [117, 145, 173, 201, 229].map { CGRect(x: $0, y: 8, width: 24, height: 4) }, "in the middle, the gap is 4")
+        XCTAssertEqual(marks(dots).map(\.layer.cornerRadius), Array(repeating: 2, count: 5))
+        assertColor(marks(dots)[0].backgroundColor, PersonalizationColor.lineGeneric)
+        assertColor(marks(dots)[1].backgroundColor, PersonalizationColor.brandPrimary)
+        dots.onDark = true
+        assertColor(marks(dots)[0].backgroundColor, PersonalizationColor.textLightHint)
+        assertColor(marks(dots)[1].backgroundColor, PersonalizationColor.brandPrimary)
+        dots.selectedIndex = 4
+        assertColor(marks(dots)[4].backgroundColor, PersonalizationColor.brandPrimary)
+        dots.count = 2
+        XCTAssertEqual(marks(dots).count, 2)
+
+        dots.view = .round
+        dots.superview?.layoutIfNeeded()
+        XCTAssertEqual(dots.bounds.height, 32)
+        XCTAssertEqual(marks(dots).map(\.bounds.size), Array(repeating: CGSize(width: 16, height: 16), count: 2))
+        assertColor(marks(dots)[0].backgroundColor, PersonalizationColor.brandPrimary)
+    }
+
     // MARK: - Progress bar
 
     func testTheProgressBarIsAPillFilledByTheValue() {

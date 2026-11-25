@@ -370,11 +370,13 @@ enum Exhibits {
                 count.set(prefix: "Showing", shown: 12, separator: "of", total: 128)
                 return column([PersonalizationDots(count: 5, selectedIndex: 1), count], alignment: .leading)
             }),
-            ("Dots — on dark", {
-                let dots = PersonalizationDots(count: 5, selectedIndex: 1)
-                dots.onDark = true
-                dots.backgroundColor = PersonalizationColor.brandBlack
-                return dots
+            ("Dots — bars; round and bars on dark", {
+                column([PersonalizationDots(count: 5, selectedIndex: 1, view: .bar)] + [PersonalizationDots.View.round, .bar].map { view in
+                    let dots = PersonalizationDots(count: 5, selectedIndex: 1, view: view)
+                    dots.onDark = true
+                    dots.backgroundColor = PersonalizationColor.brandBlack
+                    return dots
+                })
             })
         ]
         let others: [ShowcaseViewController.Exhibit] = [

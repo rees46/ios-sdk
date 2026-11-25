@@ -6,7 +6,7 @@ import UIKit
 /// Фон Brand/Black в обеих темах, строка состояния светлая. Фото вписаны по ширине и стоят по центру
 /// между верхом безопасной зоны и нижним блоком. «Назад» — кнопка-иконка MD secondary поверх тёмного,
 /// в 16 от края и от верха безопасной зоны. Нижний блок 144 над полем 64 (или над нижней безопасной
-/// зоной, если она больше): точки и через 32 кнопка удаления — Semantic/Danger с `trash-can-alt`.
+/// зоной, если она больше): точки полосками и через 32 кнопка удаления — Semantic/Danger с `trash-can-alt`.
 /// Удаление есть, только если задан `onRemove`; одно фото — без точек.
 ///
 /// Показывается обычным `present(_:animated:)`. Удаление сообщает номер фото, новый список даёт
@@ -66,7 +66,7 @@ public final class PersonalizationReviewPhotoViewer: UIViewController {
     private static let bottomSpace: CGFloat = PersonalizationSpacing.xl7  // 64
 
     private let pager = PersonalizationPhotoPager(contentMode: .scaleAspectFit, placeholder: .clear)
-    private let dots = PersonalizationDots()
+    private let dots = PersonalizationDots(view: .bar)
     private let backButton = PersonalizationButton(size: .md, view: .secondary, iconStart: PersonalizationIcons.angleLargeLeft)
     private let removeButton = PersonalizationButton(size: .md, view: .primary, iconStart: PersonalizationIcons.trashCanAlt)
 
