@@ -131,6 +131,11 @@ public final class PersonalizationButton: UIControl {
         didSet { applyStyle() }
     }
 
+    /// Заливка вместо цвета вида: красная кнопка удаления у просмотра фото.
+    var fillColor: UIColor? {
+        didSet { applyStyle() }
+    }
+
     public override var isHighlighted: Bool {
         didSet { applyStyle() }
     }
@@ -293,6 +298,7 @@ public final class PersonalizationButton: UIControl {
     }
 
     private func backgroundColorForState() -> UIColor {
+        if let fillColor, isEnabled { return fillColor }
         if !isEnabled {
             switch view {
             case .primary: return PersonalizationColor.buttonPrimaryDisabled
