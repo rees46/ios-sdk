@@ -373,7 +373,8 @@ public class PersonalizationResultsScreen<Item>: UIView {
         catalog.onRetry = { [weak self] in self?.retryFailedPage() }
         // Каталог прокручивается сам, а не во внешнем скролле: там его лента раскладывалась бы
         // целиком, и каждая догруженная страница оставалась бы в памяти всеми карточками.
-        catalog.contentInset = UIEdgeInsets(top: padding, left: padding, bottom: padding, right: padding)
+        // Заголовок вплотную к верху экрана, как в макете; поля по бокам и снизу — 16.
+        catalog.contentInset = UIEdgeInsets(top: 0, left: padding, bottom: padding, right: padding)
         catalog.translatesAutoresizingMaskIntoConstraints = false
         addSubview(catalog)
         NSLayoutConstraint.activate([
