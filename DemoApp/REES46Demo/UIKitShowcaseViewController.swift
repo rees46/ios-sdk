@@ -450,10 +450,10 @@ enum Exhibits {
                 let block = productsBlock(layout: .grid, title: "Similar products", products: Array(DemoProducts.all.prefix(4)))
                 block.favoriteIds = ["2"]
                 block.onFavoriteChange = { _, _ in }
-                return block
+                return fullWidth(block)
             }),
             ("Products Block — list", {
-                productsBlock(layout: .list, title: "Recently viewed", products: Array(DemoProducts.all.prefix(3)))
+                fullWidth(productsBlock(layout: .list, title: "Recently viewed", products: Array(DemoProducts.all.prefix(3))))
             })
         ]
         let others: [ShowcaseViewController.Exhibit] = [

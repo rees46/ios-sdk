@@ -4,9 +4,9 @@ import UIKit
 ///
 /// Источник: Figma Mobile SDK UI Kit, секция Card — Recommender/Carousel (90:655),
 /// Recommender/Grid (126:1944), Recommender/List (126:2551).
-/// У карусели поля 16 со всех сторон, заголовок с кнопкой «Show all», лента и точки-полоски
-/// под ней через 16; лента идёт от края до края блока, карточки начинаются в 16 от края.
-/// У плитки и списка только заголовок, шаг 12.
+/// Поля 16 со всех сторон, ряды через 16. У карусели заголовок с кнопкой «Show all», лента
+/// и точки-полоски под ней; лента идёт от края до края блока, карточки начинаются в 16 от края.
+/// У плитки и списка только заголовок и товары в полях блока.
 ///
 /// Собран из `PersonalizationTitle`, `PersonalizationButton`,
 /// `PersonalizationProductsList`, `PersonalizationDots`. Тот же блок с данными SDK —
@@ -92,9 +92,12 @@ public final class PersonalizationProductsBlock: UIView {
 
     private let stack = UIStackView()
     private let titleRow = UIView()
+    private let listRow = UIView()
     private let dotsRow = UIView()
-    /// Поля блока, которые зависят от вида: верх и низ стека, бока заголовка и точек.
+    /// Бока заголовка и точек, верх и низ стека — всегда 16.
     private var padded: [NSLayoutConstraint] = []
+    /// Бока товаров: у карусели лента во всю ширину, поля внутри неё.
+    private var listSides: [NSLayoutConstraint] = []
     private let title = PersonalizationTitle()
     private let showAllButton = PersonalizationButton(size: .sm, view: .ghost)
     private let list = PersonalizationProductsList()
@@ -129,12 +132,22 @@ public final class PersonalizationProductsBlock: UIView {
             ])
         }
         padded += [stack.topAnchor.constraint(equalTo: topAnchor), stack.bottomAnchor.constraint(equalTo: bottomAnchor)]
+        list.translatesAutoresizingMaskIntoConstraints = false
+        listRow.addSubview(list)
+        listSides = [
+            list.leadingAnchor.constraint(equalTo: listRow.leadingAnchor),
+            list.trailingAnchor.constraint(equalTo: listRow.trailingAnchor)
+        ]
+        NSLayoutConstraint.activate(listSides + [
+            list.topAnchor.constraint(equalTo: listRow.topAnchor),
+            list.bottomAnchor.constraint(equalTo: listRow.bottomAnchor)
+        ])
         NSLayoutConstraint.activate(padded + [
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
         stack.addArrangedSubview(titleRow)
-        stack.addArrangedSubview(list)
+        stack.addArrangedSubview(listRow)
         stack.addArrangedSubview(dotsRow)
 
         showAllButton.iconEnd = PersonalizationIcons.angleLargeRight
@@ -149,7 +162,7 @@ public final class PersonalizationProductsBlock: UIView {
     func fittingHeight(forWidth width: CGFloat) -> CGFloat {
         let rows = stack.arrangedSubviews.filter { !$0.isHidden }
         let heights = rows.map { row -> CGFloat in
-            if row === list { return list.contentHeight(forWidth: width) }
+            if row === listRow { return list.contentHeight(forWidth: width - 2 * listSide) }
             return row.systemLayoutSizeFitting(
                 CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
                 withHorizontalFittingPriority: .required,
@@ -159,10 +172,11 @@ public final class PersonalizationProductsBlock: UIView {
         return ceil(heights.reduce(0, +) + CGFloat(max(0, rows.count - 1)) * stack.spacing + 2 * padding)
     }
 
-    /// Поля блока: у карусели 16, у плитки и списка их даёт хост.
-    private var padding: CGFloat {
-        layout == .carousel ? PersonalizationSpacing.xl : 0  // 16
-    }
+    /// Поля блока.
+    private var padding: CGFloat { PersonalizationSpacing.xl }  // 16
+
+    /// Бока товаров: лента карусели во всю ширину, плитка и список в полях блока.
+    private var listSide: CGFloat { layout == .carousel ? 0 : padding }
 
     @objc private func showAllTapped() {
         onShowAll?()
@@ -170,13 +184,15 @@ public final class PersonalizationProductsBlock: UIView {
 
     private func applyLayout() {
         let carousel = layout == .carousel
-        stack.spacing = carousel ? PersonalizationSpacing.xl : PersonalizationSpacing.lg  // 16 / 12
-        // Поля: верх и низ, бока заголовка и точек; лента — во всю ширину с полями внутри.
+        stack.spacing = PersonalizationSpacing.xl  // 16
+        // Поля: верх и низ, бока заголовка и точек; лента карусели — во всю ширину с полями внутри.
         let padding = self.padding
         for (index, constraint) in padded.enumerated() {
             constraint.constant = index % 2 == 0 ? padding : -padding
         }
-        list.carouselInset = padding
+        listSides[0].constant = listSide
+        listSides[1].constant = -listSide
+        list.carouselInset = carousel ? padding : 0
         list.layout = layout
         title.trailing = carousel && !(showAllText ?? "").isEmpty ? showAllButton : nil
         // Пустой ряд заголовка всё равно занял бы шаг стека над товарами.

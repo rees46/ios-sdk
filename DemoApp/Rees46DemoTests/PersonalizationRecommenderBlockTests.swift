@@ -460,9 +460,37 @@ final class PersonalizationRecommenderBlockTests: XCTestCase {
         XCTAssertEqual(dots.view, .bar)
         XCTAssertEqual(KitTest.frame(dots, in: block), CGRect(x: 16, y: 470, width: 370, height: 20))
 
-        block.layout = .grid
-        window.layoutIfNeeded()
-        XCTAssertEqual(KitTest.frame(title, in: block).origin, .zero, "the grid keeps the host's paddings")
+    }
+
+    /// Product/Recommender/Grid (126:1944) and List (126:2551): the same paddings of 16, the title
+    /// 16 above the products, the products inside the paddings.
+    func testProductsBlock_theGridAndTheListHaveThePaddingsOfTheDesign() throws {
+        for layout in [PersonalizationProductsList.Layout.grid, .list] {
+            let block = PersonalizationProductsBlock(layout: layout)
+            block.text = "We also recommend"
+            block.showDots = true
+            block.products = (0..<6).map { PersonalizationProduct(id: "\($0)", name: "Product", price: "9 999", actionText: "Action") }
+            block.translatesAutoresizingMaskIntoConstraints = false
+            window.addSubview(block)
+            NSLayoutConstraint.activate([
+                block.topAnchor.constraint(equalTo: window.topAnchor),
+                block.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+                block.widthAnchor.constraint(equalToConstant: 402)
+            ])
+            window.layoutIfNeeded()
+            window.layoutIfNeeded()
+            let title = try XCTUnwrap(KitTest.visible(PersonalizationTitle.self, in: block).first)
+            XCTAssertEqual(KitTest.frame(title, in: block), CGRect(x: 16, y: 16, width: 370, height: 32), "\(layout)")
+            let list = try XCTUnwrap(KitTest.visible(PersonalizationProductsList.self, in: block).first)
+            let frame = KitTest.frame(list, in: block)
+            XCTAssertEqual(frame.minX, 16, "\(layout)")
+            XCTAssertEqual(frame.width, 370, "\(layout)")
+            XCTAssertEqual(frame.minY, 64, "\(layout)")
+            XCTAssertEqual(block.bounds.height, frame.maxY + 16, "\(layout)")
+            XCTAssertEqual(block.fittingHeight(forWidth: 402), block.bounds.height, "\(layout)")
+            XCTAssertTrue(KitTest.visible(PersonalizationDots.self, in: block).isEmpty, "no dots without a carousel")
+            block.removeFromSuperview()
+        }
     }
 
     func testProductsBlock_passesTheRatingFlagToItsCards() {
