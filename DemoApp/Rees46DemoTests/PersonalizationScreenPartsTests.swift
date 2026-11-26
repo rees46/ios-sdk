@@ -350,6 +350,18 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         assertText(KitTest.label("Filters", in: filters), 20, 32, .semibold, PersonalizationColor.textPrimary)
     }
 
+    /// Image/Product photo on its own: the radius of Button LG in every aspect; the cards set their own.
+    func testAProductImageOnItsOwnIsRoundedBy12() {
+        for aspect in [PersonalizationProductImage.Aspect.square, .landscape, .portrait] {
+            let image = PersonalizationProductImage(aspect: aspect)
+            XCTAssertEqual(image.layer.cornerRadius, 12)
+            XCTAssertTrue(image.clipsToBounds)
+        }
+        XCTAssertEqual(PersonalizationProductCard(type: .grid).image.layer.cornerRadius, 10)
+        XCTAssertEqual(PersonalizationProductCard(type: .list).image.layer.cornerRadius, 8)
+        XCTAssertEqual(PersonalizationCartItem().image.layer.cornerRadius, 8)
+    }
+
     // MARK: - Menu item
 
     func testTheMenuItem() throws {
