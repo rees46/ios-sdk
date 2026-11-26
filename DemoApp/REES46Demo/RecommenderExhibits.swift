@@ -59,7 +59,8 @@ private final class LiveRecommenderExhibit: UIStackView {
         reload.addTarget(self, action: #selector(reloadTapped), for: .touchUpInside)
         let row = UIStackView(arrangedSubviews: [reload, UIView()])
 
-        addArrangedSubview(block)
+        // The block has its own paddings of 16: across the screen, without the gallery's margins.
+        addArrangedSubview(Exhibits.fullWidth(block))
         addArrangedSubview(status)
         addArrangedSubview(row)
     }
@@ -129,6 +130,8 @@ private struct SwiftUIRecommender: View {
                 onLoaded: { status = "onLoaded: \($0)" },
                 onError: { status = "onError: \($0)" }
             )
+            // Its own paddings of 16: across the screen, without the gallery's margins.
+            .padding(.horizontal, -PersonalizationSpacing.paddingX)
             Button("Reload past the cache") {
                 status = "Reloading…"
                 controller.reload()
