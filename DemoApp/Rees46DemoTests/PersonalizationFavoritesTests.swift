@@ -43,20 +43,19 @@ final class PersonalizationFavoritesTests: XCTestCase {
 
     // MARK: - Card
 
-    func testWithoutACallbackThereIsNoHeartAndTheDiscountStaysInTheCorner() {
-        for (type, width, _) in types {
+    func testWithoutACallbackThereIsNoHeartAndTheDiscountStaysAtTheBottom() {
+        for (type, width, image) in types {
             let card = card(type)
             KitTest.fit(card, width: width)
             XCTAssertNil(heart(card), "\(type)")
             guard type != .list else { continue }
             let badge = KitTest.visible(PersonalizationBadge.self, in: card)[0]
-            let inset: CGFloat = type == .grid ? 4 : 8
-            XCTAssertEqual(KitTest.frame(badge, in: card).minY, inset, accuracy: 0.5, "\(type)")
-            XCTAssertEqual(KitTest.frame(badge, in: card).maxX, width - inset, accuracy: 0.5, "\(type)")
+            XCTAssertEqual(KitTest.frame(badge, in: card).minX, 4, accuracy: 0.5, "\(type)")
+            XCTAssertEqual(KitTest.frame(badge, in: card).maxY, image - 4, accuracy: 0.5, "\(type)")
         }
     }
 
-    func testTheHeartIsMDInTheCornerOfTheImageAndTheDiscountMovesUnderIt() throws {
+    func testTheHeartIsMDInTheCornerOfTheImageAndTheDiscountStaysUnderIt() throws {
         for (type, width, image) in types {
             let card = card(type)
             card.onFavoriteChange = { _ in }
@@ -71,13 +70,13 @@ final class PersonalizationFavoritesTests: XCTestCase {
         }
     }
 
-    func testTheHeartGoesAwayWithTheCallbackAndTheDiscountComesBack() {
+    func testTheHeartGoesAwayWithTheCallbackAndTheDiscountStays() {
         let card = card(.grid)
         card.onFavoriteChange = { _ in }
         card.onFavoriteChange = nil
         KitTest.fit(card, width: 161)
         XCTAssertNil(heart(card))
-        XCTAssertEqual(KitTest.frame(KitTest.visible(PersonalizationBadge.self, in: card)[0], in: card).minY, 4, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(KitTest.visible(PersonalizationBadge.self, in: card)[0], in: card).maxY, 157, accuracy: 0.5)
     }
 
     func testATapFlipsTheHeartAndIsNotATapOnTheCard() throws {

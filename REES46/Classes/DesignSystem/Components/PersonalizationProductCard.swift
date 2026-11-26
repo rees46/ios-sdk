@@ -7,17 +7,17 @@ import UIKit
 /// с картинкой шириной 120 и ценой с кнопкой внизу справа. Пропорция картинки —
 /// `imageAspect`: на странице ProductCard (88:69) карточка нарисована с 4:3, 1:1 и 3:4,
 /// и её высота идёт за картинкой.
-/// У трёх типов разная типографика названия, цены и старой цены, поэтому она задана
-/// на типе. Старая цена карусели — 16/24 по страницам ProductCard и Product Carousel;
-/// мастер-компонент Product там же даёт 14/20 — расхождение в макете, взяты страницы.
+/// У трёх типов разная типографика названия и цены, поэтому она задана на типе; старая цена
+/// у всех 14/20 Text/Hint, зачёркнутая. Картинка скруглена по типу: Button LG у карусели,
+/// Button MD у плитки, Button SM у списка.
 ///
 /// Собрана из готовых блоков: `PersonalizationProductImage`, `PersonalizationRating`,
 /// `PersonalizationBadge` (скидка, вид danger), `PersonalizationButton`.
 /// Изображение хост грузит сам в `image.imageView`.
 ///
 /// Сердце «в избранном» (`PersonalizationHeartBadge` MD) стоит в правом верхнем углу картинки,
-/// если задан `onFavoriteChange`. Скидка плитки и карусели, обычно занимающая этот угол, с ним
-/// уходит в левый нижний — как на мастер-компоненте Figma.
+/// если задан `onFavoriteChange`. Скидка плитки и карусели — в левом нижнем углу картинки,
+/// с сердцем и без него; у списка — рядом с ценой.
 public final class PersonalizationProductCard: UIView {
 
     public enum CardType {
@@ -39,9 +39,14 @@ public final class PersonalizationProductCard: UIView {
         }
 
         var oldPriceStyle: PersonalizationTextStyle {
+            PersonalizationTypography.smDefault
+        }
+
+        var imageRadius: CGFloat {
             switch self {
-            case .carousel: return PersonalizationTypography.baseDefault
-            case .grid, .list: return PersonalizationTypography.smDefault
+            case .carousel: return PersonalizationRadius.buttonLg  // 12
+            case .grid: return PersonalizationRadius.buttonMd  // 10
+            case .list: return PersonalizationRadius.buttonSm  // 8
             }
         }
     }
@@ -208,28 +213,20 @@ public final class PersonalizationProductCard: UIView {
             self?.isFavorite = checked
             self?.onFavoriteChange?(checked)
         }
-        placeImageBadge()
     }
 
-    /// Скидка на картинке: в правом верхнем углу, а рядом с сердцем — в левом нижнем.
-    /// У списка она стоит у цены, на картинке её нет.
+    /// Скидка на картинке — в левом нижнем углу, в 4 от краёв. У списка она стоит у цены, на
+    /// картинке её нет.
     private func placeImageBadge() {
         NSLayoutConstraint.deactivate(badgeConstraints)
         badgeConstraints = []
         guard type != .list else { return }
-        if onFavoriteChange == nil {
-            let inset = type == .grid ? PersonalizationSpacing.sm : PersonalizationSpacing.md
-            badgeConstraints = [
-                imageBadge.topAnchor.constraint(equalTo: imageContainer.topAnchor, constant: inset),
-                imageBadge.trailingAnchor.constraint(equalTo: imageContainer.trailingAnchor, constant: -inset)
-            ]
-        } else {
-            let inset = PersonalizationSpacing.sm  // 4
-            badgeConstraints = [
-                imageBadge.bottomAnchor.constraint(equalTo: imageContainer.bottomAnchor, constant: -inset),
-                imageBadge.leadingAnchor.constraint(equalTo: imageContainer.leadingAnchor, constant: inset)
-            ]
-        }
+        let inset = PersonalizationSpacing.sm  // 4
+        badgeConstraints = [
+            imageBadge.bottomAnchor.constraint(equalTo: imageContainer.bottomAnchor, constant: -inset),
+            imageBadge.leadingAnchor.constraint(equalTo: imageContainer.leadingAnchor, constant: inset),
+            imageBadge.trailingAnchor.constraint(lessThanOrEqualTo: imageContainer.trailingAnchor, constant: -inset)
+        ]
         NSLayoutConstraint.activate(badgeConstraints)
     }
 
@@ -267,6 +264,7 @@ public final class PersonalizationProductCard: UIView {
         columnPriceRow = nil
         columnPriceSpacer = nil
         columnPriceWrap = nil
+        image.layer.cornerRadius = type.imageRadius
         let stack = type == .list ? buildList() : buildColumn()
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
