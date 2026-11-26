@@ -319,6 +319,16 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         }
     }
 
+    /// Title/Page/Filters (204:8340): the title 20/32 and the cross-large in Text/Hint.
+    func testTheTitleOfTheFiltersHasAPaleCross() throws {
+        let filters = PersonalizationFilters()
+        filters.text = "Filters"
+        KitTest.fit(filters, width: 402, height: 600)
+        let cross = try XCTUnwrap(buttons(filters).first { $0.iconStart == PersonalizationIcons.crossLarge })
+        assertColor(icon(cross)?.tintColor, PersonalizationColor.textHint)
+        assertText(KitTest.label("Filters", in: filters), 20, 32, .semibold, PersonalizationColor.textPrimary)
+    }
+
     // MARK: - Menu item
 
     func testTheMenuItem() throws {

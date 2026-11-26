@@ -111,6 +111,8 @@ public final class PersonalizationFilters: UIView {
         ])
 
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        // Title/Page/Filters: крестик бледный, Text/Hint.
+        closeButton.iconColor = PersonalizationColor.textHint
         title.trailing = closeButton
         stack.addArrangedSubview(title)
 
