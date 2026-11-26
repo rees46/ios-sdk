@@ -51,6 +51,11 @@ public final class PersonalizationSearchResultsTitle: UIView {
         didSet { subcategoriesButton.isHidden = onSubcategories == nil }
     }
 
+    /// Подпись кнопки «назад» для VoiceOver.
+    public var backLabel: String? = "Back" {
+        didSet { backButton.accessibilityLabel = backLabel }
+    }
+
     /// Подпись стрелки подкатегорий для VoiceOver.
     public var subcategoriesLabel: String? = "Subcategories" {
         didSet { subcategoriesButton.accessibilityLabel = subcategoriesLabel }
@@ -115,6 +120,7 @@ public final class PersonalizationSearchResultsTitle: UIView {
         NSLayoutConstraint.activate(columnInsets)
 
         backButton.iconStart = PersonalizationIcons.angleLargeLeft
+        backButton.accessibilityLabel = backLabel
         backButton.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
 
         viewSwitch.items = [

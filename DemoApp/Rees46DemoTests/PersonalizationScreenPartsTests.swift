@@ -274,6 +274,16 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         XCTAssertEqual(PersonalizationSearchResultsScreen().title.bottomInset, 8)
     }
 
+    func testTheBackButtonOfTheTitleIsReadAsBack() throws {
+        let title = PersonalizationSearchResultsTitle()
+        title.text = "Sneakers"
+        KitTest.fit(title, width: 402)
+        let back = try XCTUnwrap(buttons(title).first { $0.iconStart == PersonalizationIcons.angleLargeLeft })
+        XCTAssertEqual(back.accessibilityLabel, "Back")
+        title.backLabel = "Назад"
+        XCTAssertEqual(back.accessibilityLabel, "Назад")
+    }
+
     func testTheViewSwitchWorksInTheResultsRowEvenWithoutAResultsCount() throws {
         let title = PersonalizationSearchResultsTitle()
         title.text = "Sneakers"
