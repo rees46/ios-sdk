@@ -322,25 +322,57 @@ final class ShopFavoritesStore {
     }
 }
 
-/// Sums in the shop's way, for a price without `price_formatted`: the number with its grouping by
-/// three, up to two decimals, then the currency — "8 450 ₽".
+/// Sums and prices without a formatted text, in one way on all four demos: thousands grouped with a
+/// non-breaking space, a whole number without decimals and any other with exactly two after ".",
+/// then a non-breaking space and the currency — "203 960 ₽".
 enum ShopPriceFormat {
 
+    static let space = "\u{00A0}"
+
     static func text(_ value: Double, currency: String?) -> String {
-        let number = formatter.string(from: NSNumber(value: value)) ?? "\(value)"
+        let cents = (value * 100).rounded()
+        let whole = cents.truncatingRemainder(dividingBy: 100) == 0
+        let formatter = whole ? wholeFormatter : centsFormatter
+        let number = formatter.string(from: NSNumber(value: whole ? cents / 100 : value)) ?? "\(value)"
         guard let currency, !currency.isEmpty else { return number }
-        return number + " " + currency
+        return number + space + currency
     }
 
-    private static let formatter: NumberFormatter = {
+    /// The number of a price as a card shows it: digits with any grouping, "," or "." as the decimal
+    /// mark when one to two digits follow it at the end; `nil` without digits.
+    static func number(in text: String) -> Double? {
+        let kept = text.filter { $0.isASCII && ($0.isNumber || $0 == "," || $0 == ".") }
+        guard kept.contains(where: \.isNumber) else { return nil }
+        var digits = kept.filter(\.isNumber)
+        if let mark = kept.lastIndex(where: { $0 == "," || $0 == "." }) {
+            let after = kept[kept.index(after: mark)...]
+            if (1...2).contains(after.count), after.allSatisfy(\.isNumber) {
+                digits.insert(".", at: digits.index(digits.endIndex, offsetBy: -after.count))
+            }
+        }
+        return Double(digits)
+    }
+
+    /// What a card's price text has besides its number: the currency, "₽" of "69 990 ₽".
+    static func currency(in text: String) -> String? {
+        let rest = text.filter { !($0.isASCII && ($0.isNumber || $0 == "," || $0 == ".")) }
+            .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: space)))
+        return rest.isEmpty ? nil : rest
+    }
+
+    private static func formatter(fraction: Int) -> NumberFormatter {
         let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.numberStyle = .decimal
         formatter.usesGroupingSeparator = true
         formatter.groupingSize = 3
-        formatter.groupingSeparator = " "
+        formatter.groupingSeparator = space
         formatter.decimalSeparator = "."
-        formatter.minimumFractionDigits = 0
-        formatter.maximumFractionDigits = 2
+        formatter.minimumFractionDigits = fraction
+        formatter.maximumFractionDigits = fraction
         return formatter
-    }()
+    }
+
+    private static let wholeFormatter = formatter(fraction: 0)
+    private static let centsFormatter = formatter(fraction: 2)
 }

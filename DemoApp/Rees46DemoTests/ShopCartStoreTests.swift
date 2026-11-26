@@ -43,7 +43,7 @@ final class ShopCartStoreTests: XCTestCase {
         cart.add(product("1", price: 100))
         XCTAssertEqual(cart.lines.map(\.quantity), [1])
         XCTAssertEqual(cart.lines.first?.selected, true)
-        XCTAssertEqual(cart.lines.first?.priceText, "100 ₽")
+        XCTAssertEqual(cart.lines.first?.priceText, "100\u{00A0}₽")
         XCTAssertEqual(cart.lines.first?.imageUrl, "https://example.com/1.jpg")
         cart.add(product("1", price: 100))
         cart.add(product("2", price: 50))
@@ -108,11 +108,31 @@ final class ShopCartStoreTests: XCTestCase {
         XCTAssertEqual(cart.currency, "₽")
     }
 
-    func testSumsAreGroupedByThreeWithTheCurrency() {
-        XCTAssertEqual(ShopPriceFormat.text(8450, currency: "₽"), "8 450 ₽")
-        XCTAssertEqual(ShopPriceFormat.text(1_190_900, currency: "₽"), "1 190 900 ₽")
-        XCTAssertEqual(ShopPriceFormat.text(99.5, currency: "$"), "99.5 $")
+    /// One rule on the four demos: thousands with a non-breaking space, whole numbers without
+    /// decimals and others with exactly two after ".", a non-breaking space before the currency.
+    func testSumsAreGroupedWithNonBreakingSpacesAndTwoDecimalsWhenNotWhole() {
+        let nbsp = "\u{00A0}"
+        XCTAssertEqual(ShopPriceFormat.text(203_960, currency: "₽"), "203\(nbsp)960\(nbsp)₽")
+        XCTAssertEqual(ShopPriceFormat.text(1_190_900, currency: "₽"), "1\(nbsp)190\(nbsp)900\(nbsp)₽")
+        XCTAssertEqual(ShopPriceFormat.text(99.5, currency: "$"), "99.50\(nbsp)$")
+        XCTAssertEqual(ShopPriceFormat.text(1234.567, currency: "$"), "1\(nbsp)234.57\(nbsp)$")
+        XCTAssertEqual(ShopPriceFormat.text(99_990.0, currency: "₽"), "99\(nbsp)990\(nbsp)₽")
         XCTAssertEqual(ShopPriceFormat.text(12, currency: nil), "12")
+        XCTAssertEqual(ShopPriceFormat.text(0, currency: ""), "0")
+    }
+
+    /// A card's price text as the fallback of a recommender product: the number and the currency.
+    func testThePriceOfACardTextIsReadBack() {
+        XCTAssertEqual(ShopPriceFormat.number(in: "69 990 ₽"), 69_990)
+        XCTAssertEqual(ShopPriceFormat.number(in: "69\u{00A0}990\u{00A0}₽"), 69_990)
+        XCTAssertEqual(ShopPriceFormat.number(in: "1 299,99 ₽"), 1299.99)
+        XCTAssertEqual(ShopPriceFormat.number(in: "$1,299.5"), 1299.5)
+        XCTAssertEqual(ShopPriceFormat.number(in: "1.234.567 €"), 1_234_567)
+        XCTAssertEqual(ShopPriceFormat.number(in: "99990.0"), 99_990)
+        XCTAssertNil(ShopPriceFormat.number(in: "Free"))
+        XCTAssertEqual(ShopPriceFormat.currency(in: "69 990 ₽"), "₽")
+        XCTAssertEqual(ShopPriceFormat.currency(in: "$1,299.5"), "$")
+        XCTAssertNil(ShopPriceFormat.currency(in: "1 000"))
     }
 
     // MARK: - Storage
