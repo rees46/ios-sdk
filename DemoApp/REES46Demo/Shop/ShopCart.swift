@@ -40,7 +40,14 @@ extension Shop {
 
     /// The server's cart once per launch, when the stored one is empty.
     static func restoreCart() {
-        withSDK { sdk in cart.restoreIfEmpty(from: ShopSDKCartRemote(sdk: sdk)) }
+        withSDK { sdk in
+            cart.restoreIfEmpty(from: ShopCartRemoteAdapter<ProductInfo>(
+                cartItems: { done in sdk.getProductsFromCart(completion: done) },
+                productInfo: { id, done in sdk.getProductInfo(id: id, completion: done) },
+                productId: \.id,
+                cartProduct: \.cartProduct
+            ))
+        }
     }
 }
 
@@ -81,31 +88,11 @@ final class ShopSDKEvents: ShopCartEvents {
     }
 }
 
-/// The server's cart and its products, through the SDK's app methods: `getProductsFromCart`
-/// (`GET products/cart`, what `cart.get` asks too) and `getProductInfo`. The demo starts the SDK the
-/// app's way, and on that core the `cart` and `products` namespaces answer `notInitialized`.
-struct ShopSDKCartRemote: ShopCartRemote {
-
-    let sdk: PersonalizationSDK
-
-    func cart(_ done: @escaping (Result<[(id: String, quantity: Int)], Error>) -> Void) {
-        sdk.getProductsFromCart { result in
-            done(result.map { items in items.map { (id: $0.productId, quantity: $0.quantity) } }.mapError { $0 })
-        }
-    }
-
-    func product(_ id: String, _ done: @escaping (ShopCartProduct?) -> Void) {
-        sdk.getProductInfo(id: id) { result in
-            switch result {
-            case .success(let product) where !product.id.isEmpty:
-                done(product.cartProduct)
-            case .success:
-                done(nil)
-            case .failure(let error):
-                print("[demo shop] the product \(id) of the server's cart did not load: \(error)")
-                done(nil)
-            }
-        }
+extension PersonalizationRecommenderBlock {
+    /// The block as the source of an event: `dynamic` with its code, as the block remembers itself.
+    var trackingSource: TrackingSource? {
+        guard case .recommendations(let code, _, _, _) = source, !code.isEmpty else { return nil }
+        return TrackingSource(type: .dynamic, code: code)
     }
 }
 

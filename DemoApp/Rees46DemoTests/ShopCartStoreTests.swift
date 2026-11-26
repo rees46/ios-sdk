@@ -13,12 +13,14 @@ final class ShopCartStoreTests: XCTestCase {
     override func setUp() {
         super.setUp()
         UserDefaults().removePersistentDomain(forName: suite)
+        UserDefaults().removePersistentDomain(forName: suite + ".empty")
         defaults = UserDefaults(suiteName: suite)
         events = FakeEvents()
     }
 
     override func tearDown() {
         UserDefaults().removePersistentDomain(forName: suite)
+        UserDefaults().removePersistentDomain(forName: suite + ".empty")
         defaults = nil
         events = nil
         super.tearDown()
@@ -52,15 +54,28 @@ final class ShopCartStoreTests: XCTestCase {
         XCTAssertEqual(cart.totalUnits, 3)
     }
 
-    func testTheQuantityIsOneOrMore() {
+    func testTheQuantityIsFromOneTo999() {
         let cart = store()
         cart.add(product("1", price: 100))
         cart.setQuantity(5, of: "1")
         XCTAssertEqual(cart.lines.first?.quantity, 5)
         cart.setQuantity(0, of: "1")
         XCTAssertEqual(cart.lines.first?.quantity, 1)
+        cart.setQuantity(5_000_000_000_000_000_000, of: "1")
+        XCTAssertEqual(cart.lines.first?.quantity, 999, "the sums never overflow")
+        cart.add(product("1", price: 100))
+        XCTAssertEqual(cart.lines.first?.quantity, 999)
         cart.setQuantity(3, of: "missing")
-        XCTAssertEqual(cart.totalUnits, 1)
+        XCTAssertEqual(cart.totalUnits, 999)
+    }
+
+    func testOneLinePerIdAndNoEmptyId() {
+        let cart = store()
+        cart.add(product("", price: 1))
+        cart.add(product("1", price: 1))
+        cart.add(product("1", price: 1))
+        XCTAssertEqual(cart.lines.map(\.id), ["1"])
+        XCTAssertEqual(events.log, ["cart 1 x1 @1", "sync 1 x2 @1"], "nothing for the empty id")
     }
 
     func testRemovingOneLineAndTheSelectedLines() {
@@ -176,6 +191,27 @@ final class ShopCartStoreTests: XCTestCase {
         XCTAssertEqual(store().lines, [])
         defaults.set("a string", forKey: ShopCartStore.key)
         XCTAssertEqual(store().lines, [])
+        defaults.set(42, forKey: ShopCartStore.key)
+        let afterNumber = store()
+        XCTAssertEqual(afterNumber.lines, [], "a value that is not a string is dropped")
+        afterNumber.add(product("5", price: 5))
+        XCTAssertEqual(store().lines.map(\.id), ["5"], "and the store keeps working")
+    }
+
+    /// The stored lines: one that does not read is dropped, the same id is one line with the
+    /// quantities summed, an empty id is dropped, the quantities stay within 1…999.
+    func testTheStoredLinesAreReadOneByOne() {
+        let good = #"{"id":"1","name":"A","price":10,"priceText":"10 ₽","quantity":2,"selected":true}"#
+        let again = #"{"id":"1","name":"A","price":10,"priceText":"10 ₽","quantity":3,"selected":true}"#
+        let wrong = #"{"id":"2","name":"B","price":"ten","priceText":"10 ₽","quantity":1,"selected":true}"#
+        let empty = #"{"id":"","name":"C","price":1,"priceText":"1 ₽","quantity":1,"selected":true}"#
+        let huge = #"{"id":"3","name":"D","price":1,"priceText":"1 ₽","quantity":5000,"selected":false}"#
+        defaults.set("[\(good),\(again),\(wrong),\(empty),\(huge),7]", forKey: ShopCartStore.key)
+        let cart = store()
+        XCTAssertEqual(cart.lines.map(\.id), ["1", "3"])
+        XCTAssertEqual(cart.lines.map(\.quantity), [5, 999])
+        XCTAssertEqual(events.log, [], "reading sends nothing")
+        XCTAssertTrue(defaults.object(forKey: ShopCartStore.key) is String, "the lines are kept as a JSON string")
     }
 
     func testTheFavoritesSurviveALaunchAndSendTheirEvents() {
@@ -188,6 +224,10 @@ final class ShopCartStoreTests: XCTestCase {
         XCTAssertEqual(events.log, ["wish 1", "wish 2", "remove_wish 2"])
         defaults.set(Data("{".utf8), forKey: ShopFavoritesStore.key)
         XCTAssertEqual(ShopFavoritesStore(defaults: defaults, events: events).ids, [])
+        defaults.set(3, forKey: ShopFavoritesStore.key)
+        XCTAssertEqual(ShopFavoritesStore(defaults: defaults, events: events).ids, [])
+        defaults.set(#"["1", 2, "", "3"]"#, forKey: ShopFavoritesStore.key)
+        XCTAssertEqual(ShopFavoritesStore(defaults: defaults, events: events).ids, ["1", "3"])
     }
 
     // MARK: - Events
@@ -287,18 +327,81 @@ final class ShopCartStoreTests: XCTestCase {
         UserDefaults().removePersistentDomain(forName: suite + ".empty")
     }
 
-    func testAProductAddedWhileTheCartIsRestoredWins() {
+    /// Lines added while the restore loads stay; the server's others are appended after them, and
+    /// the same id twice from the server is one line with the quantities summed.
+    func testTheRestoreMergesWithWhatWasAddedMeanwhile() {
         let remote = FakeRemote()
-        remote.items = .success([(id: "9", quantity: 1)])
-        remote.products = ["9": product("9", price: 9)]
+        remote.items = .success([(id: "9", quantity: 1), (id: "1", quantity: 4), (id: "9", quantity: 2), (id: "", quantity: 1)])
+        remote.products = ["9": product("9", price: 9), "1": product("1", price: 1)]
         remote.deferProducts = true
         let cart = store()
         let done = expectation(description: "restored")
         cart.restoreIfEmpty(from: remote) { done.fulfill() }
         cart.add(product("1", price: 1))
+        events.log = []
         remote.release()
         wait(for: [done], timeout: 2)
-        XCTAssertEqual(cart.lines.map(\.id), ["1"])
+        XCTAssertEqual(cart.lines.map(\.id), ["1", "9"])
+        XCTAssertEqual(cart.lines.map(\.quantity), [1, 3], "the local line stays; 1 + 2 of the server's 9")
+        XCTAssertEqual(events.log, [], "a restore sends nothing")
+        XCTAssertEqual(remote.productCalls.sorted(), ["1", "9"], "one call per id")
+    }
+
+    // MARK: - The real adapter
+
+    private struct Info {
+        var id: String
+        var price: Double
+    }
+
+    func testTheAdapterTellsAMissingProductFromAFailedOne() {
+        typealias Adapter = ShopCartRemoteAdapter<Info>
+        if case .found(let info) = Adapter.outcome(.success(Info(id: "1", price: 1)), id: \.id) {
+            XCTAssertEqual(info.id, "1")
+        } else {
+            XCTFail("found")
+        }
+        if case .missing = Adapter.outcome(.success(Info(id: "", price: 1)), id: \.id) {} else { XCTFail("missing") }
+        if case .failed = Adapter.outcome(.failure(.networkOfflineError), id: \.id) {} else { XCTFail("failed") }
+    }
+
+    func testTheAdapterRestoresThroughTheSDKCalls() {
+        var asked: [String] = []
+        let adapter = ShopCartRemoteAdapter<Info>(
+            cartItems: { done in done(.success([CartItem(productId: "1", quantity: 2), CartItem(productId: "2"), CartItem(productId: "3")])) },
+            productInfo: { id, done in
+                asked.append(id)
+                switch id {
+                case "1": done(.success(Info(id: "1", price: 10)))
+                case "2": done(.success(Info(id: "", price: 0)))
+                default: done(.failure(.networkOfflineError))
+                }
+            },
+            productId: \.id,
+            cartProduct: { info in
+                ShopCartProduct(id: info.id, name: "P\(info.id)", price: info.price, priceText: "\(info.price)", currency: "₽")
+            }
+        )
+        let cart = store()
+        let done = expectation(description: "restored")
+        cart.restoreIfEmpty(from: adapter) { done.fulfill() }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(cart.lines.map(\.id), ["1"], "a missing and a failed product are skipped")
+        XCTAssertEqual(cart.lines.first?.quantity, 2)
+        XCTAssertEqual(asked, ["1", "2", "3"])
+    }
+
+    func testAClearedStorageStartsEmptyAndRestores() {
+        defaults.removeObject(forKey: ShopCartStore.key)
+        let remote = FakeRemote()
+        remote.items = .success([(id: "7", quantity: 1)])
+        remote.products = ["7": product("7", price: 7)]
+        let cart = store()
+        XCTAssertEqual(cart.lines, [])
+        let done = expectation(description: "restored")
+        cart.restoreIfEmpty(from: remote) { done.fulfill() }
+        wait(for: [done], timeout: 2)
+        XCTAssertEqual(cart.lines.map(\.id), ["7"])
     }
 }
 
@@ -329,6 +432,7 @@ private final class FakeRemote: ShopCartRemote {
     var failing: Set<String> = []
     var deferProducts = false
     var cartCalls = 0
+    var productCalls: [String] = []
     private var pending: [() -> Void] = []
 
     func cart(_ done: @escaping (Result<[(id: String, quantity: Int)], Error>) -> Void) {
@@ -339,6 +443,7 @@ private final class FakeRemote: ShopCartRemote {
     }
 
     func product(_ id: String, _ done: @escaping (ShopCartProduct?) -> Void) {
+        productCalls.append(id)
         let answer = failing.contains(id) ? nil : (products[id] ?? nil)
         let call = { DispatchQueue.global().async { done(answer) } }
         if deferProducts { pending.append(call) } else { call() }
