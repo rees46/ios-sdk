@@ -308,6 +308,14 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         XCTAssertEqual(KitTest.fit(primary).height, 24)
     }
 
+    /// Empty state (319:7736): the text 18/28 Text/Secondary, in the middle, 92 above and below.
+    func testTheEmptyStateHasTheTextOfTheDesign() throws {
+        let state = PersonalizationEmptyState(message: "No results for your request.")
+        XCTAssertEqual(KitTest.fit(state, width: 402).height, 92 + 28 + 92)
+        let label = try XCTUnwrap(KitTest.label("No results for your request.", in: state))
+        assertText(label, 18, 28, .regular, PersonalizationColor.textSecondary)
+    }
+
     /// Menuitem/Search/Product and Category, view Image: the photo of 40 with the radius of Button LG.
     func testThePictureOfASuggestionRowIsRounded() {
         for kind in [PersonalizationSuggestionRow.Kind.product, .category] {

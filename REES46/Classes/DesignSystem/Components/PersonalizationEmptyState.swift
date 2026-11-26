@@ -4,7 +4,7 @@ import UIKit
 ///
 /// Источник: Figma Mobile SDK UI Kit, секция Empty State (319:7736).
 /// Горизонтальные отступы 16, вертикальные 92, текст по центру ступенью
-/// XL/Default цветом Text/Secondary.
+/// LG/Default (18/28) цветом Text/Secondary.
 ///
 /// Текст не зашит: в макете стоит «No results for your request.», но строку
 /// подставляет потребитель — локализация остаётся на его стороне.
@@ -80,12 +80,12 @@ public final class PersonalizationEmptyState: UIView {
             label.attributedText = nil
             return
         }
-        var attributes = PersonalizationTypography.xlDefault.attributes
+        var attributes = PersonalizationTypography.lgDefault.attributes
         attributes[.foregroundColor] = PersonalizationColor.textSecondary
         // Выравнивание живёт в параграфе, поэтому его надо переопределить целиком.
         let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = 32
-        paragraph.maximumLineHeight = 32
+        paragraph.minimumLineHeight = PersonalizationTypography.lgDefault.lineHeight
+        paragraph.maximumLineHeight = PersonalizationTypography.lgDefault.lineHeight
         paragraph.alignment = .center
         attributes[.paragraphStyle] = paragraph
         label.attributedText = NSAttributedString(string: message, attributes: attributes)
