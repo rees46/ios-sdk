@@ -153,6 +153,8 @@ public final class PersonalizationInAppPopup: UIView {
         closeIcon.view = .secondary
         closeIcon.rounded = true
         closeIcon.iconStart = PersonalizationIcons.crossLarge
+        // Крестик как у Button/Close: Text/Secondary; круглая подложка — решение шага 1.
+        closeIcon.iconColor = PersonalizationColor.textSecondary
         closeIcon.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
 
         column.axis = .vertical

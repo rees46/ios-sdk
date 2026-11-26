@@ -61,6 +61,18 @@ final class PersonalizationInAppPopupTests: XCTestCase {
         }
     }
 
+    /// Button/Close: the cross-large in Text/Secondary in every view; the backing stays round.
+    func testTheCrossIsTextSecondary() throws {
+        for view in views {
+            let popup = popup(view)
+            let cross = try XCTUnwrap(cross(of: popup), "\(view)")
+            let icon = try XCTUnwrap(images(in: cross).first)
+            XCTAssertEqual(icon.tintColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)),
+                           PersonalizationColor.textSecondary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)), "\(view)")
+            XCTAssertTrue(cross.rounded)
+        }
+    }
+
     func testTheCrossIsARoundOverlayInTheCornerInEveryView() {
         for view in views {
             let popup = popup(view)
