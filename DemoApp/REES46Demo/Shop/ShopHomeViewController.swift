@@ -136,7 +136,8 @@ private extension ShopHomeViewController {
         // The widgets hide themselves when they have nothing to show; Home hides their rows
         // instead, so leaving the search never brings back a block that hid itself.
         let storiesRow = stories.shopInset(horizontal: 0)
-        let recommenderRow = recommender.shopInset()
+        // The carousel has its own paddings of 16 and runs from edge to edge.
+        let recommenderRow = recommender.shopInset(horizontal: 0)
         let categoriesRow = categories.shopInset()
         browseRows = [storiesRow, recommenderRow, categoriesRow]
 
@@ -145,8 +146,9 @@ private extension ShopHomeViewController {
         // A hidden row takes its gap along: the gap of the row before it stays.
         column.setCustomSpacing(PersonalizationSpacing.lg, after: headerRow)         // 12
         column.setCustomSpacing(PersonalizationSpacing.lg, after: searchRow)         // 12
-        column.setCustomSpacing(PersonalizationSpacing.xl3, after: storiesRow)       // 24
-        column.setCustomSpacing(PersonalizationSpacing.xl3, after: recommenderRow)   // 24
+        // 24 between the rows; the carousel brings 16 of them as its own padding.
+        column.setCustomSpacing(PersonalizationSpacing.md, after: storiesRow)        // 8
+        column.setCustomSpacing(PersonalizationSpacing.md, after: recommenderRow)    // 8
         column.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(column)
         NSLayoutConstraint.activate([

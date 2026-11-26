@@ -66,7 +66,7 @@ public final class PersonalizationReviewPhotoViewer: UIViewController {
     private static let bottomSpace: CGFloat = PersonalizationSpacing.xl7  // 64
 
     private let pager = PersonalizationPhotoPager(contentMode: .scaleAspectFit, placeholder: .clear)
-    private let dots = PersonalizationDots(view: .bar)
+    private let dots = PersonalizationDots()
     private let backButton = PersonalizationButton(size: .md, view: .secondary, iconStart: PersonalizationIcons.angleLargeLeft)
     private let removeButton = PersonalizationButton(size: .md, view: .primary, iconStart: PersonalizationIcons.trashCanAlt)
 

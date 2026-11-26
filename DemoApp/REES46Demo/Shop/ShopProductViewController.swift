@@ -188,13 +188,13 @@ private extension ShopProductViewController {
 
         let blocksColumn = UIStackView(arrangedSubviews: blocks)
         blocksColumn.axis = .vertical
-        // A block with no products is hidden, and the stack skips it along with its gap.
-        blocksColumn.spacing = PersonalizationSpacing.xl3
-        let blocksRow = blocksColumn.shopInset()
+        // A block with no products is hidden, and the stack skips it along with its gap. The
+        // carousels have their own paddings of 16 and run from edge to edge: 32 between them.
+        let blocksRow = blocksColumn.shopInset(horizontal: 0)
 
         let column = UIStackView(arrangedSubviews: [hero, blocksRow])
         column.axis = .vertical
-        column.spacing = PersonalizationSpacing.xl3
+        column.spacing = PersonalizationSpacing.md  // 8, and 16 of the carousel's own padding
         column.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(column)
         heroBackdrop.backgroundColor = PersonalizationColor.backgroundCard

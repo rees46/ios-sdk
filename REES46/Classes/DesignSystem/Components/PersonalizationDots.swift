@@ -5,8 +5,8 @@ import UIKit
 /// Источник: Figma Mobile SDK UI Kit, секция Navigation (90:660),
 /// символы Dots (90:669) и Dot (90:685).
 /// В макете нарисовано пять точек, число вынесено в API.
-/// Вид: круглые 16 с шагом 12 (по умолчанию) или полоски 24x4 с шагом 4 — как в галерее товара и
-/// просмотре фото. Неактивные: круглые Line/Generic, полоски Semantic/Neutral Subtle, поверх тёмного
+/// Вид: полоски 24x4 с шагом 4 (по умолчанию, в макете теперь только они) или прежние круглые 16
+/// с шагом 12. Неактивные: полоски Semantic/Neutral Subtle, круглые Line/Generic, поверх тёмного
 /// (`onDark`, просмотр фото) те и другие Text/Light Hint.
 public final class PersonalizationDots: UIView {
 
@@ -40,7 +40,7 @@ public final class PersonalizationDots: UIView {
         didSet { applySelection() }
     }
 
-    public var view: View = .round {
+    public var view: View = .bar {
         didSet { if oldValue != view { rebuild() } }
     }
 
@@ -52,7 +52,7 @@ public final class PersonalizationDots: UIView {
     private let stack = UIStackView()
     private var dots: [UIView] = []
 
-    public init(count: Int = 0, selectedIndex: Int = 0, view: View = .round) {
+    public init(count: Int = 0, selectedIndex: Int = 0, view: View = .bar) {
         super.init(frame: .zero)
         self.count = count
         self.selectedIndex = selectedIndex

@@ -78,7 +78,7 @@ public final class PersonalizationProductGallery: UIView {
     private let pager = PersonalizationPhotoPager(contentMode: .scaleAspectFill, placeholder: PersonalizationColor.neutral50)
     private let badge = PersonalizationBadge(size: .sm, view: .warning)
     private let heart = PersonalizationHeartBadge(size: .lg)
-    private let dots = PersonalizationDots(view: .bar)
+    private let dots = PersonalizationDots()
 
     public init(images: [PersonalizationImageSource] = []) {
         super.init(frame: .zero)

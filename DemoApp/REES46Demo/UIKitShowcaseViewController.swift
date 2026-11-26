@@ -370,8 +370,8 @@ enum Exhibits {
                 count.set(prefix: "Showing", shown: 12, separator: "of", total: 128)
                 return column([PersonalizationDots(count: 5, selectedIndex: 1), count], alignment: .leading)
             }),
-            ("Dots — bars; round and bars on dark", {
-                column([PersonalizationDots(count: 5, selectedIndex: 1, view: .bar)] + [PersonalizationDots.View.round, .bar].map { view in
+            ("Dots — round; round and bars on dark", {
+                column([PersonalizationDots(count: 5, selectedIndex: 1, view: .round)] + [PersonalizationDots.View.round, .bar].map { view in
                     let dots = PersonalizationDots(count: 5, selectedIndex: 1, view: view)
                     dots.onDark = true
                     dots.backgroundColor = PersonalizationColor.brandBlack
@@ -440,8 +440,11 @@ enum Exhibits {
                 }
                 return column([scrollableRow(carousel)] + list)
             }),
-            ("Products Block — carousel", {
-                productsBlock(layout: .carousel, title: "Recommended for you", products: DemoProducts.all)
+            ("Products Block — carousel with bars, across the screen", {
+                let block = productsBlock(layout: .carousel, title: "Recommended for you", products: DemoProducts.all)
+                block.showAllText = "Show all"
+                block.showDots = true
+                return fullWidth(block)
             }),
             ("Products Block — grid with hearts", {
                 let block = productsBlock(layout: .grid, title: "Similar products", products: Array(DemoProducts.all.prefix(4)))

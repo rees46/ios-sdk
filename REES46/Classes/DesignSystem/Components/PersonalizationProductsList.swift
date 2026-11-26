@@ -70,6 +70,11 @@ public final class PersonalizationProductsList: UIView {
         }
     }
 
+    /// Поля карусели слева и справа: лента идёт от края до края, а карточки начинаются с отступом.
+    var carouselInset: CGFloat = 0 {
+        didSet { if oldValue != carouselInset { applyLayout() } }
+    }
+
     /// Индекс первой видимой карточки: по нему блок товаров двигает точки.
     public var onFirstVisibleChanged: ((Int) -> Void)?
 
@@ -114,6 +119,9 @@ public final class PersonalizationProductsList: UIView {
         flow.minimumLineSpacing = gap
         flow.minimumInteritemSpacing = gap
         flow.scrollDirection = layout == .carousel ? .horizontal : .vertical
+        flow.sectionInset = layout == .carousel
+            ? UIEdgeInsets(top: 0, left: carouselInset, bottom: 0, right: carouselInset)
+            : .zero
         // Плитка и список сами не скроллят: их высоту задаёт содержимое,
         // прокрутка остаётся за экраном хоста.
         collectionView.isScrollEnabled = layout == .carousel

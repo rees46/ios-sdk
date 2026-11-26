@@ -312,7 +312,7 @@ final class PersonalizationIndicatorsTests: XCTestCase {
     // MARK: - Dots
 
     func testTheDotsOnDarkAreLightAndTheOthersStayAsTheyWere() {
-        let dots = PersonalizationDots(count: 3, selectedIndex: 1)
+        let dots = PersonalizationDots(count: 3, selectedIndex: 1, view: .round)
         func colors() -> [UIColor?] { KitTest.views(UIStackView.self, in: dots)[0].arrangedSubviews.map(\.backgroundColor) }
         assertColor(colors()[0], PersonalizationColor.lineGeneric)
         assertColor(colors()[1], PersonalizationColor.brandPrimary)
@@ -328,14 +328,15 @@ final class PersonalizationIndicatorsTests: XCTestCase {
         KitTest.views(UIStackView.self, in: dots)[0].arrangedSubviews
     }
 
-    func testTheDotsAreRoundUntilTheHostAsksForBars() {
-        let dots = PersonalizationDots(count: 5, selectedIndex: 1)
+    func testTheDotsAreBarsUnlessTheHostAsksForRound() {
+        XCTAssertEqual(PersonalizationDots().view, .bar)
+        XCTAssertEqual(PersonalizationDots(count: 5).view, .bar)
+        let dots = PersonalizationDots(count: 5, selectedIndex: 1, view: .round)
         XCTAssertEqual(dots.view, .round)
         XCTAssertEqual(KitTest.fit(dots, width: 370).height, 32)
         XCTAssertEqual(marks(dots).map(\.bounds.size), Array(repeating: CGSize(width: 16, height: 16), count: 5))
         XCTAssertEqual(marks(dots).map(\.layer.cornerRadius), Array(repeating: 8, count: 5))
         XCTAssertEqual(KitTest.frame(marks(dots)[1], in: dots).minX - KitTest.frame(marks(dots)[0], in: dots).maxX, 12, accuracy: 0.5)
-        XCTAssertEqual(PersonalizationDots().view, .round)
     }
 
     func testTheBars() {
