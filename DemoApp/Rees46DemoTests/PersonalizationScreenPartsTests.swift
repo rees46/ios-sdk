@@ -296,13 +296,16 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         XCTAssertEqual(KitTest.visible(PersonalizationButtonGroup.self, in: title).count, 1, "the switch stays")
     }
 
-    func testTheCrossOfASecondaryTagIsHintAndOfAPrimaryLight() throws {
+    /// Tag (243:10993): the cross is paler than the text, Text/Hint on grey and Text/Light Hint on blue.
+    func testTheCrossOfATagIsAHint() throws {
         let secondary = PersonalizationTag(text: "Black", view: .secondary, onRemove: {})
         let primary = PersonalizationTag(text: "Nike", view: .primary, onRemove: {})
         for tag in [secondary, primary] { KitTest.fit(tag) }
         assertColor(try XCTUnwrap(KitTest.visible(UIButton.self, in: secondary).first).tintColor, PersonalizationColor.textHint)
-        assertColor(try XCTUnwrap(KitTest.visible(UIButton.self, in: primary).first).tintColor, PersonalizationColor.textLightPrimary)
+        assertColor(try XCTUnwrap(KitTest.visible(UIButton.self, in: primary).first).tintColor, PersonalizationColor.textLightHint)
         assertText(KitTest.label("Black", in: secondary), 12, 16, .regular, PersonalizationColor.textPrimary)
+        assertText(KitTest.label("Nike", in: primary), 12, 16, .regular, PersonalizationColor.textLightPrimary)
+        XCTAssertEqual(KitTest.fit(primary).height, 24)
     }
 
     /// Menuitem/Search/Product and Category, view Image: the photo of 40 with the radius of Button LG.
