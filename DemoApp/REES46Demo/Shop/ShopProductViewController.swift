@@ -333,7 +333,9 @@ private extension ShopProductViewController {
         for block in blocks {
             block.actionText = Shop.actionText
             block.onProductTap = { [weak self] product in self?.openShopProduct(product.id) }
-            block.onProductAction = { product in Shop.addToCart(recommended: product) }
+            block.onProductAction = { [weak self, weak block] product in
+                Shop.addToCart(recommended: product, source: block?.trackingSource, from: self)
+            }
         }
     }
 }

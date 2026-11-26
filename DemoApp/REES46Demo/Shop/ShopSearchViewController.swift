@@ -29,7 +29,11 @@ final class ShopSearchViewController: UIViewController {
         ShopFacets.attach(to: screen)
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         screen.onProductTap = { [weak self] product in self?.openShopProduct(product.id) }
-        screen.onProductAction = { product in Shop.addToCart(product.cartProduct) }
+        screen.onProductAction = { product in
+            // A product without an id cannot be a line: the server would reject the whole order.
+            guard !product.id.isEmpty else { return }
+            Shop.addToCart(product.cartProduct)
+        }
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric)
         screen.shopPinScreen(to: view, under: header)
     }

@@ -16,27 +16,44 @@ extension Shop {
     /// "Add to cart" from a recommender block: the block hands over the card's texts only, without
     /// the numbers the cart sums, so the product is asked by its id first (`getProductInfo`, as the
     /// product page does). Without an answer the line comes from the card: its texts as shown and the
-    /// numbers read back from them. The toast shows once the line is in. The block has already
-    /// remembered itself as the source of the event.
-    static func addToCart(recommended product: PersonalizationProduct) {
+    /// numbers read back from them; a card whose price has no number is not added.
+    ///
+    /// A repeat tap on the product while its answer is pending adds nothing. The event carries the
+    /// block of the tap that started the add (`source`), and the toast shows only while `host`, the
+    /// screen that asked, is still on screen.
+    static func addToCart(recommended product: PersonalizationProduct, source: TrackingSource?, from host: UIViewController?) {
+        guard !product.id.isEmpty, pendingAdds.begin(product.id) else { return }
+        weak var host = host
         withSDK { sdk in
             sdk.getProductInfo(id: product.id) { result in
                 DispatchQueue.main.async {
+                    defer { pendingAdds.end(product.id) }
+                    let line: ShopCartProduct?
                     switch result {
                     case .success(let found) where !found.id.isEmpty:
-                        addToCart(found.cartProduct)
+                        line = found.cartProduct
                     case .success:
                         print("[demo shop] the product \(product.id) was not found: the card's texts go into the cart")
-                        addToCart(ShopCartProduct(card: product))
+                        line = ShopCartProduct(card: product)
                     case .failure(let error):
                         print("[demo shop] the product \(product.id) did not load (\(error)): the card's texts go into the cart")
-                        addToCart(ShopCartProduct(card: product))
+                        line = ShopCartProduct(card: product)
                     }
+                    let onScreen = host?.viewIfLoaded?.window != nil
+                    guard let line else {
+                        print("[demo shop] the card of \(product.id) has no price: not added to the cart")
+                        if onScreen { PersonalizationToast.show("Could not add to cart") }
+                        return
+                    }
+                    cart.add(line, source: source)
+                    if onScreen { PersonalizationToast.show("Added to cart") }
                 }
             }
         }
     }
 
+    /// The recommender products on their way to the cart.
+    private static let pendingAdds = ShopPendingAdds()
 
     /// The server's cart once per launch, when the stored one is empty.
     static func restoreCart() {
@@ -57,8 +74,8 @@ final class ShopSDKEvents: ShopCartEvents {
 
     static let shared = ShopSDKEvents()
 
-    func addToCart(_ item: TrackingItem) {
-        Shop.withSDK { sdk in sdk.tracking.addToCart(item: item, completion: Self.log("addToCart")) }
+    func addToCart(_ item: TrackingItem, source: TrackingSource?) {
+        Shop.withSDK { sdk in sdk.tracking.addToCart(item: item, source: source, completion: Self.log("addToCart")) }
     }
 
     func syncCart(_ items: [TrackingItem]) {

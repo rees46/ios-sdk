@@ -148,11 +148,11 @@ final class ShopCartStoreTests: XCTestCase {
 
     /// A recommender product that does not load goes in as its card: the texts as shown, the
     /// numbers read from them.
-    func testACardWithoutItsProductIsALineOfItsTexts() {
+    func testACardWithoutItsProductIsALineOfItsTexts() throws {
         let card = PersonalizationProduct(
             id: "284730", name: "AirPods 4", price: "69 990 ₽", imageUrl: "https://example.com/a.jpg", oldPrice: "99 990 ₽"
         )
-        let line = ShopCartProduct(card: card)
+        let line = try XCTUnwrap(ShopCartProduct(card: card))
         XCTAssertEqual(line, ShopCartProduct(
             id: "284730", name: "AirPods 4", imageUrl: "https://example.com/a.jpg",
             price: 69_990, priceText: "69 990 ₽", oldPrice: 99_990, oldPriceText: "99 990 ₽", currency: "₽"
@@ -160,21 +160,34 @@ final class ShopCartStoreTests: XCTestCase {
         let cart = store()
         cart.add(line)
         XCTAssertEqual(cart.oldTotal, 99_990)
-        XCTAssertNil(ShopCartProduct(card: PersonalizationProduct(id: "1", name: "A", price: "10 ₽", oldPrice: "5 ₽")).oldPriceText)
+        XCTAssertNil(ShopCartProduct(card: PersonalizationProduct(id: "1", name: "A", price: "10 ₽", oldPrice: "5 ₽"))?.oldPriceText)
+        XCTAssertNil(ShopCartProduct(card: PersonalizationProduct(id: "1", name: "A", price: "Free")), "no number — no line")
     }
 
-    /// A card's price text as the fallback of a recommender product: the number and the currency.
+    /// One algorithm on the four demos: the first run of digits with its separators, a "," or "."
+    /// before one or two final digits is the decimal mark, the currency after or else before it.
     func testThePriceOfACardTextIsReadBack() {
-        XCTAssertEqual(ShopPriceFormat.number(in: "69 990 ₽"), 69_990)
-        XCTAssertEqual(ShopPriceFormat.number(in: "69\u{00A0}990\u{00A0}₽"), 69_990)
-        XCTAssertEqual(ShopPriceFormat.number(in: "1 299,99 ₽"), 1299.99)
-        XCTAssertEqual(ShopPriceFormat.number(in: "$1,299.5"), 1299.5)
-        XCTAssertEqual(ShopPriceFormat.number(in: "1.234.567 €"), 1_234_567)
-        XCTAssertEqual(ShopPriceFormat.number(in: "99990.0"), 99_990)
-        XCTAssertNil(ShopPriceFormat.number(in: "Free"))
-        XCTAssertEqual(ShopPriceFormat.currency(in: "69 990 ₽"), "₽")
-        XCTAssertEqual(ShopPriceFormat.currency(in: "$1,299.5"), "$")
-        XCTAssertNil(ShopPriceFormat.currency(in: "1 000"))
+        let table: [(String, Double, String?)] = [
+            ("1 299,50 руб.", 1299.5, "руб."),
+            ("12,5 kr.", 12.5, "kr."),
+            ("$1,299", 1299, "$"),
+            ("от 990 ₽", 990, "₽"),
+            ("69 990 ₽", 69_990, "₽"),
+            ("1 234 567 ₸", 1_234_567, "₸"),
+            ("69\u{00A0}990\u{00A0}₽", 69_990, "₽"),
+            ("1\u{202F}299.99\u{2009}€", 1299.99, "€"),
+            ("1\u{2007}000", 1000, nil),
+            ("1.234.567 €", 1_234_567, "€"),
+            ("99990.0", 99_990, nil),
+            ("from 15 USD", 15, nil)
+        ]
+        for (text, number, currency) in table {
+            let parsed = ShopPriceFormat.parse(text)
+            XCTAssertEqual(parsed?.number, number, text)
+            XCTAssertEqual(parsed?.currency, currency, text)
+        }
+        XCTAssertNil(ShopPriceFormat.parse("Free"))
+        XCTAssertNil(ShopPriceFormat.parse(""))
     }
 
     // MARK: - Storage
@@ -442,6 +455,21 @@ final class ShopCartStoreTests: XCTestCase {
         XCTAssertEqual(events.orders.first?.orderPrice, 0.3, "rounded to cents")
     }
 
+    func testARepeatTapWhileTheProductIsOnItsWayIsIgnored() {
+        let pending = ShopPendingAdds()
+        XCTAssertTrue(pending.begin("1"))
+        XCTAssertFalse(pending.begin("1"))
+        XCTAssertTrue(pending.begin("2"))
+        pending.end("1")
+        XCTAssertTrue(pending.begin("1"))
+    }
+
+    func testTheAddCarriesTheSourceOfItsTap() {
+        let cart = store()
+        cart.add(product("1", price: 1), source: TrackingSource(type: .dynamic, code: "block-a"))
+        XCTAssertEqual(events.sources, ["dynamic:block-a"])
+    }
+
     /// The bar hides while the keyboard is up; the list keeps its last row above the keyboard or the
     /// bar, and with neither it has only the safe area the scroll adds by itself.
     func testTheBottomOfTheList() {
@@ -464,7 +492,12 @@ private final class FakeEvents: ShopCartEvents {
         "\(item.id) x\(item.quantity) @\(item.price.map { String(format: "%g", $0) } ?? "-")"
     }
 
-    func addToCart(_ item: TrackingItem) { log.append("cart " + text(item)) }
+    var sources: [String] = []
+
+    func addToCart(_ item: TrackingItem, source: TrackingSource?) {
+        log.append("cart " + text(item))
+        if let source { sources.append("\(source.type.rawValue):\(source.code)") }
+    }
     func syncCart(_ items: [TrackingItem]) { log.append("sync " + items.map(text).joined(separator: ", ")) }
     func removeFromCart(_ id: String) { log.append("remove \(id)") }
     func purchase(_ request: PurchaseTrackingRequest) {

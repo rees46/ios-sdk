@@ -35,19 +35,20 @@ struct ShopCartProduct: Equatable {
 extension ShopCartProduct {
 
     /// The line of a kit card when its product does not load: the card's texts as shown and the
-    /// numbers read back from them.
-    init(card product: PersonalizationProduct) {
-        let price = ShopPriceFormat.number(in: product.price) ?? 0
-        let oldPrice = product.oldPrice.flatMap(ShopPriceFormat.number(in:)).flatMap { $0 > price ? $0 : nil }
+    /// numbers read back from them. `nil` when the price text has no number.
+    init?(card product: PersonalizationProduct) {
+        guard let parsed = ShopPriceFormat.parse(product.price) else { return nil }
+        let oldPrice = product.oldPrice.flatMap(ShopPriceFormat.parse)?.number
+        let shownOld = oldPrice.flatMap { $0 > parsed.number ? $0 : nil }
         self.init(
             id: product.id,
             name: product.name,
             imageUrl: product.imageUrl,
-            price: price,
+            price: parsed.number,
             priceText: product.price,
-            oldPrice: oldPrice,
-            oldPriceText: oldPrice == nil ? nil : product.oldPrice,
-            currency: ShopPriceFormat.currency(in: product.price)
+            oldPrice: shownOld,
+            oldPriceText: shownOld == nil ? nil : product.oldPrice,
+            currency: parsed.currency
         )
     }
 }
@@ -55,7 +56,8 @@ extension ShopCartProduct {
 /// The events of the cart and of the favorites. In the app — the SDK's public tracking calls
 /// (`ShopSDKEvents`), in the tests — a fake that records them.
 protocol ShopCartEvents: AnyObject {
-    func addToCart(_ item: TrackingItem)
+    /// `source` — the block the tap came from, when the add started there.
+    func addToCart(_ item: TrackingItem, source: TrackingSource?)
     func syncCart(_ items: [TrackingItem])
     func removeFromCart(_ id: String)
     func purchase(_ request: PurchaseTrackingRequest)
@@ -122,7 +124,7 @@ final class ShopCartStore {
         } else {
             lines.append(Self.line(product, quantity: 1))
             changed()
-            events.addToCart(TrackingItem(id: product.id, quantity: 1, price: product.price))
+            events.addToCart(TrackingItem(id: product.id, quantity: 1, price: product.price), source: source)
         }
     }
 
@@ -422,6 +424,22 @@ final class ShopQuantityEditing {
     }
 }
 
+/// "Add to cart" of a recommender card asks for the product first: a repeat tap on the same product
+/// while its answer is pending adds nothing.
+final class ShopPendingAdds {
+
+    private var ids: Set<String> = []
+
+    /// `false` — the product is already on its way.
+    func begin(_ id: String) -> Bool {
+        ids.insert(id).inserted
+    }
+
+    func end(_ id: String) {
+        ids.remove(id)
+    }
+}
+
 /// The bottom of the cart's list: the bar hides while the keyboard is up, and the list keeps its
 /// last row above whichever of the two covers it. The scroll adds the bottom safe area itself.
 enum ShopCartLayout {
@@ -506,26 +524,90 @@ enum ShopPriceFormat {
         return text(old, currency: currency)
     }
 
-    /// The number of a price as a card shows it: digits with any grouping, "," or "." as the decimal
-    /// mark when one to two digits follow it at the end; `nil` without digits.
-    static func number(in text: String) -> Double? {
-        let kept = text.filter { $0.isASCII && ($0.isNumber || $0 == "," || $0 == ".") }
-        guard kept.contains(where: \.isNumber) else { return nil }
-        var digits = kept.filter(\.isNumber)
-        if let mark = kept.lastIndex(where: { $0 == "," || $0 == "." }) {
-            let after = kept[kept.index(after: mark)...]
-            if (1...2).contains(after.count), after.allSatisfy(\.isNumber) {
-                digits.insert(".", at: digits.index(digits.endIndex, offsetBy: -after.count))
+    /// The price of a card read back from its text, one algorithm on all four demos:
+    /// - the number is the first run of digits joined by separators — spaces (also U+00A0, U+202F,
+    ///   U+2009, U+2007), "," and "." between digits;
+    /// - a "," or "." followed by exactly one or two digits at the end of the run is the decimal mark,
+    ///   every other separator groups thousands;
+    /// - the currency is the token right after the number, or else the one right before it: a symbol,
+    ///   or letters with their own trailing dot ("руб.", "kr."); words such as "от" are not one.
+    /// `nil` without digits or for a number that is not finite.
+    static func parse(_ text: String) -> (number: Double, currency: String?)? {
+        let chars = Array(text)
+        guard let start = chars.firstIndex(where: isDigit) else { return nil }
+        var end = start
+        while end < chars.count {
+            if isDigit(chars[end]) {
+                end += 1
+            } else if separators.contains(chars[end]), end + 1 < chars.count, isDigit(chars[end + 1]) {
+                end += 1
+            } else {
+                break
             }
         }
-        return Double(digits)
+        let run = Array(chars[start..<end])
+        var decimalMark: Int?
+        if let mark = run.lastIndex(where: { $0 == "," || $0 == "." }) {
+            let after = run.count - mark - 1
+            if (1...2).contains(after) { decimalMark = mark }
+        }
+        var digits = ""
+        for (index, char) in run.enumerated() {
+            if isDigit(char) {
+                digits.append(char)
+            } else if index == decimalMark {
+                digits.append(".")
+            }
+        }
+        guard let number = Double(digits), number.isFinite else { return nil }
+        let currency = token(after: end, in: chars) ?? token(before: start, in: chars)
+        return (number, currency)
     }
 
-    /// What a card's price text has besides its number: the currency, "₽" of "69 990 ₽".
-    static func currency(in text: String) -> String? {
-        let rest = text.filter { !($0.isASCII && ($0.isNumber || $0 == "," || $0 == ".")) }
-            .trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: space)))
-        return rest.isEmpty ? nil : rest
+    private static let separators: Set<Character> = [" ", "\u{00A0}", "\u{202F}", "\u{2009}", "\u{2007}", ",", "."]
+
+    private static func isDigit(_ char: Character) -> Bool {
+        char.isASCII && char.isNumber
+    }
+
+    private static func isSpace(_ char: Character) -> Bool {
+        char.isWhitespace || char == "\u{00A0}" || char == "\u{202F}" || char == "\u{2009}" || char == "\u{2007}"
+    }
+
+    private static func isSymbol(_ char: Character) -> Bool {
+        !char.isLetter && !isDigit(char) && !isSpace(char) && char != "," && char != "."
+    }
+
+    /// The token that starts at `index` after spaces, when it is a currency.
+    private static func token(after index: Int, in chars: [Character]) -> String? {
+        var start = index
+        while start < chars.count, isSpace(chars[start]) { start += 1 }
+        guard start < chars.count else { return nil }
+        var end = start
+        if isSymbol(chars[start]) {
+            while end < chars.count, isSymbol(chars[end]) { end += 1 }
+            return String(chars[start..<end])
+        }
+        guard chars[start].isLetter else { return nil }
+        while end < chars.count, chars[end].isLetter { end += 1 }
+        guard end < chars.count, chars[end] == "." else { return nil }
+        return String(chars[start...end])
+    }
+
+    /// The token that ends right before `index`, past spaces, when it is a currency.
+    private static func token(before index: Int, in chars: [Character]) -> String? {
+        var end = index
+        while end > 0, isSpace(chars[end - 1]) { end -= 1 }
+        guard end > 0 else { return nil }
+        var start = end
+        if isSymbol(chars[end - 1]) {
+            while start > 0, isSymbol(chars[start - 1]) { start -= 1 }
+            return String(chars[start..<end])
+        }
+        guard chars[end - 1] == ".", end - 1 > 0, chars[end - 2].isLetter else { return nil }
+        start = end - 1
+        while start > 0, chars[start - 1].isLetter { start -= 1 }
+        return String(chars[start..<end])
     }
 
     private static func formatter(fraction: Int) -> NumberFormatter {
