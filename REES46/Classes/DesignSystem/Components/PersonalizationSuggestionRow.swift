@@ -73,6 +73,8 @@ public final class PersonalizationSuggestionRow: UIControl {
 
         imageView.contentMode = .scaleAspectFill
         imageView.clipsToBounds = true
+        // Image/Product photo в строке: скругление Button LG, как у остальных фото товара.
+        imageView.layer.cornerRadius = PersonalizationRadius.buttonLg  // 12
         imageView.backgroundColor = PersonalizationColor.neutral50
         imageView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([

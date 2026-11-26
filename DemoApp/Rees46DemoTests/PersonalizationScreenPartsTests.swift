@@ -305,6 +305,20 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         assertText(KitTest.label("Black", in: secondary), 12, 16, .regular, PersonalizationColor.textPrimary)
     }
 
+    /// Menuitem/Search/Product and Category, view Image: the photo of 40 with the radius of Button LG.
+    func testThePictureOfASuggestionRowIsRounded() {
+        for kind in [PersonalizationSuggestionRow.Kind.product, .category] {
+            let row = PersonalizationSuggestionRow(kind: kind)
+            row.title = "Product"
+            row.subtitle = "$875"
+            row.showImage = true
+            KitTest.fit(row, width: 370)
+            XCTAssertEqual(row.imageView.bounds.size, CGSize(width: 40, height: 40))
+            XCTAssertEqual(row.imageView.layer.cornerRadius, 12, "\(kind)")
+            XCTAssertTrue(row.imageView.clipsToBounds)
+        }
+    }
+
     // MARK: - Menu item
 
     func testTheMenuItem() throws {
