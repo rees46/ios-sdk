@@ -67,9 +67,9 @@ public final class PersonalizationInAppPopup: UIView {
         didSet { applyButtons() }
     }
 
-    /// Иконка вида `.icon`.
+    /// Иконка вида `.icon`, Semantic/Success. `nil` — `check-shield` макета.
     public var icon: UIImage? {
-        didSet { iconView.image = icon }
+        didSet { iconView.image = icon ?? PersonalizationIcons.checkShield }
     }
 
     /// Картинку грузит хост — кит не тянет сеть.
@@ -136,6 +136,8 @@ public final class PersonalizationInAppPopup: UIView {
         backgroundImageView.contentMode = .scaleAspectFill
         topImageView.contentMode = .scaleAspectFit
         iconView.contentMode = .scaleAspectFit
+        iconView.tintColor = PersonalizationColor.semanticSuccess
+        iconView.image = icon ?? PersonalizationIcons.checkShield
 
         titleLabel.numberOfLines = 0
         textLabel.numberOfLines = 0

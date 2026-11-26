@@ -551,7 +551,6 @@ enum Exhibits {
         popup.text = "Cheese ranch Philly roll pepperoni hand thin garlic bacon."
         popup.actionText = actionText
         popup.closeText = closeText
-        popup.icon = UIImage(systemName: "checkmark.shield.fill")
         popup.imageLoader = { image in DemoImageLoader.shared.load(DemoProducts.popupImage, into: image) }
         popup.translatesAutoresizingMaskIntoConstraints = false
         // Полноэкранному нужно больше места: отступы и кегли там на ступень крупнее.
@@ -806,7 +805,7 @@ private enum DemoIcons {
         PersonalizationIcons.arrowToTopBar, PersonalizationIcons.arrowRotateCw, PersonalizationIcons.arrowsUpDown,
         PersonalizationIcons.cross, PersonalizationIcons.crossLarge, PersonalizationIcons.minusLarge,
         PersonalizationIcons.plusLarge, PersonalizationIcons.checkLarge, PersonalizationIcons.checkCircle,
-        PersonalizationIcons.checkRosette, PersonalizationIcons.checkRosetteFill, PersonalizationIcons.rosette,
+        PersonalizationIcons.checkRosette, PersonalizationIcons.checkRosetteFill, PersonalizationIcons.checkShield, PersonalizationIcons.rosette,
         PersonalizationIcons.exclamationCircle, PersonalizationIcons.star, PersonalizationIcons.starFill,
         PersonalizationIcons.heart, PersonalizationIcons.heartFill, PersonalizationIcons.shoppingCart,
         PersonalizationIcons.bags, PersonalizationIcons.userHexagon, PersonalizationIcons.envelope,

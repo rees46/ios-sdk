@@ -48,6 +48,7 @@ public enum PersonalizationIcons {
     public static var checkLarge: UIImage? { image("personalization_check_large") }
     public static var checkRosette: UIImage? { image("personalization_check_rosette") }
     public static var checkRosetteFill: UIImage? { image("personalization_check_rosette_fill") }
+    public static var checkShield: UIImage? { image("personalization_check_shield") }
     public static var copy: UIImage? { image("personalization_copy") }
     public static var cross: UIImage? { image("personalization_cross") }
     public static var crossLarge: UIImage? { image("personalization_cross_large") }
