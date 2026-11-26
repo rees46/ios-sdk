@@ -15,7 +15,9 @@ extension Shop {
 
     /// "Add to cart" from a recommender block: the block hands over the card's texts only, without
     /// the numbers the cart sums, so the product is asked by its id first (`getProductInfo`, as the
-    /// product page does). The block has already remembered itself as the source of the event.
+    /// product page does). Without an answer the line comes from the card: its texts as shown and the
+    /// numbers read back from them. The toast shows once the line is in. The block has already
+    /// remembered itself as the source of the event.
     static func addToCart(recommended product: PersonalizationProduct) {
         withSDK { sdk in
             sdk.getProductInfo(id: product.id) { result in
@@ -23,14 +25,18 @@ extension Shop {
                     switch result {
                     case .success(let found) where !found.id.isEmpty:
                         addToCart(found.cartProduct)
-                    case .success, .failure:
-                        print("[demo shop] the product \(product.id) was not found: not added to the cart")
-                        PersonalizationToast.show("Could not add to cart")
+                    case .success:
+                        print("[demo shop] the product \(product.id) was not found: the card's texts go into the cart")
+                        addToCart(ShopCartProduct(card: product))
+                    case .failure(let error):
+                        print("[demo shop] the product \(product.id) did not load (\(error)): the card's texts go into the cart")
+                        addToCart(ShopCartProduct(card: product))
                     }
                 }
             }
         }
     }
+
 
     /// The server's cart once per launch, when the stored one is empty.
     static func restoreCart() {

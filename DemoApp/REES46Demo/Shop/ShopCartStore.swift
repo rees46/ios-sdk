@@ -32,6 +32,26 @@ struct ShopCartProduct: Equatable {
     var currency: String?
 }
 
+extension ShopCartProduct {
+
+    /// The line of a kit card when its product does not load: the card's texts as shown and the
+    /// numbers read back from them.
+    init(card product: PersonalizationProduct) {
+        let price = ShopPriceFormat.number(in: product.price) ?? 0
+        let oldPrice = product.oldPrice.flatMap(ShopPriceFormat.number(in:)).flatMap { $0 > price ? $0 : nil }
+        self.init(
+            id: product.id,
+            name: product.name,
+            imageUrl: product.imageUrl,
+            price: price,
+            priceText: product.price,
+            oldPrice: oldPrice,
+            oldPriceText: oldPrice == nil ? nil : product.oldPrice,
+            currency: ShopPriceFormat.currency(in: product.price)
+        )
+    }
+}
+
 /// The events of the cart and of the favorites. In the app — the SDK's public tracking calls
 /// (`ShopSDKEvents`), in the tests — a fake that records them.
 protocol ShopCartEvents: AnyObject {

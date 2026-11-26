@@ -131,6 +131,23 @@ final class ShopCartStoreTests: XCTestCase {
         XCTAssertNil(ShopPriceFormat.oldPriceText(nil, formatted: "1 ₽", price: 69_990, currency: "₽"))
     }
 
+    /// A recommender product that does not load goes in as its card: the texts as shown, the
+    /// numbers read from them.
+    func testACardWithoutItsProductIsALineOfItsTexts() {
+        let card = PersonalizationProduct(
+            id: "284730", name: "AirPods 4", price: "69 990 ₽", imageUrl: "https://example.com/a.jpg", oldPrice: "99 990 ₽"
+        )
+        let line = ShopCartProduct(card: card)
+        XCTAssertEqual(line, ShopCartProduct(
+            id: "284730", name: "AirPods 4", imageUrl: "https://example.com/a.jpg",
+            price: 69_990, priceText: "69 990 ₽", oldPrice: 99_990, oldPriceText: "99 990 ₽", currency: "₽"
+        ))
+        let cart = store()
+        cart.add(line)
+        XCTAssertEqual(cart.oldTotal, 99_990)
+        XCTAssertNil(ShopCartProduct(card: PersonalizationProduct(id: "1", name: "A", price: "10 ₽", oldPrice: "5 ₽")).oldPriceText)
+    }
+
     /// A card's price text as the fallback of a recommender product: the number and the currency.
     func testThePriceOfACardTextIsReadBack() {
         XCTAssertEqual(ShopPriceFormat.number(in: "69 990 ₽"), 69_990)
