@@ -147,6 +147,12 @@ public final class PersonalizationCatalog: UIView {
         didSet { invalidatePlan() }
     }
 
+    /// Заголовок выдачи лежит во всю ширину каталога, поверх боковых полей ленты: поля 16 по
+    /// бокам у него свои, как в макете.
+    private var headerSpansInsets: Bool {
+        header is PersonalizationSearchResultsTitle
+    }
+
     private let emptyState = PersonalizationEmptyState()
     private let errorState = PersonalizationEmptyState()
     private let loaderRow = UIView()
@@ -442,15 +448,17 @@ public final class PersonalizationCatalog: UIView {
         var placed = false
 
         // Шаг блока — только между строками, которые есть: скрытый элемент места не держит.
-        func row(_ view: UIView) -> CGRect {
+        func row(_ view: UIView, spansInsets: Bool = false) -> CGRect {
             if placed { y += block }
             placed = true
-            let frame = CGRect(x: 0, y: y, width: width, height: measure(view, width: width))
+            let left = spansInsets ? contentInset.left : 0
+            let rowWidth = spansInsets ? width + contentInset.left + contentInset.right : width
+            let frame = CGRect(x: -left, y: y, width: rowWidth, height: measure(view, width: rowWidth))
             y = frame.maxY
             return frame
         }
 
-        frames[Section.header.rawValue] = rowViews(in: .header).map(row)
+        frames[Section.header.rawValue] = rowViews(in: .header).map { row($0, spansInsets: headerSpansInsets) }
 
         if !products.isEmpty {
             if placed { y += block }
@@ -475,7 +483,7 @@ public final class PersonalizationCatalog: UIView {
             frames[Section.products.rawValue] = cards
         }
 
-        frames[Section.footer.rawValue] = rowViews(in: .footer).map(row)
+        frames[Section.footer.rawValue] = rowViews(in: .footer).map { row($0) }
         return Plan(width: width, frames: frames, height: y)
     }
 
@@ -500,7 +508,7 @@ public final class PersonalizationCatalog: UIView {
         } else {
             planned = nil
         }
-        guard let planned, measure(view, width: plan.width) != planned.height else { return }
+        guard let planned, measure(view, width: planned.width) != planned.height else { return }
         invalidatePlan()
     }
 

@@ -2,13 +2,15 @@ import UIKit
 
 /// Заголовок выдачи поиска и категории.
 ///
-/// Источник: Figma Mobile SDK UI Kit, секция Title (167:3802), символ Search results (167:3807).
-/// Три ряда: заголовок с кнопкой «назад» и переключателем вида, строка с фильтром,
-/// сортировкой и числом найденного, ряд применённых фильтров-тегов.
-/// У категории с подкатегориями (Title/Page/Category, 733:20353) справа от заголовка ещё
-/// стрелка `angle-large-down` — она есть, только если задан `onSubcategories`.
-/// Два нижних ряда в макете скрываемые (showResults, showFilters) — здесь они
-/// прячутся сами, когда данных нет.
+/// Источник: Figma Mobile SDK UI Kit, секция Title (167:3802), символ Search results (167:3807)
+/// и Title/Page/Category (733:20353). Поля 16 слева и справа, ряды через 4: заголовок 20/32
+/// с кнопкой «назад» `angle-large-left`; ряд выдачи 40 с шагом 12 — фильтр и сортировка,
+/// число найденного и переключатель вида в конце; ряд применённых фильтров-тегов.
+/// У категории с подкатегориями справа от заголовка ещё стрелка `angle-large-down` — она есть,
+/// только если задан `onSubcategories`.
+/// Два нижних ряда в макете скрываемые (showResults, showFilters) — здесь они прячутся сами,
+/// когда данных нет. Ряд выдачи виден, когда задано число найденного или хост ждёт смены вида
+/// (`onViewChanged`): переключатель живёт в нём.
 ///
 /// Собран из готовых компонентов: `PersonalizationTitle`, `PersonalizationButton`,
 /// `PersonalizationButtonGroup`, `PersonalizationTag`.
@@ -37,7 +39,9 @@ public final class PersonalizationSearchResultsTitle: UIView {
     }
 
     public var onBack: (() -> Void)?
-    public var onViewChanged: ((Int) -> Void)?
+    public var onViewChanged: ((Int) -> Void)? {
+        didSet { applyResultsRow() }
+    }
     public var onFilters: (() -> Void)?
     public var onSort: (() -> Void)?
 
@@ -75,6 +79,14 @@ public final class PersonalizationSearchResultsTitle: UIView {
     private let foundSuffix = UILabel()
 
     private let filtersRow = UIStackView()
+    /// Задано ли число найденного: без него ряд выдачи держит только переключатель.
+    private var hasResults = false
+    private var columnInsets: [NSLayoutConstraint] = []
+
+    /// Поле под рядами: у категории его нет.
+    var bottomInset: CGFloat = 0 {
+        didSet { columnInsets.last?.constant = -bottomInset }
+    }
 
     public init() {
         super.init(frame: .zero)
@@ -89,17 +101,19 @@ public final class PersonalizationSearchResultsTitle: UIView {
     private func setup() {
         column.axis = .vertical
         column.alignment = .fill
-        column.spacing = PersonalizationSpacing.md  // 8
+        column.spacing = PersonalizationSpacing.sm  // 4
         column.translatesAutoresizingMaskIntoConstraints = false
         addSubview(column)
-        NSLayoutConstraint.activate([
+        let side = PersonalizationSpacing.paddingX  // 16
+        columnInsets = [
             column.topAnchor.constraint(equalTo: topAnchor),
-            column.bottomAnchor.constraint(equalTo: bottomAnchor),
-            column.leadingAnchor.constraint(equalTo: leadingAnchor),
-            column.trailingAnchor.constraint(equalTo: trailingAnchor)
-        ])
+            column.leadingAnchor.constraint(equalTo: leadingAnchor, constant: side),
+            column.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -side),
+            column.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -bottomInset)
+        ]
+        NSLayoutConstraint.activate(columnInsets)
 
-        backButton.iconStart = PersonalizationIcons.arrowLeft
+        backButton.iconStart = PersonalizationIcons.angleLargeLeft
         backButton.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
 
         viewSwitch.items = [
@@ -112,13 +126,8 @@ public final class PersonalizationSearchResultsTitle: UIView {
         subcategoriesButton.accessibilityLabel = subcategoriesLabel
         subcategoriesButton.isHidden = true
         subcategoriesButton.addTarget(self, action: #selector(subcategoriesTapped), for: .touchUpInside)
-        let trailing = UIStackView(arrangedSubviews: [subcategoriesButton, viewSwitch])
-        trailing.axis = .horizontal
-        trailing.alignment = .center
-        trailing.spacing = PersonalizationSpacing.sm  // 4
-
         titleRow.leading = backButton
-        titleRow.trailing = trailing
+        titleRow.trailing = subcategoriesButton
         column.addArrangedSubview(titleRow)
 
         buildResultsRow()
@@ -148,6 +157,8 @@ public final class PersonalizationSearchResultsTitle: UIView {
         resultsRow.addArrangedSubview(controls)
         resultsRow.addArrangedSubview(found)
         resultsRow.addArrangedSubview(PersonalizationFlexibleSpace())
+        resultsRow.addArrangedSubview(viewSwitch)
+        resultsRow.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.rowHeight).isActive = true
         resultsRow.isHidden = true
         column.addArrangedSubview(resultsRow)
     }
@@ -169,17 +180,19 @@ public final class PersonalizationSearchResultsTitle: UIView {
     /// Не задана — ряд скрыт. `count` = `nil` — число ещё неизвестно (выдача грузится):
     /// кнопки на месте, а «Найдено 0» не показывается.
     public func setResults(prefix: String?, count: Int?, suffix: String?) {
-        guard prefix != nil || suffix != nil else {
-            resultsRow.isHidden = true
-            return
-        }
-        foundGroup.isHidden = count == nil
+        hasResults = prefix != nil || suffix != nil
+        foundGroup.isHidden = !hasResults || count == nil
+        applyResultsRow()
+        guard hasResults else { return }
         foundPrefix.attributedText = found(prefix ?? "", emphasized: false)
         // Без приставки («N products» у категории) пустая подпись не оставляет отступа перед числом.
         foundPrefix.isHidden = (prefix ?? "").isEmpty
         foundCount.attributedText = found(count.map { "\($0)" } ?? "", emphasized: true)
         foundSuffix.attributedText = found(suffix ?? "", emphasized: true)
-        resultsRow.isHidden = false
+    }
+
+    private func applyResultsRow() {
+        resultsRow.isHidden = !hasResults && onViewChanged == nil
     }
 
     /// Применённые фильтры. Пусто — ряд скрыт.
@@ -196,6 +209,8 @@ public final class PersonalizationSearchResultsTitle: UIView {
         }
         filtersRow.addArrangedSubview(PersonalizationFlexibleSpace())
     }
+
+    private static let rowHeight: CGFloat = 40
 
     private func found(_ string: String, emphasized: Bool) -> NSAttributedString {
         var attributes = emphasized

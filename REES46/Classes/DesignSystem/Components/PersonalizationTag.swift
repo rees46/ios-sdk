@@ -78,7 +78,7 @@ public final class PersonalizationTag: UIView {
             : PersonalizationColor.buttonSecondary
         removeButton.tintColor = view == .primary
             ? PersonalizationColor.textLightPrimary
-            : PersonalizationColor.textPrimary
+            : PersonalizationColor.textHint
 
         // Справа отступ меньше, когда есть крестик: 8/4 против 8/8.
         NSLayoutConstraint.deactivate(stackInsets)

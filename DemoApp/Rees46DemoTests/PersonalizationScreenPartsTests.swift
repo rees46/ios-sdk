@@ -184,7 +184,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         let title = PersonalizationSearchResultsTitle()
         title.text = "Subcategory"
         let plain = KitTest.fit(title, width: 370)
-        XCTAssertEqual(buttons(title).map(\.iconStart), [PersonalizationIcons.arrowLeft])
+        XCTAssertEqual(buttons(title).map(\.iconStart), [PersonalizationIcons.angleLargeLeft])
 
         let arrowed = PersonalizationSearchResultsTitle()
         arrowed.text = "Subcategory"
@@ -197,13 +197,87 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         XCTAssertEqual(arrow.accessibilityLabel, "Subcategories")
         let label = try XCTUnwrap(KitTest.label("Subcategory", in: arrowed))
         XCTAssertGreaterThanOrEqual(KitTest.frame(arrow, in: arrowed).minX, KitTest.frame(label, in: arrowed).maxX)
-        let group = KitTest.visible(PersonalizationButtonGroup.self, in: arrowed)[0]
-        XCTAssertEqual(KitTest.frame(group, in: arrowed).minX - KitTest.frame(arrow, in: arrowed).maxX, 4, accuracy: 0.01)
-        XCTAssertEqual(KitTest.frame(group, in: arrowed).maxX, 370, accuracy: 0.01)
+        XCTAssertEqual(KitTest.frame(arrow, in: arrowed).maxX, 354, accuracy: 0.01, "at the end of the row, inside the padding")
         arrow.sendActions(for: .touchUpInside)
         XCTAssertEqual(taps, 1)
         arrowed.onSubcategories = nil
         XCTAssertEqual(buttons(arrowed).count, 1)
+    }
+
+    /// Title/Page/Category: paddings 16 at the sides, rows 4 apart; the title row, the results
+    /// row with the view switch at its end, the tags.
+    func testTheCategoryTitleHasTheRowsOfTheDesign() throws {
+        let title = PersonalizationSearchResultsTitle()
+        title.text = "Subcategory"
+        title.onSubcategories = {}
+        title.setResults(prefix: "showed", count: 0, suffix: "products")
+        title.setFilters(["42-43", "Black", "50-500 USD"].map { .init(label: $0, onRemove: {}) })
+        XCTAssertEqual(KitTest.fit(title, width: 402).height, 112, "40 + 4 + 40 + 4 + 24, nothing above and below")
+
+        let back = try XCTUnwrap(buttons(title).first { $0.iconStart == PersonalizationIcons.angleLargeLeft })
+        XCTAssertEqual(KitTest.frame(back, in: title), CGRect(x: 16, y: 0, width: 40, height: 40))
+        XCTAssertEqual(back.view, .ghost)
+        assertColor(icon(back)?.tintColor, PersonalizationColor.textPrimary)
+        let label = try XCTUnwrap(KitTest.label("Subcategory", in: title))
+        assertText(label, 20, 32, .semibold, PersonalizationColor.textPrimary)
+        XCTAssertEqual(KitTest.frame(label, in: title).minX, 60, accuracy: 0.5)
+        let arrow = try XCTUnwrap(buttons(title).first { $0.iconStart == PersonalizationIcons.angleLargeDown })
+        XCTAssertEqual(KitTest.frame(arrow, in: title), CGRect(x: 346, y: 0, width: 40, height: 40))
+
+        let filters = try XCTUnwrap(buttons(title).first { $0.iconStart == PersonalizationIcons.equalizerHorizontal })
+        let sort = try XCTUnwrap(buttons(title).first { $0.iconStart == PersonalizationIcons.arrowsUpDown })
+        XCTAssertEqual(KitTest.frame(filters, in: title), CGRect(x: 16, y: 44, width: 40, height: 40))
+        XCTAssertEqual(KitTest.frame(sort, in: title), CGRect(x: 60, y: 44, width: 40, height: 40))
+        for button in [filters, sort] {
+            XCTAssertEqual(button.view, .ghost)
+            assertColor(icon(button)?.tintColor, PersonalizationColor.textPrimary)
+        }
+        let showed = try XCTUnwrap(KitTest.label("showed", in: title))
+        assertText(showed, 14, 20, .regular, PersonalizationColor.textSecondary)
+        assertText(KitTest.label("0", in: title), 14, 20, .semibold, PersonalizationColor.textSecondary)
+        assertText(KitTest.label("products", in: title), 14, 20, .semibold, PersonalizationColor.textSecondary)
+        XCTAssertEqual(KitTest.frame(showed, in: title).minX, 112, accuracy: 0.5, "12 after the buttons")
+        XCTAssertEqual(KitTest.frame(showed, in: title).midY, 64, accuracy: 0.5)
+        let group = try XCTUnwrap(KitTest.visible(PersonalizationButtonGroup.self, in: title).first)
+        XCTAssertEqual(KitTest.frame(group, in: title), CGRect(x: 308, y: 44, width: 78, height: 40), "the switch ends the results row")
+
+        let tags = KitTest.visible(PersonalizationTag.self, in: title)
+        XCTAssertEqual(tags.count, 3)
+        XCTAssertEqual(KitTest.frame(tags[0], in: title).origin, CGPoint(x: 16, y: 88))
+        XCTAssertEqual(KitTest.frame(tags[1], in: title).minX - KitTest.frame(tags[0], in: title).maxX, 4, accuracy: 0.5)
+        XCTAssertTrue(tags.allSatisfy { $0.view == .secondary })
+        let cross = try XCTUnwrap(KitTest.visible(UIButton.self, in: tags[0]).first)
+        assertColor(cross.tintColor, PersonalizationColor.textHint)
+    }
+
+    func testTheViewSwitchWorksInTheResultsRowEvenWithoutAResultsCount() throws {
+        let title = PersonalizationSearchResultsTitle()
+        title.text = "Sneakers"
+        XCTAssertEqual(KitTest.fit(title, width: 402).height, 40, "nothing to show below the title")
+        XCTAssertEqual(KitTest.visible(PersonalizationButtonGroup.self, in: title).count, 0)
+
+        var views: [Int] = []
+        title.onViewChanged = { views.append($0) }
+        title.selectedViewIndex = 1
+        XCTAssertEqual(KitTest.fit(title, width: 402).height, 84)
+        let group = try XCTUnwrap(KitTest.visible(PersonalizationButtonGroup.self, in: title).first)
+        XCTAssertEqual(group.selectedIndex, 1)
+        XCTAssertEqual(KitTest.frame(group, in: title).maxX, 386, accuracy: 0.5)
+        group.onSelected?(0)
+        XCTAssertEqual(views, [0])
+        XCTAssertNil(KitTest.label("Found", in: title), "no count")
+
+        title.setResults(prefix: nil, count: nil, suffix: nil)
+        XCTAssertEqual(KitTest.visible(PersonalizationButtonGroup.self, in: title).count, 1, "the switch stays")
+    }
+
+    func testTheCrossOfASecondaryTagIsHintAndOfAPrimaryLight() throws {
+        let secondary = PersonalizationTag(text: "Black", view: .secondary, onRemove: {})
+        let primary = PersonalizationTag(text: "Nike", view: .primary, onRemove: {})
+        for tag in [secondary, primary] { KitTest.fit(tag) }
+        assertColor(try XCTUnwrap(KitTest.visible(UIButton.self, in: secondary).first).tintColor, PersonalizationColor.textHint)
+        assertColor(try XCTUnwrap(KitTest.visible(UIButton.self, in: primary).first).tintColor, PersonalizationColor.textLightPrimary)
+        assertText(KitTest.label("Black", in: secondary), 12, 16, .regular, PersonalizationColor.textPrimary)
     }
 
     // MARK: - Menu item

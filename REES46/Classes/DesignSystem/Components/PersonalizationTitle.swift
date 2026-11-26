@@ -71,7 +71,8 @@ public final class PersonalizationTitle: UIView {
             label.attributedText = nil
             return
         }
-        var attributes = PersonalizationTypography.xl2Emphasized.attributes
+        // 20/32: так у всех заголовков секции Title — блока, страницы, категории, фильтров.
+        var attributes = PersonalizationTypography.xlEmphasized.attributes
         attributes[.foregroundColor] = PersonalizationColor.textPrimary
         label.attributedText = NSAttributedString(string: text, attributes: attributes)
     }

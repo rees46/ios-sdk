@@ -335,12 +335,12 @@ enum Exhibits {
             ("Link — text action next to a field or a label", {
                 row([PersonalizationLink(text: "Cancel"), PersonalizationLink(text: "Clear")])
             }),
-            ("Search Results Title", { searchResultsTitle() }),
+            ("Search Results Title", { fullWidth(searchResultsTitle()) }),
             ("Category title — with the arrow of subcategories", {
                 let title = searchResultsTitle()
                 title.text = "Subcategory"
                 title.onSubcategories = {}
-                return title
+                return fullWidth(title)
             }),
             ("Accordion — collapsed with count, expanded", {
                 column([
@@ -590,6 +590,21 @@ enum Exhibits {
         return scroll
     }
 
+    /// A part of a screen with its own side paddings of 16 stands across the whole screen, as
+    /// on a page: the gallery's own margins of 16 are taken back.
+    static func fullWidth(_ view: UIView) -> UIView {
+        let box = UIView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: box.topAnchor),
+            view.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+            view.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: -PersonalizationSpacing.paddingX),
+            view.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: PersonalizationSpacing.paddingX)
+        ])
+        return box
+    }
+
     static func column(_ views: [UIView], alignment: UIStackView.Alignment = .fill) -> UIView {
         let stack = UIStackView(arrangedSubviews: views)
         stack.axis = .vertical
@@ -765,13 +780,15 @@ enum Exhibits {
     }
 
     /// Empty results: the same header, the empty state in place of the grid, nothing below.
-    private static func catalogEmpty() -> PersonalizationCatalog {
+    private static func catalogEmpty() -> UIView {
         let catalog = PersonalizationCatalog()
         catalog.isScrollEnabled = false
+        // Across the screen, as on the page: the title has its own side paddings, the rest the catalog's.
+        catalog.contentInset = UIEdgeInsets(top: 0, left: PersonalizationSpacing.paddingX, bottom: 0, right: PersonalizationSpacing.paddingX)
         catalog.header = searchResultsTitle(count: 0)
         catalog.emptyText = "No results for your request."
         catalog.products = []
-        return catalog
+        return fullWidth(catalog)
     }
 }
 
