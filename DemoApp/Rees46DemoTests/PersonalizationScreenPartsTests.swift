@@ -210,6 +210,7 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         let title = PersonalizationSearchResultsTitle()
         title.text = "Subcategory"
         title.onSubcategories = {}
+        title.bottomInset = 0
         title.setResults(prefix: "showed", count: 0, suffix: "products")
         title.setFilters(["42-43", "Black", "50-500 USD"].map { .init(label: $0, onRemove: {}) })
         XCTAssertEqual(KitTest.fit(title, width: 402).height, 112, "40 + 4 + 40 + 4 + 24, nothing above and below")
@@ -250,9 +251,33 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         assertColor(cross.tintColor, PersonalizationColor.textHint)
     }
 
+    /// Title/Page/Search results: the rows of the category title and 8 below them.
+    func testTheSearchResultsTitleHasThePaddingsOfTheDesign() throws {
+        let title = PersonalizationSearchResultsTitle()
+        title.text = "Search results"
+        title.setResults(prefix: "found", count: 0, suffix: "products")
+        title.setFilters(["42-43", "Black"].map { .init(label: $0, onRemove: {}) })
+        XCTAssertEqual(KitTest.fit(title, width: 402).height, 120, "40 + 4 + 40 + 4 + 24 + 8")
+        let label = try XCTUnwrap(KitTest.label("Search results", in: title))
+        assertText(label, 20, 32, .semibold, PersonalizationColor.textPrimary)
+        let back = try XCTUnwrap(buttons(title).first)
+        XCTAssertEqual(back.iconStart, PersonalizationIcons.angleLargeLeft)
+        XCTAssertEqual(KitTest.frame(back, in: title).origin, CGPoint(x: 16, y: 0))
+        assertText(KitTest.label("found", in: title), 14, 20, .regular, PersonalizationColor.textSecondary)
+        XCTAssertEqual(KitTest.frame(try XCTUnwrap(KitTest.visible(PersonalizationButtonGroup.self, in: title).first), in: title).maxX, 386, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(KitTest.visible(PersonalizationTag.self, in: title)[0], in: title).maxY, 112, accuracy: 0.5)
+    }
+
+    func testTheCategoryScreenTitleHasNoPaddingBelow() {
+        let screen = PersonalizationCategoryScreen(categoryId: "1")
+        XCTAssertEqual(screen.title.bottomInset, 0)
+        XCTAssertEqual(PersonalizationSearchResultsScreen().title.bottomInset, 8)
+    }
+
     func testTheViewSwitchWorksInTheResultsRowEvenWithoutAResultsCount() throws {
         let title = PersonalizationSearchResultsTitle()
         title.text = "Sneakers"
+        title.bottomInset = 0
         XCTAssertEqual(KitTest.fit(title, width: 402).height, 40, "nothing to show below the title")
         XCTAssertEqual(KitTest.visible(PersonalizationButtonGroup.self, in: title).count, 0)
 

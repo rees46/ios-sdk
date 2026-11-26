@@ -44,6 +44,8 @@ public final class PersonalizationCategoryScreen: PersonalizationResultsScreen<C
 
     /// Счётчик — «N products», без «Found»: категорию не ищут.
     private func setDefaults() {
+        // Title/Page/Category: без поля снизу, в отличие от заголовка поиска.
+        title.bottomInset = 0
         foundPrefix = nil
         emptyText = "No products in this category yet."
     }

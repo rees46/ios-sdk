@@ -3,7 +3,8 @@ import UIKit
 /// Заголовок выдачи поиска и категории.
 ///
 /// Источник: Figma Mobile SDK UI Kit, секция Title (167:3802), символ Search results (167:3807)
-/// и Title/Page/Category (733:20353). Поля 16 слева и справа, ряды через 4: заголовок 20/32
+/// и Title/Page/Category (733:20353). Поля 16 слева и справа и 8 снизу (у категории снизу
+/// поля нет), ряды через 4: заголовок 20/32
 /// с кнопкой «назад» `angle-large-left`; ряд выдачи 40 с шагом 12 — фильтр и сортировка,
 /// число найденного и переключатель вида в конце; ряд применённых фильтров-тегов.
 /// У категории с подкатегориями справа от заголовка ещё стрелка `angle-large-down` — она есть,
@@ -83,8 +84,8 @@ public final class PersonalizationSearchResultsTitle: UIView {
     private var hasResults = false
     private var columnInsets: [NSLayoutConstraint] = []
 
-    /// Поле под рядами: у категории его нет.
-    var bottomInset: CGFloat = 0 {
+    /// Поле под рядами: у выдачи поиска 8, у категории его нет.
+    var bottomInset: CGFloat = PersonalizationSpacing.md {
         didSet { columnInsets.last?.constant = -bottomInset }
     }
 
