@@ -47,6 +47,7 @@ final class ShopHomeViewController: UIViewController {
         setupBlocks()
         setupLayout()
         sdkHandle = Shop.withSDK { [weak self] sdk in self?.categories.load(with: sdk) }
+        Shop.restoreCart()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -105,7 +106,7 @@ final class ShopHomeViewController: UIViewController {
 
         recommender.actionText = Shop.actionText
         recommender.onProductTap = { [weak self] product in self?.openShopProduct(product.id) }
-        recommender.onProductAction = { product in Shop.addToCart(productId: product.id) }
+        recommender.onProductAction = { product in Shop.addToCart(recommended: product) }
 
         categories.onSelect = { [weak self] item in self?.openShopCategory(id: item.id, name: item.name) }
     }

@@ -162,7 +162,7 @@ final class ShopProductViewController: UIViewController {
 
     @objc private func cartTapped() {
         guard let product else { return }
-        Shop.addToCart(productId: product.id, price: product.price)
+        Shop.addToCart(product.cartProduct)
     }
 
     @objc private func backTapped() {
@@ -340,7 +340,7 @@ private extension ShopProductViewController {
         for block in blocks {
             block.actionText = Shop.actionText
             block.onProductTap = { [weak self] product in self?.openShopProduct(product.id) }
-            block.onProductAction = { product in Shop.addToCart(productId: product.id) }
+            block.onProductAction = { product in Shop.addToCart(recommended: product) }
         }
     }
 }

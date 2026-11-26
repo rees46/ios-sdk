@@ -28,7 +28,7 @@ final class ShopSearchViewController: UIViewController {
         ShopFacets.attach(to: screen)
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         screen.onProductTap = { [weak self] product in self?.openShopProduct(product.id) }
-        screen.onProductAction = { product in Shop.addToCart(productId: product.id, price: product.price) }
+        screen.onProductAction = { product in Shop.addToCart(product.cartProduct) }
         screen.shopPinScreen(to: view)
     }
 

@@ -5,8 +5,9 @@ import REES46
 /// way a host app would wire them: Home (instant search, stories, a recommender block, categories),
 /// a category, a product page and search results, on one navigation stack without a bar.
 ///
-/// There is no cart screen: "Add to cart" sends the `cart` event and shows a toast. Navigation is
-/// the host's — the widgets only hand products and categories over.
+/// "Add to cart" puts the product into the demo's cart (`Shop.cart`, see `ShopCart.swift`), which
+/// sends the cart events, and shows a toast. Navigation is the host's — the widgets only hand
+/// products and categories over.
 enum Shop {
 
     /// The demo shop's recommender block that has products: "Популярные" on Home and on a product.
@@ -33,15 +34,6 @@ enum Shop {
                 DispatchQueue.main.async { body(sdk) }
             }
         }
-    }
-
-    /// "Add to cart": the `cart` event and a toast. The recommender block has already remembered
-    /// itself as the source of the event (`dynamic` with its code) before it hands the product over.
-    static func addToCart(productId: String, price: Double? = nil) {
-        withSDK { sdk in
-            sdk.tracking.addToCart(item: TrackingItem(id: productId, price: price))
-        }
-        PersonalizationToast.show("Added to cart")
     }
 }
 

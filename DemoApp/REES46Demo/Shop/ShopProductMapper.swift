@@ -5,7 +5,8 @@ import REES46
 ///
 /// The kit maps products inside its data-bound widgets, but that mapper is internal, so the demo
 /// keeps a small one with the same rules:
-/// - price — `price_formatted`, otherwise the number with the currency;
+/// - price — `price_formatted`, otherwise the number with its grouping and the currency
+///   (`ShopPriceFormat`, the cart's sums are written the same way);
 /// - old price — `oldprice_formatted`, only when the old price is above the price;
 /// - discount badge — only next to the old price and only for a positive `discount`, otherwise
 ///   `discount_percent`; its text is `discount_formatted` (it describes `discount`), otherwise
@@ -45,7 +46,7 @@ enum ShopProductMapper {
         return PersonalizationProduct(
             id: fields.id,
             name: fields.name,
-            price: text(fields.priceFormatted) ?? "\(fields.price) \(fields.currency ?? "")",
+            price: text(fields.priceFormatted) ?? ShopPriceFormat.text(fields.price, currency: text(fields.currency)),
             imageUrl: text(fields.picture) ?? text(fields.imageUrl),
             brand: text(fields.brand),
             oldPrice: hasOldPrice ? oldPriceText : nil,
@@ -63,7 +64,7 @@ enum ShopProductMapper {
     }
 
     /// Missing strings come as `nil` or as "" depending on the model — both mean "none".
-    private static func text(_ value: String?) -> String? {
+    static func text(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
         return value
     }
@@ -72,11 +73,15 @@ enum ShopProductMapper {
 extension ProductInfo {
     /// The product of `getProductInfo` as kit card data — the product page renders its fields.
     var shopCard: PersonalizationProduct {
-        ShopProductMapper.card(ShopProductMapper.Fields(
+        ShopProductMapper.card(shopFields)
+    }
+
+    var shopFields: ShopProductMapper.Fields {
+        ShopProductMapper.Fields(
             id: id, name: name, price: price, priceFormatted: priceFormatted, currency: currency,
             oldPrice: oldPrice, oldPriceFormatted: oldPriceFormatted,
             discount: discount, discountFormatted: discountFormatted, discountPercent: discountPercent,
             picture: resizedImageUrl, imageUrl: imageUrl, brand: brand, url: url, deeplink: deeplinkIos
-        ))
+        )
     }
 }

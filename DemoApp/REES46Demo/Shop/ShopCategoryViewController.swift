@@ -31,7 +31,7 @@ final class ShopCategoryViewController: UIViewController {
         screen.onProductTap = { [weak self] product in self?.openShopProduct(product.id ?? "") }
         screen.onProductAction = { product in
             guard let id = product.id, !id.isEmpty else { return }
-            Shop.addToCart(productId: id, price: product.price)
+            Shop.addToCart(product.cartProduct)
         }
         ShopSort.attach(to: screen, host: self)
         ShopFacets.attach(to: screen)
