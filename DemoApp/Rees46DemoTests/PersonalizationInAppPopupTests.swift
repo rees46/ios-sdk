@@ -45,7 +45,10 @@ final class PersonalizationInAppPopupTests: XCTestCase {
                            PersonalizationColor.semanticSuccess.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)))
             let own = UIImage(systemName: "star")
             popup.icon = own
-            XCTAssertTrue(images(in: popup).contains { $0.image == own })
+            let hosts = try XCTUnwrap(images(in: popup).first { $0.image == own })
+            XCTAssertNotEqual(hosts.tintColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)),
+                              PersonalizationColor.semanticSuccess.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)),
+                              "the host's icon keeps its own colours")
             popup.icon = nil
             XCTAssertTrue(images(in: popup).contains { $0.image == PersonalizationIcons.checkShield })
         }
