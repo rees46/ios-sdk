@@ -61,7 +61,7 @@ public final class PersonalizationAccordion: UIControl {
         ])
 
         chevron.contentMode = .scaleAspectFit
-        chevron.tintColor = PersonalizationColor.textPrimary
+        chevron.tintColor = PersonalizationColor.textHint
         chevron.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
             chevron.widthAnchor.constraint(equalToConstant: 24),

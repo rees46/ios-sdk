@@ -316,6 +316,16 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         assertText(label, 18, 28, .regular, PersonalizationColor.textSecondary)
     }
 
+    /// Accordion (241:10575): the chevron is Text/Hint, the label Text/Primary, the count Text/Secondary.
+    func testTheChevronOfTheAccordionIsAHint() throws {
+        let accordion = PersonalizationAccordion(text: "Brand", count: 12)
+        KitTest.fit(accordion)
+        let chevron = try XCTUnwrap(KitTest.visible(UIImageView.self, in: accordion).first)
+        assertColor(chevron.tintColor, PersonalizationColor.textHint)
+        XCTAssertEqual(chevron.image, PersonalizationIcons.angleDown)
+        assertText(KitTest.label("Brand", in: accordion), 16, 24, .regular, PersonalizationColor.textPrimary)
+    }
+
     /// Menuitem/Search/Product and Category, view Image: the photo of 40 with the radius of Button LG.
     func testThePictureOfASuggestionRowIsRounded() {
         for kind in [PersonalizationSuggestionRow.Kind.product, .category] {
