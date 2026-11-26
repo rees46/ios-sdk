@@ -123,9 +123,10 @@ public final class PersonalizationSearchResultsTitle: UIView {
         backButton.accessibilityLabel = backLabel
         backButton.addTarget(self, action: #selector(backTapped), for: .touchUpInside)
 
+        // Button group/Template/List type: простые `grid-2x2` и `list` в обоих состояниях.
         viewSwitch.items = [
-            .init(icon: PersonalizationIcons.grid2x2, activeIcon: PersonalizationIcons.grid2x2Fill),
-            .init(icon: PersonalizationIcons.list, activeIcon: PersonalizationIcons.listFill)
+            .init(icon: PersonalizationIcons.grid2x2),
+            .init(icon: PersonalizationIcons.list)
         ]
         viewSwitch.onSelected = { [weak self] index in self?.onViewChanged?(index) }
 

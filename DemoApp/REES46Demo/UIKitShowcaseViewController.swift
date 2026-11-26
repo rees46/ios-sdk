@@ -619,8 +619,8 @@ enum Exhibits {
 
     static func buttonGroup(size: PersonalizationButtonGroup.Size, view: PersonalizationButtonGroup.View = .primary) -> PersonalizationButtonGroup {
         PersonalizationButtonGroup(items: [
-            .init(icon: PersonalizationIcons.grid2x2, activeIcon: PersonalizationIcons.grid2x2Fill, accessibilityLabel: "Grid"),
-            .init(icon: PersonalizationIcons.list, activeIcon: PersonalizationIcons.listFill, accessibilityLabel: "List")
+            .init(icon: PersonalizationIcons.grid2x2, accessibilityLabel: "Grid"),
+            .init(icon: PersonalizationIcons.list, accessibilityLabel: "List")
         ], size: size, view: view)
     }
 

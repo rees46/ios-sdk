@@ -241,6 +241,8 @@ final class PersonalizationScreenPartsTests: XCTestCase {
         XCTAssertEqual(KitTest.frame(showed, in: title).midY, 64, accuracy: 0.5)
         let group = try XCTUnwrap(KitTest.visible(PersonalizationButtonGroup.self, in: title).first)
         XCTAssertEqual(KitTest.frame(group, in: title), CGRect(x: 308, y: 44, width: 78, height: 40), "the switch ends the results row")
+        XCTAssertEqual(group.items.map(\.icon), [PersonalizationIcons.grid2x2, PersonalizationIcons.list])
+        XCTAssertEqual(group.items.map(\.activeIcon), [PersonalizationIcons.grid2x2, PersonalizationIcons.list], "no filled variant")
 
         let tags = KitTest.visible(PersonalizationTag.self, in: title)
         XCTAssertEqual(tags.count, 3)
