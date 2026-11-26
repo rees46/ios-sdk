@@ -1,7 +1,7 @@
 import UIKit
 import REES46
 
-/// Category: the kit's `PersonalizationCategoryScreen` as the whole screen, under the status bar.
+/// Category: the kit's `PersonalizationCategoryScreen` as the whole screen under the shop's header.
 ///
 /// The widget loads the category page by page, filters, sorts, tracks `categoryView` once and shows
 /// the empty state and the error with "Retry" on its own; the host only routes. Its title is the
@@ -35,7 +35,8 @@ final class ShopCategoryViewController: UIViewController {
         }
         ShopSort.attach(to: screen, host: self)
         ShopFacets.attach(to: screen)
-        screen.shopPinScreen(to: view)
+        let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric)
+        screen.shopPinScreen(to: view, under: header)
     }
 
     override func viewDidAppear(_ animated: Bool) {

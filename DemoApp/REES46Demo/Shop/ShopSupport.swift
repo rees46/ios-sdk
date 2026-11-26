@@ -3,7 +3,8 @@ import REES46
 
 /// The "Shop" tab — a small store built from the kit's widgets and the SDK's public methods, the
 /// way a host app would wire them: Home (instant search, stories, a recommender block, categories),
-/// a category, a product page and search results, on one navigation stack without a bar.
+/// a category, a product page, search results, the cart and "Order placed", on one navigation stack
+/// without a bar, each under the kit's header with the cart's counter.
 ///
 /// "Add to cart" puts the product into the demo's cart (`Shop.cart`, see `ShopCart.swift`), which
 /// sends the cart events, and shows a toast. Navigation is the host's — the widgets only hand
@@ -46,6 +47,8 @@ enum DemoScreen {
     static let category = "category"
     static let product = "product"
     static let search = "search"
+    static let cart = "cart"
+    static let orderPlaced = "order_placed"
     /// Tabs of the full demo.
     static let api = "api"
     static let uiKit = "ui_kit"
@@ -96,9 +99,10 @@ extension Shop {
 
 // MARK: - Navigation
 
-/// The shop's navigation stack. Every screen of the shop draws its own top — Home its title with a
-/// search button, a category and search results the kit's header with a back arrow, a product a
-/// round back button over the photo — so the bar stays hidden on all of them.
+/// The shop's navigation stack. Every screen of the shop draws its own top — the kit's header with
+/// the cart, then Home its search field, a category and search results the kit's title with a back
+/// arrow, a product a round back button over the photo, the cart its title — so the bar stays hidden
+/// on all of them.
 ///
 /// A hidden bar turns the swipes back off: UIKit's own delegate of the swipes refuses them without
 /// a bar. The stack becomes their delegate and lets them begin on every screen above the root — the
@@ -142,24 +146,6 @@ extension UIViewController {
 
 // MARK: - Layout
 
-extension UIViewController {
-
-    /// A strip of `color` over the status bar: content scrolled up goes under it rather than under
-    /// the clock — the shop has no navigation bar to cover it. Added on top of what is already there.
-    func shopCoverStatusBar(with color: UIColor) {
-        let strip = UIView()
-        strip.backgroundColor = color
-        strip.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(strip)
-        NSLayoutConstraint.activate([
-            strip.topAnchor.constraint(equalTo: view.topAnchor),
-            strip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            strip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            strip.trailingAnchor.constraint(equalTo: view.trailingAnchor)
-        ])
-    }
-}
-
 extension UIView {
 
     /// The view inside a plain container with side margins — for rows of a full-width stack.
@@ -176,13 +162,13 @@ extension UIView {
         return container
     }
 
-    /// A full-screen kit widget (a category, search results) under the status bar: its own header
-    /// starts 8 below the safe area, the rest of the screen is the widget's.
-    func shopPinScreen(to parent: UIView) {
+    /// A full-screen kit widget (a category, search results) under the shop's header: the rest of the
+    /// screen is the widget's.
+    func shopPinScreen(to parent: UIView, under header: UIView) {
         translatesAutoresizingMaskIntoConstraints = false
         parent.addSubview(self)
         NSLayoutConstraint.activate([
-            topAnchor.constraint(equalTo: parent.safeAreaLayoutGuide.topAnchor, constant: PersonalizationSpacing.md),
+            topAnchor.constraint(equalTo: header.bottomAnchor),
             bottomAnchor.constraint(equalTo: parent.bottomAnchor),
             leadingAnchor.constraint(equalTo: parent.leadingAnchor),
             trailingAnchor.constraint(equalTo: parent.trailingAnchor)
@@ -202,8 +188,8 @@ extension UIView {
     }
 }
 
-/// A round 44 button with a kit icon: back over the product's card, the popups menu and search in
-/// the header of Home.
+/// A round 44 button with a kit icon: back over the product's card and the popups menu next to the
+/// search field of Home.
 final class ShopRoundButton: UIControl {
 
     private let icon = UIImageView()
@@ -272,14 +258,9 @@ final class ShopRoundButton: UIControl {
         )
     }
 
-    /// The popups menu in the header of Home: on the card surface, the kit's rosette.
+    /// The popups menu next to the search field of Home: on the card surface, the kit's rosette.
     static func popups() -> ShopRoundButton {
         ShopRoundButton(icon: PersonalizationIcons.rosette, background: PersonalizationColor.backgroundCard, label: "Show popup")
-    }
-
-    /// Search in the header of Home: on the card surface, the kit's magnifier.
-    static func search() -> ShopRoundButton {
-        ShopRoundButton(icon: PersonalizationIcons.magnifier, background: PersonalizationColor.backgroundCard, label: "Search")
     }
 
     private static let side: CGFloat = 44

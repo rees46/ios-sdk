@@ -206,6 +206,8 @@
 		CA2700000000000000000001 /* ShopCartStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2700000000000000000000 /* ShopCartStore.swift */; };
 		CA2700000000000000000002 /* ShopCartStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2700000000000000000000 /* ShopCartStore.swift */; };
 		CA2700000000000000000004 /* ShopCart.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2700000000000000000003 /* ShopCart.swift */; };
+		CA2700000000000000000006 /* ShopHeader.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2700000000000000000005 /* ShopHeader.swift */; };
+		CA2700000000000000000008 /* ShopCartViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2700000000000000000007 /* ShopCartViewController.swift */; };
 		CA270000000000000000000A /* ShopCartStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA2700000000000000000009 /* ShopCartStoreTests.swift */; };
 /* End PBXBuildFile section */
 
@@ -464,6 +466,8 @@
 		243C52A5ECBD232C580EED1F /* ShopHomeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopHomeViewController.swift; sourceTree = "<group>"; };
 		CA2700000000000000000000 /* ShopCartStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopCartStore.swift; sourceTree = "<group>"; };
 		CA2700000000000000000003 /* ShopCart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopCart.swift; sourceTree = "<group>"; };
+		CA2700000000000000000005 /* ShopHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopHeader.swift; sourceTree = "<group>"; };
+		CA2700000000000000000007 /* ShopCartViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopCartViewController.swift; sourceTree = "<group>"; };
 		CA2700000000000000000009 /* ShopCartStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopCartStoreTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -880,6 +884,8 @@
 			children = (
 				CA2700000000000000000000 /* ShopCartStore.swift */,
 				CA2700000000000000000003 /* ShopCart.swift */,
+				CA2700000000000000000005 /* ShopHeader.swift */,
+				CA2700000000000000000007 /* ShopCartViewController.swift */,
 				40921B0C6E6B4BEDC0476F5D /* ShopSupport.swift */,
 				4C9606423ECAAE7EDD5EB591 /* ShopProductMapper.swift */,
 				D19E831CE4D7E718978B2BE3 /* ShopProductViewController.swift */,
@@ -1203,6 +1209,8 @@
 				A0F21AD28C82FEA34F9699F1 /* UIKitShowcaseViewController.swift in Sources */,
 				CA2700000000000000000001 /* ShopCartStore.swift in Sources */,
 				CA2700000000000000000004 /* ShopCart.swift in Sources */,
+				CA2700000000000000000006 /* ShopHeader.swift in Sources */,
+				CA2700000000000000000008 /* ShopCartViewController.swift in Sources */,
 				4190AA3745EF74A3AF7E2EF3 /* ShopSupport.swift in Sources */,
 				6A59C7C622D006D3E6930B04 /* ShopProductMapper.swift in Sources */,
 				4A35BD99FEA28483127196FA /* ShopProductViewController.swift in Sources */,

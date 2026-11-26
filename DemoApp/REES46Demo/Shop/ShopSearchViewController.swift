@@ -1,7 +1,8 @@
 import UIKit
 import REES46
 
-/// Search results: the kit's `PersonalizationSearchResultsScreen` for the phrase submitted on Home.
+/// Search results: the kit's `PersonalizationSearchResultsScreen` for the phrase submitted on Home,
+/// under the shop's header.
 ///
 /// The widget searches, pages, filters and tracks `search` on its own; the host only routes. Its
 /// title carries a back arrow that returns to Home (the shop's stack has no bar). A tapped product
@@ -29,7 +30,8 @@ final class ShopSearchViewController: UIViewController {
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         screen.onProductTap = { [weak self] product in self?.openShopProduct(product.id) }
         screen.onProductAction = { product in Shop.addToCart(product.cartProduct) }
-        screen.shopPinScreen(to: view)
+        let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric)
+        screen.shopPinScreen(to: view, under: header)
     }
 
     override func viewDidAppear(_ animated: Bool) {
