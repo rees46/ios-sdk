@@ -167,18 +167,20 @@ final class ShopCartStore {
     }
 
     /// The simplified purchase of the lines `ids`: `purchase` with an order id of the demo, the lines
-    /// and their sum; then the lines leave the cart and `syncCart` sends what is left. Returns the
-    /// order id, `nil` when none of the lines is in the cart.
+    /// and their sum rounded to cents; then `navigate` — the screen of the order comes in while the
+    /// lines are still there — and only then the lines leave the cart and `syncCart` sends what is
+    /// left. Returns the order id, `nil` when none of the lines is in the cart.
     @discardableResult
-    func purchase(_ ids: [String], at date: Date = Date()) -> String? {
+    func purchase(_ ids: [String], at date: Date = Date(), navigate: (() -> Void)? = nil) -> String? {
         let bought = lines.filter { ids.contains($0.id) }
         guard !bought.isEmpty else { return nil }
         let orderId = "demo-\(Int64((date.timeIntervalSince1970 * 1000).rounded()))"
         events.purchase(PurchaseTrackingRequest(
             orderId: orderId,
-            orderPrice: Self.sum(bought),
+            orderPrice: (Self.sum(bought) * 100).rounded() / 100,
             items: bought.map { PurchaseItemRequest(id: $0.id, amount: $0.quantity, price: $0.price) }
         ))
+        navigate?()
         lines.removeAll { ids.contains($0.id) }
         changed()
         events.syncCart(trackingItems(lines))
@@ -387,6 +389,51 @@ final class ShopFavoritesStore {
         }
         NotificationCenter.default.post(name: Self.didChange, object: self)
         if favorite { events.addToFavorites(id) } else { events.removeFromFavorites(id) }
+    }
+}
+
+/// A quantity typed into a row's field: held while the field is edited and committed once, clamped,
+/// when the editing ends — one cart event instead of one per keystroke. `+` and `−` outside the
+/// editing go to the store at once.
+final class ShopQuantityEditing {
+
+    private(set) var editingId: String?
+    private var typed: Int?
+
+    /// The field of the line `id` took the focus.
+    func began(_ id: String) {
+        editingId = id
+        typed = nil
+    }
+
+    /// A new quantity of the line `id`: held while its field is edited (`true`), otherwise the
+    /// caller sends it at once (`false`).
+    func hold(_ quantity: Int, of id: String) -> Bool {
+        guard editingId == id else { return false }
+        typed = quantity
+        return true
+    }
+
+    /// The editing ended: the held quantity goes to the store.
+    func ended(committingTo cart: ShopCartStore) {
+        defer { editingId = nil; typed = nil }
+        guard let id = editingId, let typed else { return }
+        cart.setQuantity(typed, of: id)
+    }
+}
+
+/// The bottom of the cart's list: the bar hides while the keyboard is up, and the list keeps its
+/// last row above whichever of the two covers it. The scroll adds the bottom safe area itself.
+enum ShopCartLayout {
+
+    static func barShown(selectedUnits: Int, keyboardUp: Bool) -> Bool {
+        selectedUnits > 0 && !keyboardUp
+    }
+
+    /// The scroll's own bottom inset over its automatic safe-area one.
+    static func listInset(barHeight: CGFloat, barShown: Bool, keyboardOverlap: CGFloat, safeArea: CGFloat) -> CGFloat {
+        if keyboardOverlap > 0 { return max(0, keyboardOverlap - safeArea) }
+        return barShown ? max(0, barHeight - safeArea) : 0
     }
 }
 

@@ -10,6 +10,11 @@ import REES46
 /// The screen only shows the store and hands it the taps: the store sends the cart events. The heart
 /// of a row is the demo's favorites (`Shop.favorites`). "Buy" and "Check out" are the simplified
 /// purchase: the order goes out and "Order placed" takes the cart's place on the stack.
+///
+/// A quantity typed with the keyboard (a number pad, without a return key) stays in its row until
+/// the editing ends — a scroll, a tap outside the field, "Buy" or "Check out" end it — and then goes
+/// to the store once, clamped to 1…999. While the keyboard is up the bar steps aside and the row
+/// being edited stays above the keyboard.
 final class ShopCartViewController: UIViewController {
 
     private let cart = Shop.cart
@@ -33,6 +38,11 @@ final class ShopCartViewController: UIViewController {
         theme: .neutral
     )
     private var observers: [NSObjectProtocol] = []
+    private let quantityEditing = ShopQuantityEditing()
+    /// How much of the screen's bottom the keyboard covers; 0 while it is down.
+    private var keyboardOverlap: CGFloat = 0
+    /// The order screen is coming in: the cart is not drawn again under it.
+    private var leaving = false
 
     deinit {
         observers.forEach(NotificationCenter.default.removeObserver)
@@ -51,6 +61,7 @@ final class ShopCartViewController: UIViewController {
                 self?.render()
             })
         }
+        setupEditing()
         render()
     }
 
@@ -61,9 +72,12 @@ final class ShopCartViewController: UIViewController {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // The last row rises above the bar; the scroll adds the bottom safe area by itself, and the
-        // bar's height already holds it.
-        let bottom = bar.isHidden ? 0 : max(0, bar.bounds.height - view.safeAreaInsets.bottom)
+        // The last row rises above the bar or the keyboard; the scroll adds the bottom safe area by
+        // itself, and the bar's height already holds it.
+        let bottom = ShopCartLayout.listInset(
+            barHeight: bar.bounds.height, barShown: !bar.isHidden,
+            keyboardOverlap: keyboardOverlap, safeArea: view.safeAreaInsets.bottom
+        )
         if scroll.contentInset.bottom != bottom {
             scroll.contentInset.bottom = bottom
             scroll.verticalScrollIndicatorInsets.bottom = bottom
@@ -73,6 +87,7 @@ final class ShopCartViewController: UIViewController {
     // MARK: - Showing the store
 
     private func render() {
+        guard !leaving else { return }
         let lines = cart.lines
         let isEmpty = lines.isEmpty
         selectRow.isHidden = isEmpty
@@ -100,7 +115,7 @@ final class ShopCartViewController: UIViewController {
         removeSelectedButton.isEnabled = cart.selection != .none
 
         let units = cart.selectedUnits
-        bar.isHidden = isEmpty || units == 0
+        bar.isHidden = isEmpty || !ShopCartLayout.barShown(selectedUnits: units, keyboardUp: keyboardOverlap > 0)
         bar.caption = "Total for \(units) \(units == 1 ? "item" : "items"):"
         bar.total = ShopPriceFormat.text(cart.total, currency: cart.currency)
         bar.oldTotal = cart.oldTotal.map { ShopPriceFormat.text($0, currency: cart.currency) }
@@ -117,7 +132,10 @@ final class ShopCartViewController: UIViewController {
         row.onSelectedChange = { [weak self] selected in self?.cart.setSelected(selected, of: id) }
         row.onFavoriteChange = { [weak self] favorite in self?.favorites.set(favorite, for: id) }
         row.onRemove = { [weak self] in self?.cart.remove(id) }
-        row.onQuantityChange = { [weak self] quantity in self?.cart.setQuantity(quantity, of: id) }
+        row.onQuantityChange = { [weak self] quantity in
+            guard let self, !self.quantityEditing.hold(quantity, of: id) else { return }
+            self.cart.setQuantity(quantity, of: id)
+        }
         row.onAction = { [weak self] in self?.buy([id]) }
         row.onTap = { [weak self] in self?.openShopProduct(id) }
         return row
@@ -130,17 +148,27 @@ final class ShopCartViewController: UIViewController {
         row.name = line.name
         row.selected = line.selected
         row.isFavorite = favorites.contains(line.id)
-        row.quantity = line.quantity
+        // The row being typed into keeps what is typed until the editing ends.
+        if quantityEditing.editingId != line.id { row.quantity = line.quantity }
     }
 
     // MARK: - Actions
 
-    /// The simplified purchase: the order goes out, the lines leave the cart, and "Order placed"
-    /// takes the cart's place — back from it goes to Home.
+    /// The simplified purchase: a typed quantity is committed first, the order goes out, "Order
+    /// placed" takes the cart's place — back from it goes to Home — and only then the lines leave
+    /// the cart, so the cart never shows itself empty on the way out.
     private func buy(_ ids: [String]) {
-        guard cart.purchase(ids) != nil, let stack = navigationController else { return }
-        let root = stack.viewControllers.first.map { [$0] } ?? []
-        stack.setViewControllers(root + [ShopOrderPlacedViewController()], animated: true)
+        view.endEditing(true)
+        guard let stack = navigationController else { return }
+        cart.purchase(ids) { [weak self] in
+            self?.leaving = true
+            let root = stack.viewControllers.first.map { [$0] } ?? []
+            stack.setViewControllers(root + [ShopOrderPlacedViewController()], animated: true)
+        }
+    }
+
+    @objc private func endEditingTapped() {
+        view.endEditing(true)
     }
 
     @objc private func backTapped() {
@@ -158,6 +186,8 @@ final class ShopCartViewController: UIViewController {
     }
 
     @objc private func checkoutTapped() {
+        // The typed quantity first: the order takes the committed one.
+        view.endEditing(true)
         buy(cart.selectedLines.map(\.id))
     }
 }
@@ -181,7 +211,10 @@ private extension ShopCartViewController {
         selectRow.spacing = PersonalizationSpacing.sm  // 4
         selectRow.addArrangedSubview(selectAll)
         selectRow.addArrangedSubview(removeSelectedButton)
-        selectRow.heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
+        // Below required: the stack's own zero height of the hidden row wins without a conflict.
+        let selectHeight = selectRow.heightAnchor.constraint(equalToConstant: Self.rowHeight)
+        selectHeight.priority = UILayoutPriority(999)
+        selectHeight.isActive = true
         titleRow.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.rowHeight).isActive = true
 
         topBlock.axis = .vertical
@@ -200,6 +233,8 @@ private extension ShopCartViewController {
     /// The rows: 16 around the list and between the rows.
     func setupList() {
         scroll.alwaysBounceVertical = true
+        // Scrolling closes the number pad: it has no return key.
+        scroll.keyboardDismissMode = .interactive
         scroll.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(scroll, belowSubview: topBlock)
         list.axis = .vertical
@@ -242,6 +277,51 @@ private extension ShopCartViewController {
             emptyState.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             emptyState.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ])
+    }
+
+    /// The quantity fields: a typed quantity is held from the focus to its end; a tap outside a
+    /// field ends the editing; the keyboard moves the bar and the list.
+    func setupEditing() {
+        let tap = UITapGestureRecognizer(target: self, action: #selector(endEditingTapped))
+        tap.cancelsTouchesInView = false
+        view.addGestureRecognizer(tap)
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UITextField.textDidBeginEditingNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, let id = self.lineId(of: note.object) else { return }
+            self.quantityEditing.began(id)
+        })
+        observers.append(center.addObserver(forName: UITextField.textDidEndEditingNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, self.lineId(of: note.object) != nil else { return }
+            self.quantityEditing.ended(committingTo: self.cart)
+            self.render()
+        })
+        for name in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                self?.keyboardMoved(note)
+            })
+        }
+    }
+
+    /// The line whose row holds this text field.
+    func lineId(of object: Any?) -> String? {
+        guard let field = object as? UIView else { return nil }
+        return rows.first { field.isDescendant(of: $0.value) }?.key
+    }
+
+    func keyboardMoved(_ note: Notification) {
+        var overlap: CGFloat = 0
+        if note.name != UIResponder.keyboardWillHideNotification,
+           let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
+            overlap = max(0, view.bounds.maxY - view.convert(frame, from: nil).minY)
+        }
+        guard overlap != keyboardOverlap else { return }
+        keyboardOverlap = overlap
+        render()
+        view.layoutIfNeeded()
+        // The row being edited stays above the keyboard.
+        if overlap > 0, let id = quantityEditing.editingId, let row = rows[id] {
+            scroll.scrollRectToVisible(row.convert(row.bounds, to: scroll).insetBy(dx: 0, dy: -PersonalizationSpacing.xl), animated: true)
+        }
     }
 
     static let rowHeight: CGFloat = 40

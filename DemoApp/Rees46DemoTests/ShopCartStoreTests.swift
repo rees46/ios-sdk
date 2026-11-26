@@ -403,6 +403,55 @@ final class ShopCartStoreTests: XCTestCase {
         wait(for: [done], timeout: 2)
         XCTAssertEqual(cart.lines.map(\.id), ["7"])
     }
+
+    // MARK: - The cart screen's rules
+
+    /// A typed quantity is held until the editing ends and then goes once, clamped; `+` and `−`
+    /// outside the editing go at once.
+    func testATypedQuantityIsOneEventWhenTheEditingEnds() {
+        let cart = store()
+        cart.add(product("1", price: 10))
+        cart.add(product("2", price: 20))
+        events.log = []
+        let editing = ShopQuantityEditing()
+        editing.began("1")
+        XCTAssertTrue(editing.hold(2, of: "1"))
+        XCTAssertTrue(editing.hold(25, of: "1"))
+        XCTAssertTrue(editing.hold(2500, of: "1"))
+        XCTAssertFalse(editing.hold(3, of: "2"), "another line is not being typed")
+        XCTAssertEqual(events.log, [])
+        editing.ended(committingTo: cart)
+        XCTAssertEqual(cart.lines.first?.quantity, 999)
+        XCTAssertEqual(events.log, ["sync 1 x999 @10, 2 x1 @20"])
+        XCTAssertNil(editing.editingId)
+        XCTAssertFalse(editing.hold(4, of: "1"), "a tap of + after the editing goes at once")
+        editing.began("2")
+        editing.ended(committingTo: cart)
+        XCTAssertEqual(events.log.count, 1, "nothing typed — nothing sent")
+    }
+
+    /// The order screen comes in before the bought lines leave: the cart never shows itself empty.
+    func testThePurchaseNavigatesBeforeTheLinesLeave() {
+        let cart = store()
+        cart.add(product("1", price: 0.1))
+        cart.add(product("2", price: 0.2))
+        var linesWhenNavigating: [String] = []
+        cart.purchase(["1", "2"]) { linesWhenNavigating = cart.lines.map(\.id) }
+        XCTAssertEqual(linesWhenNavigating, ["1", "2"])
+        XCTAssertEqual(cart.lines, [])
+        XCTAssertEqual(events.orders.first?.orderPrice, 0.3, "rounded to cents")
+    }
+
+    /// The bar hides while the keyboard is up; the list keeps its last row above the keyboard or the
+    /// bar, and with neither it has only the safe area the scroll adds by itself.
+    func testTheBottomOfTheList() {
+        XCTAssertTrue(ShopCartLayout.barShown(selectedUnits: 2, keyboardUp: false))
+        XCTAssertFalse(ShopCartLayout.barShown(selectedUnits: 2, keyboardUp: true))
+        XCTAssertFalse(ShopCartLayout.barShown(selectedUnits: 0, keyboardUp: false))
+        XCTAssertEqual(ShopCartLayout.listInset(barHeight: 122, barShown: true, keyboardOverlap: 0, safeArea: 34), 88)
+        XCTAssertEqual(ShopCartLayout.listInset(barHeight: 122, barShown: false, keyboardOverlap: 0, safeArea: 34), 0)
+        XCTAssertEqual(ShopCartLayout.listInset(barHeight: 122, barShown: false, keyboardOverlap: 336, safeArea: 34), 302)
+    }
 }
 
 // MARK: - Fakes
