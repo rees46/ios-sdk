@@ -195,9 +195,8 @@ public final class PersonalizationLoyaltyCard: UIView {
         header.addArrangedSubview(logoView)
         header.addArrangedSubview(PersonalizationFlexibleSpace())
         header.addArrangedSubview(balance)
-        // В макете между ними зазора нет — баланс просто занимает остаток. MD (8) — чтобы
-        // длинный баланс не упёрся в логотип.
-        header.setCustomSpacing(PersonalizationSpacing.md, after: logoView)
+        // Между логотипом и балансом не меньше Gap Modal (20), как в Wallet/Header.
+        header.setCustomSpacing(PersonalizationSpacing.gapModal, after: logoView)
         header.isLayoutMarginsRelativeArrangement = true
         // Поля — ровно 16: без этого карта под статус-баром прибавила бы к ним безопасную зону.
         header.insetsLayoutMarginsFromSafeArea = false
@@ -386,8 +385,8 @@ public final class PersonalizationLoyaltyCard: UIView {
 
     // MARK: - Стили
 
-    /// Подпись баланса и полей: 11/14 SemiBold, трекинг +0.04 em, капсом.
-    private static let captionStyle = PersonalizationTextStyle(size: 11, lineHeight: 14, tracking: 11 * 0.04, weight: .semibold)
+    /// Подпись баланса и полей: 11/14 Regular, трекинг +0.04 em, капсом.
+    private static let captionStyle = PersonalizationTextStyle(size: 11, lineHeight: 14, tracking: 11 * 0.04, weight: .regular)
 
     /// Значение баланса: 24/24 Regular, трекинг −0.05 em.
     private static let balanceStyle = PersonalizationTextStyle(size: 24, lineHeight: 24, tracking: 24 * -0.05, weight: .regular)
