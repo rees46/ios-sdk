@@ -121,6 +121,16 @@ final class ShopCartStoreTests: XCTestCase {
         XCTAssertEqual(ShopPriceFormat.text(0, currency: ""), "0")
     }
 
+    /// The old price shows whenever it is above the price; without `oldprice_formatted` (as
+    /// `products/get` sends it) its text is the number in the shop's format.
+    func testTheOldPriceShowsWithoutItsFormattedText() {
+        XCTAssertEqual(ShopPriceFormat.oldPriceText(99_990, formatted: nil, price: 69_990, currency: "₽"), "99\u{00A0}990\u{00A0}₽")
+        XCTAssertEqual(ShopPriceFormat.oldPriceText(99_990, formatted: "99 990 ₽", price: 69_990, currency: "₽"), "99 990 ₽")
+        XCTAssertNil(ShopPriceFormat.oldPriceText(69_990, formatted: "69 990 ₽", price: 69_990, currency: "₽"))
+        XCTAssertNil(ShopPriceFormat.oldPriceText(0, formatted: nil, price: 69_990, currency: "₽"))
+        XCTAssertNil(ShopPriceFormat.oldPriceText(nil, formatted: "1 ₽", price: 69_990, currency: "₽"))
+    }
+
     /// A card's price text as the fallback of a recommender product: the number and the currency.
     func testThePriceOfACardTextIsReadBack() {
         XCTAssertEqual(ShopPriceFormat.number(in: "69 990 ₽"), 69_990)

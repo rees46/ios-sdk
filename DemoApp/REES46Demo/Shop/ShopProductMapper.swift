@@ -7,7 +7,8 @@ import REES46
 /// keeps a small one with the same rules:
 /// - price — `price_formatted`, otherwise the number with its grouping and the currency
 ///   (`ShopPriceFormat`, the cart's sums are written the same way);
-/// - old price — `oldprice_formatted`, only when the old price is above the price;
+/// - old price — only when the old price is above the price: `oldprice_formatted`, otherwise the
+///   number in the price's format (`products/get` sends the number alone);
 /// - discount badge — only next to the old price and only for a positive `discount`, otherwise
 ///   `discount_percent`; its text is `discount_formatted` (it describes `discount`), otherwise
 ///   "<number>%", with exactly one "-" in front;
@@ -33,8 +34,10 @@ enum ShopProductMapper {
     }
 
     static func card(_ fields: Fields, actionText: String? = Shop.actionText) -> PersonalizationProduct {
-        let oldPriceText = text(fields.oldPriceFormatted)
-        let hasOldPrice = (fields.oldPrice ?? 0) > fields.price && oldPriceText != nil
+        let oldPriceText = ShopPriceFormat.oldPriceText(
+            fields.oldPrice, formatted: text(fields.oldPriceFormatted), price: fields.price, currency: text(fields.currency)
+        )
+        let hasOldPrice = oldPriceText != nil
         var discountText: String?
         if hasOldPrice {
             if let discount = fields.discount, discount > 0 {

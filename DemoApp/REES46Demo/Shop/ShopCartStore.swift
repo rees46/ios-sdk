@@ -338,6 +338,15 @@ enum ShopPriceFormat {
         return number + space + currency
     }
 
+    /// The old price's text, whenever the old price is above the price: `oldprice_formatted` when the
+    /// answer has it, otherwise the number in this format. `products/get` sends `oldprice` alone, as a
+    /// string, which the SDK reads as a number.
+    static func oldPriceText(_ old: Double?, formatted: String?, price: Double, currency: String?) -> String? {
+        guard let old, old > price else { return nil }
+        if let formatted, !formatted.isEmpty { return formatted }
+        return text(old, currency: currency)
+    }
+
     /// The number of a price as a card shows it: digits with any grouping, "," or "." as the decimal
     /// mark when one to two digits follow it at the end; `nil` without digits.
     static func number(in text: String) -> Double? {
