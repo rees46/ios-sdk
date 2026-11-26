@@ -1,5 +1,5 @@
 import UIKit
-@_spi(Bridge) import REES46
+import REES46
 
 /// The cart and the favorites of the shop, wired to the SDK: one of each for the shop.
 extension Shop {
@@ -14,16 +14,16 @@ extension Shop {
     }
 
     /// "Add to cart" from a recommender block: the block hands over the card's texts only, without
-    /// the numbers the cart sums, so the product is asked by its id first (`products.getInfo`). The
-    /// block has already remembered itself as the source of the event.
+    /// the numbers the cart sums, so the product is asked by its id first (`getProductInfo`, as the
+    /// product page does). The block has already remembered itself as the source of the event.
     static func addToCart(recommended product: PersonalizationProduct) {
         withSDK { sdk in
-            sdk.products.getInfo(itemId: product.id) { result in
+            sdk.getProductInfo(id: product.id) { result in
                 DispatchQueue.main.async {
                     switch result {
-                    case .success(let found?):
+                    case .success(let found) where !found.id.isEmpty:
                         addToCart(found.cartProduct)
-                    case .success(nil), .failure:
+                    case .success, .failure:
                         print("[demo shop] the product \(product.id) was not found: not added to the cart")
                         PersonalizationToast.show("Could not add to cart")
                     }
@@ -75,23 +75,25 @@ final class ShopSDKEvents: ShopCartEvents {
     }
 }
 
-/// The server's cart and its products, through the SDK (`cart.get`, `products.getInfo`).
+/// The server's cart and its products, through the SDK's app methods: `getProductsFromCart`
+/// (`GET products/cart`, what `cart.get` asks too) and `getProductInfo`. The demo starts the SDK the
+/// app's way, and on that core the `cart` and `products` namespaces answer `notInitialized`.
 struct ShopSDKCartRemote: ShopCartRemote {
 
     let sdk: PersonalizationSDK
 
     func cart(_ done: @escaping (Result<[(id: String, quantity: Int)], Error>) -> Void) {
-        sdk.cart.get { result in
+        sdk.getProductsFromCart { result in
             done(result.map { items in items.map { (id: $0.productId, quantity: $0.quantity) } }.mapError { $0 })
         }
     }
 
     func product(_ id: String, _ done: @escaping (ShopCartProduct?) -> Void) {
-        sdk.products.getInfo(itemId: id) { result in
+        sdk.getProductInfo(id: id) { result in
             switch result {
-            case .success(let product?):
+            case .success(let product) where !product.id.isEmpty:
                 done(product.cartProduct)
-            case .success(nil):
+            case .success:
                 done(nil)
             case .failure(let error):
                 print("[demo shop] the product \(id) of the server's cart did not load: \(error)")
@@ -143,17 +145,6 @@ extension Product {
             oldPrice: oldPrice, oldPriceFormatted: oldPriceFormatted,
             discount: discount, discountFormatted: discountFormatted, discountPercent: discountPercent,
             picture: resizedImageUrl, imageUrl: imageUrl, brand: brand, url: url, deeplink: deeplinkIos
-        ))
-    }
-}
-
-extension Rees46.Product {
-    var cartProduct: ShopCartProduct {
-        ShopProductMapper.cartProduct(ShopProductMapper.Fields(
-            id: id, name: name, price: price, priceFormatted: priceFormatted, currency: currency,
-            oldPrice: oldPrice, oldPriceFormatted: oldPriceFormatted,
-            discount: nil, discountFormatted: discountFormatted, discountPercent: discountPercent,
-            picture: picture, imageUrl: imageUrl, brand: brand, url: url, deeplink: deeplinkIos
         ))
     }
 }
