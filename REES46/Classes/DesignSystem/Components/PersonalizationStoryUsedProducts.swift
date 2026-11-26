@@ -157,6 +157,7 @@ public final class PersonalizationStoryUsedProducts: UIView {
             ? PersonalizationColor.backgroundCard
             : .clear
         toggle.text = isExpanded ? hideText : showText
-        toggle.iconEnd = isExpanded ? PersonalizationIcons.angleDown : PersonalizationIcons.angleUp
+        // Story/Used products button: `angle-large-up` у свёрнутого, `angle-large-down` у развёрнутого.
+        toggle.iconEnd = isExpanded ? PersonalizationIcons.angleLargeDown : PersonalizationIcons.angleLargeUp
     }
 }

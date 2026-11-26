@@ -810,12 +810,15 @@ final class PersonalizationStoriesV2Tests: XCTestCase {
         used.leadingView = PersonalizationStorySoundButton()
         laidOut(used, width: 402)
         XCTAssertEqual(used.frame.height, 64, accuracy: 0.5, "collapsed: the row only")
+        let toggle = { used.subviews.flatMap(\.subviews).flatMap(\.subviews).compactMap { $0 as? PersonalizationButton }.first }
+        XCTAssertEqual(toggle()?.iconEnd, PersonalizationIcons.angleLargeUp, "Story/Used products button")
 
         used.isExpanded = true
         host.layoutIfNeeded()
         XCTAssertGreaterThan(used.list.frame.height, 100, "the carousel has its cards' height")
         XCTAssertEqual(used.frame.height, 16 + used.list.frame.height + 16 + 64, accuracy: 0.5)
         XCTAssertEqual(used.backgroundColor, PersonalizationColor.backgroundCard)
+        XCTAssertEqual(toggle()?.iconEnd, PersonalizationIcons.angleLargeDown)
     }
 
     func testThePagePutsTheSlideUnderTheNavigation() {
