@@ -159,20 +159,22 @@ struct SearchAPIImpl: SearchAPI {
     /// The longest message the server takes.
     static let agentMessageLimit = 500
 
-    /// `GET api/v3/storefront/search/agent` on `appDomain`. An answer without a body has no session.
+    /// `GET api/v3/storefront/search/agent` on `appDomain`, the dialog in `payload`. The server always sends
+    /// a body; an answer without one is read, defensively, as a dialog without sessions.
     static func agentDialogRequest(sessionId: Int?, locations: [String]?) -> ApiRequest<Rees46.AgentDialogResponse> {
         var fields = CatalogQuery()
         fields.set("session_id", int: sessionId)
         fields.set("location", list: locations)
         var request = ApiRequest(method: .get, path: agentPath, query: fields.fields) { body in
-            try Readable<Rees46.AgentDialogResponse>.read(body.isEmpty ? Data("{}".utf8) : body)
+            body.isEmpty ? .empty : try Readable<Rees46.AgentDialogResponse>.read(body)
         }
         request.host = .app
         return request
     }
 
-    /// `POST api/v3/storefront/search/agent` on `appDomain`, a JSON body, read timeout 60 seconds. The
-    /// message is counted in characters as the server counts them, by Unicode scalars.
+    /// `POST api/v3/storefront/search/agent` on `appDomain`, a JSON body, the answer in `payload`, read
+    /// timeout 60 seconds. The message is counted in characters as the server counts them, by Unicode
+    /// scalars.
     static func agentRequest(message: String, sessionId: Int?, locations: [String]?) throws -> ApiRequest<Rees46.AgentResponse> {
         let text = try CatalogQuery.identifier(message, "message")
         guard text.unicodeScalars.count <= agentMessageLimit else {

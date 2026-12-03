@@ -38,14 +38,22 @@ final class AgentSearchPackageTests: XCTestCase {
     func test_a_message_without_an_id_has_none_and_never_zero() throws {
         let request = try SearchAPIImpl.agentRequest(message: "hi", sessionId: nil, locations: nil)
         for message in [#"{"role":"assistant"}"#, #"{"id":null}"#, #"{"id":""}"#, #"{"id":"x"}"#, #"{"id":true}"#, #"{"id":{}}"#] {
-            let answer = try request.decode(Data(#"{"session":{"id":13},"message":\#(message)}"#.utf8))
+            let answer = try request.decode(Data(#"{"status":"success","payload":{"session":{"id":13},"message":\#(message)}}"#.utf8))
             XCTAssertNil(answer.message.id, message)
         }
         let dialog = SearchAPIImpl.agentDialogRequest(sessionId: nil, locations: nil)
-        let history = try dialog.decode(Data(#"{"session":{"id":13,"messages":[{"role":"user","content":"a"},{"id":7}]}}"#.utf8))
+        let history = try dialog.decode(Data(#"{"status":"success","payload":{"session":{"id":13,"messages":[{"role":"user","content":"a"},{"id":7}]}}}"#.utf8))
         XCTAssertEqual(history.session?.messages.map(\.id), [nil, 7])
-        XCTAssertEqual(try request.decode(Data(#"{"session":{"id":13},"message":{"id":0}}"#.utf8)).message.id, 0, "the server's own 0 stays")
-        XCTAssertEqual(try request.decode(Data(#"{"session":{"id":13},"message":{"id":"3000000012"}}"#.utf8)).message.id, 3_000_000_012)
+        XCTAssertEqual(try request.decode(Data(#"{"status":"success","payload":{"session":{"id":13},"message":{"id":0}}}"#.utf8)).message.id, 0, "the server's own 0 stays")
+        XCTAssertEqual(try request.decode(Data(#"{"status":"success","payload":{"session":{"id":13},"message":{"id":"3000000012"}}}"#.utf8)).message.id, 3_000_000_012)
+    }
+
+    func test_the_answers_are_read_from_payload() throws {
+        let request = try SearchAPIImpl.agentRequest(message: "hi", sessionId: nil, locations: nil)
+        XCTAssertThrowsError(try request.decode(Data(#"{"session":{"id":13},"message":{"id":1}}"#.utf8)), "no payload")
+        let dialog = SearchAPIImpl.agentDialogRequest(sessionId: nil, locations: nil)
+        XCTAssertThrowsError(try dialog.decode(Data(#"{"sessions":[],"session":null}"#.utf8)), "no payload")
+        XCTAssertEqual(try dialog.decode(Data()), Rees46.AgentDialogResponse(sessions: [], session: nil), "no body, no session")
     }
 
     func test_the_switch_of_the_agent_follows_blank_mode() {

@@ -14,6 +14,7 @@
 
 ### Behaviour changes
 
+* The search agent (`search.agentDialog`, `search.agent`) reads the server's common API v3 answer, `{"status": "success", "payload": {…}}`; an answer without `payload` is `decoding`. The SDK needs the server of the same release.
 * A popup whose position is missing or not one of `centered`, `fixed_bottom`, `top` is shown fullscreen, as on Android; it used to come out centred. Every way of closing it reports the dismissal once.
 
 ### Fixes
