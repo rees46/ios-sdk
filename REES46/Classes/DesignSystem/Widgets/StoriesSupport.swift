@@ -93,6 +93,9 @@ extension PersonalizationStory {
             shareable: StoriesJSON.bool(json["shareable"]) ?? true,
             shareUrl: StoriesJSON.string(json["share_url"])
         )
+        // Состояние посетителя ленты v3: реакция и избранное.
+        reaction = StoriesJSON.string(json["reaction"]).flatMap(Reaction.init(rawValue:))
+        favorite = StoriesJSON.bool(json["favorite"]) ?? false
     }
 }
 
@@ -493,17 +496,33 @@ enum StoriesBlockLoader {
         v3Domain: String?,
         completion: @escaping (Result<[PersonalizationStory], SdkError>) -> Void
     ) {
+        loadFeed(sdk: sdk, code: code, v3Domain: v3Domain) { completion($0.map(\.stories)) }
+    }
+
+    /// Лента целиком: сторис и, у API v3, настройки темы блока.
+    static func loadFeed(
+        sdk: PersonalizationSDK,
+        code: String,
+        v3Domain: String?,
+        completion: @escaping (Result<StoriesFeed, SdkError>) -> Void
+    ) {
         if let v3Domain {
             return StoriesApiV3(domain: v3Domain).feed(sdk: sdk, code: code, completion: completion)
         }
         sdk.sessionQueue.addOperation {
             let params = [SdkConstants.shopId: sdk.shopId, SdkConstants.did: sdk.deviceId]
             sdk.getRequest(path: "stories/\(code)", params: params, false) { result in
-                let mapped = result.map { PersonalizationStory.list(json: $0) }
+                let mapped = result.map { StoriesFeed(stories: PersonalizationStory.list(json: $0), settings: nil) }
                 MainThread.run { completion(mapped) }
             }
         }
     }
+}
+
+/// Лента блока: сторис и настройки темы (`settings` ленты v3; у старого API — `nil`).
+struct StoriesFeed {
+    let stories: [PersonalizationStory]
+    let settings: PersonalizationStoriesSettings?
 }
 
 // MARK: - Сессия просмотра
@@ -549,10 +568,24 @@ final class StoriesSession {
     /// закрывает его перед показом своего.
     static weak var openViewer: PersonalizationStoriesViewController?
 
+    /// Настройки темы ленты v3 (`settings`); у старого API — `nil`.
+    var settings: PersonalizationStoriesSettings?
+    /// Просмотрщик этой сессии: доля показанного слайда для `view_time`.
+    private weak var viewer: PersonalizationStoriesViewController?
+    /// Кампания открыта — `preview_click` ушёл (или открыта ссылкой «Поделиться», там его нет).
+    private var opened = false
+    /// Время на слайде (`view_time`) — только у ленты v3; заводит `makeViewer`.
+    private(set) var viewTimer: StoriesViewTimer?
+    private var observers: [NSObjectProtocol] = []
+
     init(sdk: PersonalizationSDK?, code: String, v3Domain: String? = nil) {
         self.sdk = sdk
         self.code = code
         self.v3 = v3Domain.map { StoriesApiV3(domain: $0) }
+    }
+
+    deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
     }
 
     var seenState: StoriesSeenState {
@@ -610,7 +643,18 @@ final class StoriesSession {
         } else {
             viewer.startSlide = { seen.startSlide($0) }
         }
+        self.viewer = viewer
+        // Открыта ссылкой «Поделиться» — `shared_open` вместо `preview_click`.
+        opened = link != nil
+        if v3 != nil { startViewTimer() }
         viewer.onSlideView = { [self] story, slide in slideShown(story, slide) }
+        viewer.onStoryComplete = { [self] story in
+            if let last = story.slides.last { track(.complete, story, last) }
+        }
+        viewer.onDismiss = { [self] story, slide in
+            viewTimer?.stop()
+            track(.close, story, slide)
+        }
         viewer.onButtonTap = { [self, weak viewer] story, slide, button in buttonTapped(story, slide, button, in: viewer) }
         viewer.onHeaderTap = { [self, weak viewer] story, slide, header in headerTapped(story, slide, header, in: viewer) }
         viewer.onProductTap = { [self, weak viewer] story, slide, offer in productTapped(story, slide, offer, in: viewer) }
@@ -636,7 +680,15 @@ final class StoriesSession {
     }
 
     func slideShown(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
+        // Прежний слайд ушёл — сначала его время, как в вебе; доля — с полосы прогресса, пока она его.
+        viewTimer?.finish()
+        // Открытие кампании — тапом по превью или программно: слайд, с которого она открылась.
+        if !opened {
+            opened = true
+            track(.previewClick, story, slide)
+        }
         track(.view, story, slide)
+        viewTimer?.start(story, slide) { [weak self] in Double(self?.viewer?.slideProgress ?? 0) * 100 }
         if v3 != nil {
             progress.shown(slide, of: story)
         } else {
@@ -655,24 +707,66 @@ final class StoriesSession {
         track(.click, story, slide, params: ["url": url as Any, "product_id": productId as Any])
     }
 
-    /// Событие слайда: в API v3, если лента оттуда, иначе — `view` и `click` старым трекингом.
-    /// Слушатели событий SDK получают его при любом API, как в вебе: оно о посетителе, а не о сервере.
-    func track(_ event: StoriesApiV3.Event, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide, params: [String: Any] = [:]) {
+    /// Событие слайда: в API v3, если лента оттуда, иначе — `view` и `click` старым трекингом
+    /// (остальных событий старый API не знает). Слушатели событий SDK получают его при любом API,
+    /// как в вебе: оно о посетителе, а не о сервере. `params` — слушателям, `fields` — серверу.
+    func track(
+        _ event: StoriesApiV3.Event,
+        _ story: PersonalizationStory,
+        _ slide: PersonalizationStorySlide,
+        params: [String: Any] = [:],
+        fields: [String: Any] = [:]
+    ) {
         guard let sdk else { return }
         sdk.sdkEvents.emitStories(event.rawValue, code: code, storyId: story.id, slideId: slide.id, params: params)
         if let v3 {
             if event == .view || event == .click, !code.isEmpty {
                 sdk.trackingSourceStore.store(type: TrackingSourceType.stories.rawValue, code: code)
             }
-            v3.track(sdk: sdk, code: code, event: event, storyId: story.id, slideId: slide.id)
+            v3.track(sdk: sdk, code: code, event: event, storyId: story.id, slideId: slide.id, fields: fields)
             return
         }
         guard Self.isTrackable(story.id), Self.isTrackable(slide.id) else { return }
         switch event {
         case .view: sdk.tracking.storyView(storyId: story.id, slideId: slide.id, code: code)
         case .click: sdk.tracking.storyClick(storyId: story.id, slideId: slide.id, code: code)
-        case .share, .sharedOpen: break
+        default: break
         }
+    }
+
+    /// Время на слайде: `view_time` с `duration` (мс) и `progress` (%) — серверу и слушателям
+    /// (`slide_time`). Уход приложения в фон отправляет слайд сразу, возврат начинает отсчёт заново.
+    private func startViewTimer() {
+        guard viewTimer == nil else { return }
+        viewTimer = StoriesViewTimer { [weak self] story, slide, duration, progress in
+            let fields: [String: Any] = ["duration": duration, "progress": progress]
+            self?.track(.viewTime, story, slide, params: fields, fields: fields)
+        }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.viewTimer?.suspend()
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.viewTimer?.resume()
+            }
+        ]
+    }
+
+    /// Реакция на кампанию: `like`, `dislike` или `nil` — `unlike`, на слайд на экране.
+    func setReaction(_ reaction: PersonalizationStory.Reaction?, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
+        let event: StoriesApiV3.Event
+        switch reaction {
+        case .like?: event = .like
+        case .dislike?: event = .dislike
+        case nil: event = .unlike
+        }
+        track(event, story, slide)
+    }
+
+    /// Кампания в избранное (`favorite`) или из него (`unfavorite`), на слайд на экране.
+    func setFavorite(_ favorite: Bool, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
+        track(favorite ? .favorite : .unfavorite, story, slide)
     }
 
     /// Кнопка слайда: ссылка кнопки, у товарного слайда без неё — ссылка товара.
@@ -758,5 +852,74 @@ final class StoriesSession {
     func open(_ link: String) {
         guard let url = URL(string: link), delegate?.shouldOpenLinkBySdk(url: link) ?? true else { return }
         openURL(url)
+    }
+}
+
+// MARK: - Время на слайде
+
+/// Время на слайде для `view_time`, как `ViewTimer` веба: сколько слайд был на экране (`duration`,
+/// мс, 0–3 600 000) и какая его доля показана (`progress`, %, 0–100). Считается один слайд: старт
+/// следующего отправляет прежний. Уход в фон отправляет слайд сразу, возврат считает его заново.
+final class StoriesViewTimer {
+
+    /// Дольше сервер не принимает: приложение оставили открытым.
+    static let maxDuration = 3_600_000
+
+    typealias Send = (_ story: PersonalizationStory, _ slide: PersonalizationStorySlide, _ duration: Int, _ progress: Int) -> Void
+
+    private struct Timing {
+        let story: PersonalizationStory
+        let slide: PersonalizationStorySlide
+        /// Текущая доля слайда, %.
+        let progress: () -> Double
+    }
+
+    private var current: (timing: Timing, startedAt: TimeInterval)?
+    private var suspended: Timing?
+    private let send: Send
+    private let now: () -> TimeInterval
+
+    /// - Parameter now: часы в секундах, монотонные; подменяются в тестах.
+    init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }, send: @escaping Send) {
+        self.now = now
+        self.send = send
+    }
+
+    /// Слайд на экране: прежний отправлен.
+    func start(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide, progress: @escaping () -> Double) {
+        finish()
+        suspended = nil
+        current = (Timing(story: story, slide: slide, progress: progress), now())
+    }
+
+    /// Отправить слайд и больше его не считать.
+    func finish() {
+        guard let current else { return }
+        self.current = nil
+        let elapsed = ((now() - current.startedAt) * 1000).rounded()
+        let duration = elapsed.isFinite ? Int(min(max(elapsed, 0), Double(Self.maxDuration))) : 0
+        let share = current.timing.progress().rounded()
+        let progress = share.isFinite ? Int(min(max(share, 0), 100)) : 0
+        send(current.timing.story, current.timing.slide, duration, progress)
+    }
+
+    /// Просмотрщик закрыт: до следующего слайда ничего не считается.
+    func stop() {
+        finish()
+        suspended = nil
+    }
+
+    /// Приложение ушло в фон: слайд отправлен сразу, после возврата считается заново.
+    func suspend() {
+        guard let timing = current?.timing else { return }
+        finish()
+        suspended = timing
+    }
+
+    /// Приложение вернулось.
+    func resume() {
+        guard let timing = suspended else { return }
+        suspended = nil
+        current = (timing, now())
     }
 }

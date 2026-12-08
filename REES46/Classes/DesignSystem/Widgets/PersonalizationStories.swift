@@ -97,6 +97,9 @@ public final class PersonalizationStories: UIView {
     /// Сторис загруженного блока.
     public private(set) var stories: [PersonalizationStory] = []
 
+    /// Настройки темы загруженной ленты API v3 (`settings`); у старого API и до загрузки — `nil`.
+    public private(set) var settings: PersonalizationStoriesSettings?
+
     /// Сколько ждать блок, прежде чем сдаться.
     public static let loadTimeout: TimeInterval = 15
 
@@ -270,13 +273,14 @@ extension PersonalizationStories {
         let seq = requestSeq
         let code = self.code
         let v3Domain = Self.v3Domain(apiV3Domain)
-        StoriesBlockLoader.load(sdk: sdk, code: code, v3Domain: v3Domain) { [weak self] result in
+        StoriesBlockLoader.loadFeed(sdk: sdk, code: code, v3Domain: v3Domain) { [weak self] result in
             guard let self, seq == self.requestSeq else { return }
             switch result {
-            case .success(let stories):
+            case .success(let feed):
                 self.loadedV3Domain = v3Domain
                 self.progress = StoriesFeedProgress()
-                self.loaded(stories)
+                self.settings = feed.settings
+                self.loaded(feed.stories)
             case .failure(let error):
                 self.fail(error)
             }
@@ -319,6 +323,7 @@ extension PersonalizationStories {
         requestSeq += 1
         pendingOpen = nil
         stories = []
+        settings = nil
         renderBar()
         bar.isLoading = false
         setCollapsed(true)
@@ -363,6 +368,7 @@ extension PersonalizationStories {
         }
         guard let host = hostViewController ?? personalizationNearestViewController else { return }
         let session = StoriesSession(sdk: sdk, code: code, v3Domain: loadedV3Domain)
+        session.settings = settings
         session.delegate = communicationDelegate
         session.texts = texts
         session.imageLoader = imageLoader
@@ -386,6 +392,41 @@ extension PersonalizationStories {
         }
         guard let index = stories.firstIndex(where: { $0.id == storyId }) else { return }
         open(at: index)
+    }
+
+    /// Реакция посетителя на кампанию `storyId`: `like`, `dislike` или `nil` — снять. Меняет
+    /// `reaction` кампании в `stories` и в открытом просмотрщике и отправляет событие API v3
+    /// (`like`, `dislike`, `unlike`; слушателям SDK — тоже) на слайд на экране, а без него — на
+    /// `slideId` или слайд старта кампании. Кампании нет в ленте — ничего.
+    public func setReaction(_ reaction: PersonalizationStory.Reaction?, storyId: String, slideId: String? = nil) {
+        updateCampaign(storyId, slideId: slideId, { $0.reaction = reaction }) { session, story, slide in
+            session.setReaction(reaction, story, slide)
+        }
+    }
+
+    /// Кампания `storyId` в избранное посетителя (`true`) или из него: как `setReaction`, событие —
+    /// `favorite` или `unfavorite`.
+    public func setFavorite(_ favorite: Bool, storyId: String, slideId: String? = nil) {
+        updateCampaign(storyId, slideId: slideId, { $0.favorite = favorite }) { session, story, slide in
+            session.setFavorite(favorite, story, slide)
+        }
+    }
+
+    private func updateCampaign(
+        _ storyId: String,
+        slideId: String?,
+        _ change: (inout PersonalizationStory) -> Void,
+        send: (StoriesSession, PersonalizationStory, PersonalizationStorySlide) -> Void
+    ) {
+        guard let index = stories.firstIndex(where: { $0.id == storyId }) else { return }
+        change(&stories[index])
+        viewer?.updateStory(storyId, change)
+        let story = stories[index]
+        let start = story.slides.indices.contains(story.startPosition) ? story.slides[story.startPosition] : story.slides.first
+        guard let slide = viewer?.currentSlide(ofStory: storyId)
+            ?? slideId.flatMap({ id in story.slides.first { $0.id == id } })
+            ?? start else { return }
+        send(StoriesSession(sdk: sdk, code: code, v3Domain: loadedV3Domain), story, slide)
     }
 
     /// Пауза открытого просмотрщика: отсчёт и видео стоят до `resume()`. Без открытого
@@ -476,14 +517,16 @@ extension PersonalizationStories {
             sdk: sdk,
             shopId: shopId,
             what: "the block \(code)",
-            request: { StoriesBlockLoader.load(sdk: $0, code: code, v3Domain: v3Domain, completion: $1) },
+            request: { StoriesBlockLoader.loadFeed(sdk: $0, code: code, v3Domain: v3Domain, completion: $1) },
             onError: { onError?($0) }
-        ) { resolved, stories in awaitPresenter(presenter, until: deadline) { host in
+        ) { resolved, feed in awaitPresenter(presenter, until: deadline) { host in
+            let stories = feed.stories
             guard let host else {
                 onError?(.custom(error: "Stories: nothing to present the viewer from"))
                 return
             }
             let session = StoriesSession(sdk: resolved, code: code, v3Domain: v3Domain)
+            session.settings = feed.settings
             session.delegate = communicationDelegate
             session.texts = texts
             session.imageLoader = imageLoader
@@ -551,20 +594,21 @@ extension PersonalizationStories {
                 release()
                 onError?(error)
             }
-        ) { resolved, stories in awaitPresenter(presenter, until: deadline) { host in
+        ) { resolved, feed in awaitPresenter(presenter, until: deadline) { host in
             guard let host else {
                 release()
                 onError?(.custom(error: "Stories: nothing to present the viewer from"))
                 return
             }
             let session = StoriesSession(sdk: resolved, code: link.code, v3Domain: v3Domain)
+            session.settings = feed.settings
             session.delegate = communicationDelegate
             session.texts = texts
             session.imageLoader = imageLoader
             session.shareUrlTransform = shareUrlTransform
             session.pollTransport = pollTransport
             let other = StoriesSession.openViewer
-            let viewer = session.makeViewer(stories: stories, startIndex: 0, link: link)
+            let viewer = session.makeViewer(stories: feed.stories, startIndex: 0, link: link)
             // Показывать нечего — показ кончился, не начавшись: пустой просмотрщик не показывается.
             guard viewer.prepareStart() else {
                 // Как веб: ссылку открыли — `shared_open` уходит, хоть показывать и нечего.
@@ -635,9 +679,9 @@ extension PersonalizationStories {
         sdk: PersonalizationSDK?,
         shopId: String?,
         what: String,
-        request: (PersonalizationSDK, @escaping (Result<[PersonalizationStory], SdkError>) -> Void) -> Void,
+        request: (PersonalizationSDK, @escaping (Result<StoriesFeed, SdkError>) -> Void) -> Void,
         onError: @escaping (SdkError) -> Void,
-        onLoaded: @escaping (PersonalizationSDK, [PersonalizationStory]) -> Void
+        onLoaded: @escaping (PersonalizationSDK, StoriesFeed) -> Void
     ) {
         let resolved: PersonalizationSDK
         do {
@@ -659,10 +703,10 @@ extension PersonalizationStories {
             switch result {
             case .failure(let error):
                 onError(error)
-            case .success(let stories) where stories.isEmpty:
+            case .success(let feed) where feed.stories.isEmpty:
                 onError(.custom(error: "Stories: \(what) has no stories"))
-            case .success(let stories):
-                onLoaded(resolved, stories)
+            case .success(let feed):
+                onLoaded(resolved, feed)
             }
         }
     }

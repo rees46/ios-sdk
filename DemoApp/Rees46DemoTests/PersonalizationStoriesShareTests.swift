@@ -241,7 +241,8 @@ final class PersonalizationStoriesShareTests: XCTestCase {
 
     func testAV3SessionSendsEveryEventEvenForVirtualSlidesAndKeepsTheSource() {
         let sent = expectation(description: "events")
-        sent.expectedFulfillmentCount = 4
+        // The first slide shown opens the campaign: `preview_click` goes before its `view`.
+        sent.expectedFulfillmentCount = 5
         let requests = capture { _ in
             sent.fulfill()
             return (Data("{}".utf8), 200)
@@ -258,7 +259,7 @@ final class PersonalizationStoriesShareTests: XCTestCase {
         wait(for: [sent], timeout: 5)
 
         let all = requests()
-        XCTAssertEqual(Set(all.compactMap { body($0)["event"] as? String }), ["view", "click", "share", "shared_open"])
+        XCTAssertEqual(Set(all.compactMap { body($0)["event"] as? String }), ["preview_click", "view", "click", "share", "shared_open"])
         for request in all {
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.absoluteString, "https://app.test/api/v3/storefront/stories/block/events")

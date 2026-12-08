@@ -130,7 +130,7 @@ public struct PersonalizationStoriesTexts {
 public final class PersonalizationStoriesViewController: UIViewController {
 
     /// Сторис со слайдами: пустые отбрасываются при создании.
-    public let stories: [PersonalizationStory]
+    public internal(set) var stories: [PersonalizationStory]
 
     /// Индекс сторис на экране.
     public var currentIndex: Int { state.story }
@@ -197,6 +197,18 @@ public final class PersonalizationStoriesViewController: UIViewController {
     /// Из сторис ушли вперёд: досмотрели последний слайд (`throughEnd`) — к следующей сторис или
     /// закрытию — или свайпнули к следующей. Лента v3 по нему считает сторис просмотренной.
     var onStoryLeftForward: ((PersonalizationStory, _ throughEnd: Bool) -> Void)?
+
+    /// Досмотрен последний слайд сторис — таймером, тапом «вперёд» или концом ролика (`complete`
+    /// API v3). Свайп на следующую сторис — не досмотр.
+    var onStoryComplete: ((PersonalizationStory) -> Void)?
+
+    /// Просмотрщик закрывается со слайдом на экране (`close` API v3): крестиком, свайпом, после
+    /// последнего слайда, перед переходом по ссылке или убранный хостом.
+    var onDismiss: ((PersonalizationStory, PersonalizationStorySlide) -> Void)?
+
+    /// Доля показанного текущего слайда, 0…1, как у полосы прогресса (`view_time`). Новый слайд
+    /// начинается с нуля сразу после `onSlideView`: в нём прежний слайд ещё со своей долей.
+    private(set) var slideProgress: CGFloat = 0
 
     /// Выбор звука этого просмотрщика: общий на весь запуск (старая лента, данные хоста) или
     /// свой у ленты v3, сохранённый кнопкой в разделе магазина (`StoriesSession`).
@@ -409,6 +421,7 @@ extension PersonalizationStoriesViewController {
         stopClock()
         activePage?.slideView?.pause()
         if hasAppeared { PersonalizationStoryAudio.shared.end(choice: muteChoice) }
+        if hasAppeared, let page = activePage, let slide = page.currentSlide { onDismiss?(page.story, slide) }
         onClose?()
     }
 
@@ -431,6 +444,19 @@ extension PersonalizationStoriesViewController {
     public func open(storyId: String) {
         guard let index = stories.firstIndex(where: { $0.id == storyId }) else { return }
         open(at: index)
+    }
+
+    /// Кампания `id` изменилась (реакция, избранное): у просмотрщика и его страниц — новая.
+    func updateStory(_ id: String, _ change: (inout PersonalizationStory) -> Void) {
+        guard let index = stories.firstIndex(where: { $0.id == id }) else { return }
+        change(&stories[index])
+        pages[index]?.story = stories[index]
+    }
+
+    /// Слайд кампании `id` на экране; кампания не на экране — `nil`.
+    func currentSlide(ofStory id: String) -> PersonalizationStorySlide? {
+        guard let page = activePage, page.story.id == id else { return nil }
+        return page.currentSlide
     }
 
     /// Пауза от хоста: отсчёт и видео стоят до `resume()`.
@@ -584,6 +610,7 @@ extension PersonalizationStoriesViewController {
             slideBecameCurrent()
         case .showStory(let index, let forward):
             if forward {
+                onStoryComplete?(page.story)
                 onStoryLeftForward?(page.story, true)
                 // Сторис, где показывать нечего, проходятся и досмотрены; дальше нечего — закрыть.
                 guard let target = passStories(from: index) else { return close() }
@@ -601,8 +628,10 @@ extension PersonalizationStoriesViewController {
             // Слайд v3 показан снова — снова `view`: повторы склеивает сервер, как у веба.
             // Старая лента шлёт как раньше.
             if let slide = page.currentSlide, slide.isV3 { onSlideView?(page.story, slide) }
+            slideProgress = 0
         case .close:
             // Досмотрен последний слайд последней сторис.
+            onStoryComplete?(page.story)
             onStoryLeftForward?(page.story, true)
             close()
         case .closeFromStart:
@@ -644,6 +673,7 @@ extension PersonalizationStoriesViewController {
         guard let page = activePage, let slide = page.currentSlide else { return }
         page.slideView?.setRetryVisible(false)
         onSlideView?(page.story, slide)
+        slideProgress = 0
         prefetch(after: page)
         sync()
     }
@@ -731,6 +761,7 @@ extension PersonalizationStoriesViewController {
         page.navigation.progress.progress = videoClock
             ? (slideView.videoProgress ?? 0)
             : state.progress(duration: duration)
+        slideProgress = page.navigation.progress.progress
         apply(command)
     }
 
@@ -1042,7 +1073,7 @@ private final class DisplayLinkProxy: NSObject {
 /// слайда уходят просмотрщику, он и говорит, какой слайд показать.
 final class PersonalizationStoryPageViewController: UIViewController, UIGestureRecognizerDelegate {
 
-    let story: PersonalizationStory
+    var story: PersonalizationStory
     let storyIndex: Int
     private(set) var slideIndex: Int
     let navigation = PersonalizationStoryNavigation()

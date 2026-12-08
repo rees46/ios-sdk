@@ -179,7 +179,7 @@ final class SdkEventsTests: XCTestCase {
 
     private let story = PersonalizationStory(id: "5", name: "S", slides: [PersonalizationStorySlide(id: "11", kind: .image)])
 
-    func test_stories_events_go_to_the_listener_with_the_block_and_the_slide() throws {
+    func test_stories_events_go_to_the_listener_with_the_block_and_the_slide() {
         let recorder = Recorder()
         sdk.addEventListener(recorder, source: .stories)
         let session = StoriesSession(sdk: sdk, code: "block", v3Domain: "app.test")
@@ -193,18 +193,18 @@ final class SdkEventsTests: XCTestCase {
         session.buttonTapped(story, slide, PersonalizationStorySlide.Button(title: "Go", link: "https://shop.test/go"), in: nil)
         session.headerTapped(story, slide, PersonalizationStorySlide.Header(title: "H"), in: nil)
 
-        XCTAssertEqual(recorder.types, ["slide_view", "share", "shared_open", "click", "click", "click"])
-        let view = try XCTUnwrap(recorder.events.first)
+        XCTAssertEqual(recorder.types, ["campaign_open", "slide_view", "share", "shared_open", "click", "click", "click"])
+        let view = recorder.events[1]
         XCTAssertEqual(view.source, .stories)
         XCTAssertEqual(view.blockId, "block")
         XCTAssertEqual(view.campaignId, "5")
         XCTAssertEqual(view.slideId, "11")
         XCTAssertTrue(view.params.isEmpty)
-        XCTAssertEqual(recorder.events[3].params["url"] as? String, "https://shop.test/p1")
-        XCTAssertEqual(recorder.events[3].params["product_id"] as? String, "p1")
-        XCTAssertEqual(recorder.events[4].params["url"] as? String, "https://shop.test/go")
-        XCTAssertNil(recorder.events[4].params["product_id"])
-        XCTAssertTrue(recorder.events[5].params.isEmpty, "a header without a link")
+        XCTAssertEqual(recorder.events[4].params["url"] as? String, "https://shop.test/p1")
+        XCTAssertEqual(recorder.events[4].params["product_id"] as? String, "p1")
+        XCTAssertEqual(recorder.events[5].params["url"] as? String, "https://shop.test/go")
+        XCTAssertNil(recorder.events[5].params["product_id"])
+        XCTAssertTrue(recorder.events[6].params.isEmpty, "a header without a link")
     }
 
     func test_the_old_api_passes_its_events_to_the_listener_too() {
@@ -212,7 +212,7 @@ final class SdkEventsTests: XCTestCase {
         sdk.addEventListener(recorder)
         let session = StoriesSession(sdk: sdk, code: "block")
         session.slideShown(story, story.slides[0])
-        XCTAssertEqual(recorder.types, ["slide_view"], "the event is about the visitor, not the server")
+        XCTAssertEqual(recorder.types, ["campaign_open", "slide_view"], "the events are about the visitor, not the server")
     }
 
     // MARK: - Poll answers

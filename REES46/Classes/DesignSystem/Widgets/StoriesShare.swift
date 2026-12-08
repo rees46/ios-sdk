@@ -113,9 +113,14 @@ struct StoriesApiV3 {
         }
     }
 
+    /// События сторис API v3. `view_time` несёт `duration` (мс) и `progress` (%) — без них 400.
     enum Event: String {
         case view, click, share
         case sharedOpen = "shared_open"
+        case previewClick = "preview_click"
+        case complete, close
+        case viewTime = "view_time"
+        case like, dislike, unlike, favorite, unfavorite
     }
 
     /// Хост без схемы, как `apiDomain` SDK, например `app.rees46.ru`.
@@ -212,19 +217,22 @@ struct StoriesApiV3 {
 
     // MARK: - Запросы
 
-    /// Лента блока: `payload` разбирается тем же разбором, что старая лента. Ответ — на главной очереди.
-    func feed(sdk: PersonalizationSDK, code: String, completion: @escaping (Result<[PersonalizationStory], SdkError>) -> Void) {
+    /// Лента блока: `payload` разбирается тем же разбором, что старая лента, и настройки темы
+    /// (`settings`, `saved_count`). Ответ — на главной очереди.
+    func feed(sdk: PersonalizationSDK, code: String, completion: @escaping (Result<StoriesFeed, SdkError>) -> Void) {
         get(sdk: sdk, url: { feedURL(code: code, identity: $0) }) { result in
-            let stories = result.map { PersonalizationStory.list(json: $0, v3: true) }
-            MainThread.run { completion(stories) }
+            let feed = result.map { StoriesFeed(stories: PersonalizationStory.list(json: $0, v3: true), settings: PersonalizationStoriesSettings(payload: $0)) }
+            MainThread.run { completion(feed) }
         }
     }
 
     /// Одна кампания по ссылке; `start_position` её сторис — слайд ссылки. Ответ — на главной очереди.
-    func story(sdk: PersonalizationSDK, link: StoriesShareLink, completion: @escaping (Result<[PersonalizationStory], SdkError>) -> Void) {
+    func story(sdk: PersonalizationSDK, link: StoriesShareLink, completion: @escaping (Result<StoriesFeed, SdkError>) -> Void) {
         get(sdk: sdk, url: { storyURL(link, identity: $0) }) { result in
-            let stories = result.flatMap { Self.story(payload: $0) }
-            MainThread.run { completion(stories) }
+            let feed = result.flatMap { payload in
+                Self.story(payload: payload).map { StoriesFeed(stories: $0, settings: PersonalizationStoriesSettings(payload: payload)) }
+            }
+            MainThread.run { completion(feed) }
         }
     }
 

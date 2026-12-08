@@ -21,6 +21,16 @@ public struct PersonalizationStory {
     /// Ссылка кампании для «Поделиться» (`share_url`, API v3) — у слайдов без своей.
     public let shareUrl: String?
 
+    /// Реакция посетителя на кампанию (API v3): одна на кампанию.
+    public enum Reaction: String {
+        case like, dislike
+    }
+
+    /// Реакция посетителя (`reaction` ленты v3); `nil` — нет. Меняет `PersonalizationStories.setReaction`.
+    public internal(set) var reaction: Reaction?
+    /// Кампания в избранном посетителя (`favorite` ленты v3). Меняет `PersonalizationStories.setFavorite`.
+    public internal(set) var favorite = false
+
     public init(
         id: String,
         name: String,

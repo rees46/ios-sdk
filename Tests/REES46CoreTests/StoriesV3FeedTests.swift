@@ -111,7 +111,8 @@ final class StoriesV3FeedTests: XCTestCase {
         }
         let pending = expectation(description: "the feed is held while the view is in flight")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            XCTAssertEqual(server.paths, ["POST /api/v3/storefront/stories/onboarding/events"])
+            XCTAssertFalse(server.paths.isEmpty)
+            XCTAssertEqual(Set(server.paths), ["POST /api/v3/storefront/stories/onboarding/events"], "no GET yet")
             server.release()
             pending.fulfill()
         }
