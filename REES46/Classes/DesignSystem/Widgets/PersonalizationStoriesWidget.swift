@@ -59,11 +59,11 @@ public struct PersonalizationStoriesWidget: UIViewRepresentable {
     public var shopId: String?
     public var sdk: PersonalizationSDK?
     /// Хост API v3, как у `PersonalizationStories`; по умолчанию — глобальный, `nil` — старый API.
-    @_spi(PersonalizationV3) public var apiV3Domain: String?
+    public var apiV3Domain: String?
     public var texts: PersonalizationStoriesTexts
     public var imageLoader: ((UIImageView, String) -> Void)?
     /// Ссылка слайда перед окном «Поделиться»; `nil` — как есть.
-    @_spi(PersonalizationV3) public var shareUrlTransform: ((String) -> String)?
+    public var shareUrlTransform: ((String) -> String)?
     public weak var communicationDelegate: StoriesCommunicationProtocol?
     public var controller: PersonalizationStoriesController?
     public var onError: ((SdkError) -> Void)?
@@ -96,7 +96,7 @@ public struct PersonalizationStoriesWidget: UIViewRepresentable {
     }
 
     /// То же на API v3: `apiV3Domain` и `shareUrlTransform` — как у `PersonalizationStories`.
-    @_spi(PersonalizationV3) public init(
+    public init(
         code: String,
         shopId: String? = nil,
         sdk: PersonalizationSDK? = nil,

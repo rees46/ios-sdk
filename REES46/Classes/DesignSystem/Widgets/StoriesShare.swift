@@ -124,6 +124,14 @@ struct StoriesApiV3 {
     /// Сколько ждать `did`, пока SDK инициализируется.
     static var deviceIdTimeout: TimeInterval = 15
 
+    /// События, отправленные и ещё не отвеченные сервером. Лента и кампания по ссылке ждут их
+    /// (`eventsWait`): иначе `show` сразу после просмотра последнего слайда успевает к серверу
+    /// раньше `view`, и правило блока «Просмотрен слайд сторис — Нет» ещё не видит просмотр.
+    static let eventsInFlight = DispatchGroup()
+
+    /// Сколько GET ленты ждёт событий в полёте, прежде чем идти без них.
+    static var eventsWait: TimeInterval = 3
+
     /// Отправка запроса — сессией SDK без cookies (`SdkURLSession`); подменяется в тестах.
     static var transport: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void = { request, completion in
         SdkURLSession.shared.dataTask(with: request, completionHandler: completion).resume()
@@ -220,12 +228,25 @@ struct StoriesApiV3 {
         }
     }
 
-    /// Событие `POST …/events`. Ответ не ждём: событие — не повод мешать просмотру.
-    func track(sdk: PersonalizationSDK, code: String, event: Event, storyId: String, slideId: String) {
+    /// Событие `POST …/events`. Ответ не ждём: событие — не повод мешать просмотру. Пока оно в
+    /// полёте, следующий GET ленты его ждёт (`eventsInFlight`).
+    func track(
+        sdk: PersonalizationSDK,
+        code: String,
+        event: Event,
+        storyId: String,
+        slideId: String,
+        fields: [String: Any] = [:]
+    ) {
         // Built on the session queue: the session of the moment, renewed first when it ended.
-        let body = { did in Self.eventBody(identity: .current(sdk: sdk, did: did), event: event, storyId: storyId, slideId: slideId) }
+        let body = { did in
+            Self.eventBody(identity: .current(sdk: sdk, did: did), event: event, storyId: storyId, slideId: slideId)
+                .merging(fields) { own, _ in own }
+        }
         let shopId = sdk.shopId
+        Self.eventsInFlight.enter()
         post(sdk: sdk, url: eventsURL(code: code), body: body) { _, response, error in
+            defer { Self.eventsInFlight.leave() }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if error != nil || !(200..<300).contains(status) {
                 // The kind of the error or the HTTP code: an error's text repeats the URL and its query.
@@ -267,6 +288,8 @@ struct StoriesApiV3 {
             guard let did = Self.awaitDeviceId(sdk) else {
                 return completion(.failure(.custom(error: "Stories v3: no did, the SDK is not initialized")))
             }
+            // Просмотры, отправленные до запроса, — сначала на сервер: правила блока их учитывают.
+            _ = Self.eventsInFlight.wait(timeout: .now() + Self.eventsWait)
             guard let address = url(.current(sdk: sdk, did: did)) else {
                 return completion(.failure(.custom(error: "Stories v3: bad address for the host \(domain)")))
             }

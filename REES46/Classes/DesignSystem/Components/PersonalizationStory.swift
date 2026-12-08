@@ -17,9 +17,9 @@ public struct PersonalizationStory {
     public let startPosition: Int
     public let slides: [PersonalizationStorySlide]
     /// Кампанией можно делиться (`shareable`); без поля в ответе — можно.
-    @_spi(PersonalizationV3) public let shareable: Bool
+    public let shareable: Bool
     /// Ссылка кампании для «Поделиться» (`share_url`, API v3) — у слайдов без своей.
-    @_spi(PersonalizationV3) public let shareUrl: String?
+    public let shareUrl: String?
 
     public init(
         id: String,
@@ -37,7 +37,7 @@ public struct PersonalizationStory {
     }
 
     /// То же со ссылками «Поделиться» API v3.
-    @_spi(PersonalizationV3) public init(
+    public init(
         id: String,
         name: String,
         avatarUrl: String? = nil,
@@ -62,7 +62,7 @@ public struct PersonalizationStory {
     /// Ссылка «Поделиться» слайда, как в вебе: своя ссылка слайда (`share_url`), без неё —
     /// ссылка кампании как есть. Только `http(s)`; кампания с `shareable: false`, слайд без
     /// ссылок или ссылка другой схемы — `nil`, и кнопки на слайде нет.
-    @_spi(PersonalizationV3) public func shareUrl(of slide: PersonalizationStorySlide) -> URL? {
+    public func shareUrl(of slide: PersonalizationStorySlide) -> URL? {
         guard shareable else { return nil }
         let link: String
         if let own = slide.shareUrl, !own.isEmpty {
@@ -113,7 +113,7 @@ public struct PersonalizationStorySlide {
 
     /// Шапка слайда — элемент `header` (лента API v3): иконка, заголовок и подзаголовок;
     /// нажатие — `click` и ссылка, как в вебе. Вид — кита.
-    @_spi(PersonalizationV3) public struct Header: Equatable {
+    public struct Header: Equatable {
         public let iconUrl: String?
         public let title: String?
         public let subtitle: String?
@@ -354,17 +354,17 @@ public struct PersonalizationStorySlide {
     public let products: Products?
     public let textBlocks: [TextBlock]
     /// Своя ссылка слайда для «Поделиться» (`share_url`, API v3); у товарных слайдов её нет.
-    @_spi(PersonalizationV3) public let shareUrl: String?
+    public let shareUrl: String?
     /// Опрос слайда (элемент `poll`, только API v3) — первый из `polls`; рисуется и на товарном
     /// слайде.
-    @_spi(PersonalizationV3) public let poll: PersonalizationStoryPoll?
+    public let poll: PersonalizationStoryPoll?
 
     /// Все опросы слайда, как веб рисует каждый элемент `poll`: каждый — своей карточкой на своём
     /// `y_offset`. У слайда хоста — его `poll`.
-    @_spi(PersonalizationV3) public internal(set) var polls: [PersonalizationStoryPoll]
+    public internal(set) var polls: [PersonalizationStoryPoll]
 
     /// Шапка слайда (элемент `header`, лента API v3); рисуется над содержимым слайда.
-    @_spi(PersonalizationV3) public internal(set) var header: Header?
+    public internal(set) var header: Header?
 
     /// Слайд ленты API v3: что на нём происходит — как в веб-SDK. Медиа — по `type`;
     /// `background_color` красит слайд без медиа; кнопка без своей ссылки ничего не открывает;
@@ -397,7 +397,7 @@ public struct PersonalizationStorySlide {
     }
 
     /// То же со ссылкой «Поделиться» и опросом API v3.
-    @_spi(PersonalizationV3) public init(
+    public init(
         id: String,
         kind: Kind,
         background: String? = nil,

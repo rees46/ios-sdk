@@ -32,8 +32,11 @@ public final class PersonalizationStories: UIView {
     /// создании виджета и при вызове `show` / `handleLink`.
     ///
     /// С API v3 лента, кампания по ссылке и события идут на этот хост: у слайдов со ссылкой
-    /// есть кнопка «Поделиться», ссылку открывает `handleLink(_:)`.
-    @_spi(PersonalizationV3) public static var apiV3Domain: String?
+    /// есть кнопка «Поделиться», ссылку открывает `handleLink(_:)`, работают правила блока
+    /// (например, «Просмотрен слайд сторис») и опросы слайдов. Аналог `api_version: 3` веба:
+    ///
+    ///     PersonalizationStories.apiV3Domain = "app.rees46.ru" // или свой домен ЛК
+    public static var apiV3Domain: String?
 
     /// Хост без пробелов; пустой — `nil`.
     static func v3Domain(_ domain: String?) -> String? {
@@ -44,7 +47,7 @@ public final class PersonalizationStories: UIView {
     /// Хост API v3 этого виджета: лента и события его просмотрщика. По умолчанию — глобальный
     /// `PersonalizationStories.apiV3Domain` на момент создания; `nil` — старый API, даже если
     /// глобальный задан. Смена перезагружает ленту.
-    @_spi(PersonalizationV3) public var apiV3Domain: String? {
+    public var apiV3Domain: String? {
         didSet { if oldValue != apiV3Domain { reload() } }
     }
 
@@ -82,11 +85,11 @@ public final class PersonalizationStories: UIView {
 
     /// Ссылка слайда прямо перед окном «Поделиться» — например, со схемой приложения вместо
     /// `https`. `nil` — как есть. Событие `share` не меняется.
-    @_spi(PersonalizationV3) public var shareUrlTransform: ((String) -> String)?
+    public var shareUrlTransform: ((String) -> String)?
 
     /// Транспорт опросов слайдов вместо клиента API v3 — для тестов и офлайн-демо; `nil` —
     /// ответы уходят в API v3 на `apiV3Domain`. Без `apiV3Domain` опросов нет.
-    @_spi(PersonalizationV3) public var pollTransport: PersonalizationStoryPollTransport?
+    public var pollTransport: PersonalizationStoryPollTransport?
 
     /// Кто показывает просмотрщик; `nil` — ближайший контроллер по цепочке ответчиков.
     public weak var hostViewController: UIViewController?
@@ -121,7 +124,7 @@ public final class PersonalizationStories: UIView {
     /// То же на API v3.
     ///
     /// - Parameter apiV3Domain: хост API v3 виджета; по умолчанию — глобальный, `nil` — старый API.
-    @_spi(PersonalizationV3) public init(
+    public init(
         code: String,
         shopId: String? = nil,
         sdk: PersonalizationSDK? = nil,
@@ -206,7 +209,7 @@ public final class PersonalizationStories: UIView {
         get { texts.closeLabel }
         set { texts.closeLabel = newValue }
     }
-    @_spi(PersonalizationV3) public var shareLabel: String? {
+    public var shareLabel: String? {
         get { texts.shareLabel }
         set { texts.shareLabel = newValue }
     }
@@ -450,7 +453,7 @@ extension PersonalizationStories {
     ///   - apiV3Domain: хост API v3 для ленты и событий; по умолчанию — глобальный, `nil` — старый API.
     ///   - shareUrlTransform: ссылка слайда перед окном «Поделиться»; `nil` — как есть.
     ///   - pollTransport: транспорт опросов вместо клиента API v3; `nil` — API v3.
-    @_spi(PersonalizationV3) public static func show(
+    public static func show(
         code: String,
         sdk: PersonalizationSDK? = nil,
         shopId: String? = nil,
@@ -518,7 +521,7 @@ extension PersonalizationStories {
     ///
     /// Параметры — как у `show` на API v3.
     @discardableResult
-    @_spi(PersonalizationV3) public static func handleLink(
+    public static func handleLink(
         _ url: URL,
         sdk: PersonalizationSDK? = nil,
         shopId: String? = nil,

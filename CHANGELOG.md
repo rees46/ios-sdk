@@ -4,6 +4,7 @@
 
 ### Features
 
+* Stories on API v3 and popups v3 are public API, no `@_spi(PersonalizationV3)` import: the v3 feed (block rules, polls, "Share") is switched on by `PersonalizationStories.apiV3Domain = "app.rees46.ru"` (or the dashboard's own domain), and `PersonalizationStories.handleLink(url) -> Bool` opens a stories link (`r46_stories` / `r46_story` / `r46_slide`) from a Universal Link, on a cold start too. The v3 feed request waits for the stories events still in flight, so a block shown again right after its last slide sees that view.
 * Category with a price range and sorting: `getCategory(category:limit:page:brands:locations:filters:priceMin:priceMax:sortBy:sortDir:completion:)` sends `price_min` / `price_max` and `sort_by` / `sort_dir` along with brands and facets. A new protocol requirement with a default implementation, so existing conformers keep compiling; the old `getCategory` calls are unchanged.
 * `SearchResponse.brandCounts`: how many found products each brand has, from `brands[].count` (the response had it, the model dropped it).
 * `ProductsListResponse.categories`: categories of the listed products with product counts, as in `CategoryResponse.categories` (the response had them, the model dropped them).

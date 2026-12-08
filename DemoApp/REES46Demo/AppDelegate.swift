@@ -8,7 +8,7 @@
 
 import Firebase
 import FirebaseMessaging
-@_spi(PersonalizationV3) import REES46
+import REES46
 import SwiftUI
 import UIKit
 import UserNotifications
@@ -304,6 +304,28 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         NSLog("REES46Demo: open url %@ (%@)", url.absoluteString, stories ? "stories" : "deep link")
         if stories { return true }
         notificationService?.didReceiveDeepLink(url: url)
+        return true
+    }
+
+    /// Universal Links: a stories link of the site opens its campaign on its slide, on a cold start
+    /// too — `PersonalizationStories.handleLink` waits for the scene on screen. The link is
+    /// `https://<site>/<path>?r46_stories=<block>&r46_story=<campaign>&r46_slide=<slide>`; with the
+    /// stories feed on API v3 (`PersonalizationStories.apiV3Domain` set at start) the minimal call is
+    ///
+    ///     PersonalizationStories.handleLink(url) // true — a stories link, it is being opened
+    ///
+    /// An app takes such links with the Associated Domains capability (`applinks:<site>`) and the
+    /// site's `apple-app-site-association`; the demo has no domain of its own, so here the same
+    /// links come with its scheme (`application(_:open:options:)` above).
+    func application(
+        _ application: UIApplication,
+        continue userActivity: NSUserActivity,
+        restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void
+    ) -> Bool {
+        guard userActivity.activityType == NSUserActivityTypeBrowsingWeb, let url = userActivity.webpageURL else { return false }
+        let stories = openStoriesLink(url)
+        NSLog("REES46Demo: universal link %@ (%@)", url.absoluteString, stories ? "stories" : "deep link")
+        if !stories { notificationService?.didReceiveDeepLink(url: url) }
         return true
     }
 

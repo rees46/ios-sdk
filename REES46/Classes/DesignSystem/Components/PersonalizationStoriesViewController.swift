@@ -19,13 +19,13 @@ public struct PersonalizationStoriesTexts {
     public var soundOnLabel: String?
     public var soundOffLabel: String?
     /// VoiceOver: «Поделиться» (API v3).
-    @_spi(PersonalizationV3) public var shareLabel: String?
+    public var shareLabel: String?
     /// Опросы на слайдах (API v3): ссылка «ответить заново», кнопка отправки без своей подписи
     /// (и кнопка комментария после оценки), ошибка отправки. Строки `labels` элемента из ленты
     /// важнее; пустые — английские тексты веба.
-    @_spi(PersonalizationV3) public var pollReanswerText: String
-    @_spi(PersonalizationV3) public var pollSubmitText: String
-    @_spi(PersonalizationV3) public var pollErrorText: String
+    public var pollReanswerText: String
+    public var pollSubmitText: String
+    public var pollErrorText: String
 
     public init(
         promoCaption: String? = "Promo code",
@@ -53,7 +53,7 @@ public struct PersonalizationStoriesTexts {
     }
 
     /// То же с текстами «Поделиться» и опросов API v3.
-    @_spi(PersonalizationV3) public init(
+    public init(
         promoCaption: String? = "Promo code",
         promoCopiedText: String? = "Copied",
         productButtonText: String = "More info",
@@ -154,7 +154,7 @@ public final class PersonalizationStoriesViewController: UIViewController {
     public var onButtonTap: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStorySlide.Button) -> Void)?
 
     /// Нажата шапка слайда (элемент `header`, API v3).
-    @_spi(PersonalizationV3) public var onHeaderTap: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStorySlide.Header) -> Void)?
+    public var onHeaderTap: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStorySlide.Header) -> Void)?
 
     /// Нажат товар: кнопка товарного слайда без своих кнопок, карточка карусели. Картинка
     /// товара не нажимается — касание по ней листает слайд.
@@ -167,11 +167,11 @@ public final class PersonalizationStoriesViewController: UIViewController {
     /// «Поделиться» просмотрщик показывает сам: у слайда со ссылкой API v3
     /// (`PersonalizationStory.shareUrl(of:)`) в шапке кнопка «Поделиться» — системное окно с
     /// одной ссылкой, слайд стоит, пока оно открыто.
-    @_spi(PersonalizationV3) public var onShare: ((PersonalizationStory, PersonalizationStorySlide) -> Void)?
+    public var onShare: ((PersonalizationStory, PersonalizationStorySlide) -> Void)?
 
     /// Ссылка слайда прямо перед окном «Поделиться»: в окно уходит то, что вернёт, например
     /// ссылка со схемой приложения. `nil` — ссылка как есть. Кнопку и событие `share` не меняет.
-    @_spi(PersonalizationV3) public var shareUrlTransform: ((String) -> String)?
+    public var shareUrlTransform: ((String) -> String)?
 
     /// Транспорт опросов слайдов; `nil` — опросы не рисуются. Виджет `PersonalizationStories`
     /// ставит клиент API v3 своей ленты сам.
@@ -179,10 +179,10 @@ public final class PersonalizationStoriesViewController: UIViewController {
     /// Опрос слайда (`PersonalizationStorySlide.poll`) — карточкой: слайд стоит, пока карточку
     /// трогают, в её поле курсор или ответ отправляется; касание с карточки не листает и не
     /// закрывает, тап мимо при клавиатуре только прячет её.
-    @_spi(PersonalizationV3) public var pollTransport: PersonalizationStoryPollTransport?
+    public var pollTransport: PersonalizationStoryPollTransport?
 
     /// Магазин ответов опросов этого запуска (общих у всех просмотрщиков); виджет ставит свой.
-    @_spi(PersonalizationV3) public var pollShopId = ""
+    public var pollShopId = ""
 
     /// Устройство, под которым ответ опроса сохраняется на устройстве (на момент показа слайда);
     /// пустое — не сохраняется. Виджет ставит `did` своего SDK.
@@ -376,7 +376,7 @@ extension PersonalizationStoriesViewController {
         get { texts.soundOffLabel }
         set { texts.soundOffLabel = newValue }
     }
-    @_spi(PersonalizationV3) public var shareLabel: String? {
+    public var shareLabel: String? {
         get { texts.shareLabel }
         set { texts.shareLabel = newValue }
     }
