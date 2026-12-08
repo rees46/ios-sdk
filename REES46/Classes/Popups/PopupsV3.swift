@@ -141,6 +141,9 @@ public final class PersonalizationPopups {
             sid: { (sdkObject as? PersonalizationSDK)?.currentSessionId ?? "" }
         )
         engine.autoPresentation = { (sdkObject as? PersonalizationSDK)?.enableAutoPopupPresentation ?? true }
+        engine.onEvent = { id, event, channel in
+            (sdkObject as? PersonalizationSDK)?.sdkEvents.emitPopup(event, popupId: id, channel: channel)
+        }
         let state = self.state
         engine.debug = state.debug
         engine.testMode = state.testMode

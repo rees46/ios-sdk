@@ -571,7 +571,11 @@ final class StoriesSession {
         viewer.shareUrlTransform = shareUrlTransform
         // Опросы слайдов — только в ленте v3: ответы уходят на её хост.
         if let v3, let sdk {
-            viewer.pollTransport = pollTransport ?? StoriesPollsApi(api: v3, sdk: sdk)
+            // Ответ, принятый сервером, — слушателям событий SDK (`widget_answer`).
+            let events = sdk.sdkEvents, code = self.code
+            viewer.pollTransport = StoriesPollAnswerEvents(base: pollTransport ?? StoriesPollsApi(api: v3, sdk: sdk)) { storyId, slideId, answer in
+                events.emitStories("widget_answer", code: code, storyId: storyId, slideId: slideId, params: answer)
+            }
             viewer.pollShopId = sdk.shopId
             viewer.pollDeviceId = { sdk.deviceId }
             // Ответы — в разделе магазина, рядом с просмотренными слайдами.
@@ -646,13 +650,16 @@ final class StoriesSession {
         track(.sharedOpen, story, slide)
     }
 
-    private func trackClick(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
-        track(.click, story, slide)
+    /// `click`: слушателям — ссылка перехода (`url`) и товар (`product_id`), как в вебе.
+    private func trackClick(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide, url: String? = nil, productId: String? = nil) {
+        track(.click, story, slide, params: ["url": url as Any, "product_id": productId as Any])
     }
 
     /// Событие слайда: в API v3, если лента оттуда, иначе — `view` и `click` старым трекингом.
-    func track(_ event: StoriesApiV3.Event, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
+    /// Слушатели событий SDK получают его при любом API, как в вебе: оно о посетителе, а не о сервере.
+    func track(_ event: StoriesApiV3.Event, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide, params: [String: Any] = [:]) {
         guard let sdk else { return }
+        sdk.sdkEvents.emitStories(event.rawValue, code: code, storyId: story.id, slideId: slide.id, params: params)
         if let v3 {
             if event == .view || event == .click, !code.isEmpty {
                 sdk.trackingSourceStore.store(type: TrackingSourceType.stories.rawValue, code: code)
@@ -675,7 +682,7 @@ final class StoriesSession {
         _ button: PersonalizationStorySlide.Button,
         in viewer: PersonalizationStoriesViewController?
     ) {
-        trackClick(story, slide)
+        trackClick(story, slide, url: slide.link(of: button))
         let element = button.element ?? slide.offer.flatMap { offer -> StoriesElement? in
             if case .product(let element)? = offer.source { return element }
             return nil
@@ -693,7 +700,7 @@ final class StoriesSession {
         _ header: PersonalizationStorySlide.Header,
         in viewer: PersonalizationStoriesViewController?
     ) {
-        trackClick(story, slide)
+        trackClick(story, slide, url: header.link)
         leave(viewer, link: header.link) {}
     }
 
@@ -705,7 +712,7 @@ final class StoriesSession {
         _ offer: PersonalizationStorySlide.Offer,
         in viewer: PersonalizationStoriesViewController?
     ) {
-        trackClick(story, slide)
+        trackClick(story, slide, url: offer.link, productId: offer.id)
         leave(viewer, link: offer.link) { [self] in
             switch offer.source {
             case .product(let element)?: delegate?.receiveSelectedProductData(products: element)

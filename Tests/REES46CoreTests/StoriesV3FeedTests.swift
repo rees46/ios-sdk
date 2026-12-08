@@ -25,6 +25,8 @@ final class StoriesV3FeedTests: XCTestCase {
     }
 
     override func tearDown() {
+        // The events sent by the test reach the stub, not the network.
+        _ = StoriesApiV3.eventsInFlight.wait(timeout: .now() + 2)
         StoriesApiV3.transport = savedTransport
         StoriesApiV3.eventsWait = savedWait
         window?.isHidden = true

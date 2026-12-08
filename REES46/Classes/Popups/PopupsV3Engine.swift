@@ -77,6 +77,8 @@ final class PopupsV3Engine {
     }
     /// Показывать ли попапы самим (`enableAutoPopupPresentation` SDK); ручной показ — всегда.
     var autoPresentation: () -> Bool = { true }
+    /// Событие попапа ушло на сервер — слушателям событий SDK (`popup`): id, событие, канал.
+    var onEvent: (Int, String, String?) -> Void = { _, _, _ in }
 
     private let backend: PopupsV3Backend
     private let presenter: PopupsV3Presenting
@@ -359,7 +361,7 @@ final class PopupsV3Engine {
             popup: popup,
             design: design,
             runtime: runtime,
-            onEvent: { [weak self] event, channel in self?.backend.sendEvent(popupId: id, event: event, channel: channel) },
+            onEvent: { [weak self] event, channel in self?.sendEvent(id, event, channel: channel) },
             onClose: { [weak self] in
                 PopupsV3Log.log("popup \(id) closed")
                 self?.processQueue()
@@ -373,9 +375,15 @@ final class PopupsV3Engine {
                 return
             }
             if !manual { self.frequency.record(popup) }
-            self.backend.sendEvent(popupId: id, event: "show", channel: nil)
+            self.sendEvent(id, "show", channel: nil)
             PopupsV3Log.log("popup \(id) shown")
         }
+    }
+
+    /// Событие попапа — на сервер и слушателям событий SDK, как `sendEvent` веба.
+    private func sendEvent(_ id: Int, _ event: String, channel: String?) {
+        backend.sendEvent(popupId: id, event: event, channel: channel)
+        onEvent(id, event, channel)
     }
 
     private func enqueue(_ id: Int) {
