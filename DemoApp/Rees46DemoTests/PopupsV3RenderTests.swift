@@ -133,7 +133,7 @@ final class PopupsV3RenderTests: XCTestCase {
         XCTAssertNil(make("element-image", "el-img-hidden"))
         XCTAssertNotNil(make("element-image", "el-img-auto"))
         XCTAssertNil(make("element-recommendation", "el-rec-empty"))
-        XCTAssertNil(PopupV3Elements.make(PopupV3Element(id: "w", type: "wheel", style: [:]), context: context))
+        XCTAssertNil(PopupV3Elements.make(PopupV3Element(id: "q", type: "quiz", style: [:]), context: context))
     }
 
     func testAnImageWithARatioIsAsTallAsItsWidthAllows() {

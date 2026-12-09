@@ -198,7 +198,10 @@ public final class PersonalizationBannerGroupView: UIView, PopupsV3BannerGroupOb
 
     private func build(_ prepared: [(popup: PopupV3, design: PopupV3Design, runtime: [String: String])]) {
         stopTimers()
-        pages.forEach { $0.removeFromSuperview() }
+        pages.forEach { page in
+            page.wheels?.dispose()
+            page.removeFromSuperview()
+        }
         pages = []
         shown = []
         currentIndex = 0
@@ -216,10 +219,16 @@ public final class PersonalizationBannerGroupView: UIView, PopupsV3BannerGroupOb
 
     private func makePage(_ popup: PopupV3, design: PopupV3Design, runtime: [String: String]) -> PopupV3BannerPage {
         let engine = self.engine
-        let onEvent: (String, String?) -> Void = { event, channel in engine?.bannerEvent(popup, event, channel: channel) }
+        // Колёса баннера — на эту отрисовку: закрытие снимает их.
+        let wheels = engine?.wheelSession(popupId: popup.id)
+        let onEvent: (String, String?) -> Void = { event, channel in
+            wheels?.formEvent(event)
+            engine?.bannerEvent(popup, event, channel: channel)
+            if event == "close" { wheels?.dispose() }
+        }
         let actions = makeActions?(popup, onEvent)
             ?? PopupV3SDKActions(sdk: nil, appHost: PersonalizationPopups.defaultAppHost, linkHandler: nil, popupId: popup.id, onEvent: onEvent)
-        let page = PopupV3BannerPage(popup: popup, design: design, runtime: runtime, actions: actions, screenSize: screenSize)
+        let page = PopupV3BannerPage(popup: popup, design: design, runtime: runtime, actions: actions, screenSize: screenSize, wheels: wheels)
         page.group = self
         return page
     }
@@ -396,18 +405,24 @@ final class PopupV3BannerPage: UIView, PopupV3Container {
     let popup: PopupV3
     let frameView: PopupV3FrameView
     let actions: PopupV3SDKActions
+    /// Колёса фортуны этой отрисовки баннера.
+    let wheels: PopupV3WheelSession?
     weak var group: PersonalizationBannerGroupView?
     private let design: PopupV3Design
     private let screenSize: CGSize
     private var appliedWidth: CGFloat = -1
     private(set) var isClosed = false
 
-    init(popup: PopupV3, design: PopupV3Design, runtime: [String: String], actions: PopupV3SDKActions, screenSize: CGSize) {
+    init(popup: PopupV3, design: PopupV3Design, runtime: [String: String], actions: PopupV3SDKActions, screenSize: CGSize,
+         wheels: PopupV3WheelSession? = nil) {
         self.popup = popup
         self.design = design
         self.actions = actions
         self.screenSize = screenSize
-        let context = PopupV3RenderContext(runtime: runtime, texts: .current, screenSize: screenSize, background: design.frame.background, actions: actions)
+        self.wheels = wheels
+        let context = PopupV3RenderContext(
+            runtime: runtime, texts: .current, screenSize: screenSize, background: design.frame.background, wheels: wheels, actions: actions
+        )
         frameView = PopupV3FrameView(design: design, context: context)
         super.init(frame: .zero)
         actions.controller = self

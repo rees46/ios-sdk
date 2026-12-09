@@ -53,7 +53,8 @@ extension PopupV3Actions {
 /// Общие данные для элементов одного показа. Элементы держат его сильно, а он действия — слабо:
 /// действия принадлежат окну попапа.
 final class PopupV3RenderContext {
-    let runtime: [String: String]
+    /// Витринные переменные; после показа их меняет приз колеса (`setRuntime`).
+    private(set) var runtime: [String: String]
     let texts: PopupV3Texts
     /// Экран — для высоты картинок в vh и %.
     let screenSize: CGSize
@@ -61,7 +62,10 @@ final class PopupV3RenderContext {
     let background: CSSColor
     /// Часы таймеров элементов (автопрокрутка карусели, обратный отсчёт); в тестах — виртуальные.
     let clock: PopupsV3Clock
+    /// Колёса фортуны этого показа и попытка на сервере; `nil` — колесо не рисуется.
+    let wheels: PopupV3WheelSession?
     weak var actions: PopupV3Actions?
+    private var runtimeObservers: [(Set<String>) -> Void] = []
 
     init(
         runtime: [String: String],
@@ -69,6 +73,7 @@ final class PopupV3RenderContext {
         screenSize: CGSize,
         background: CSSColor = .white,
         clock: PopupsV3Clock = PopupsV3SystemClock(),
+        wheels: PopupV3WheelSession? = nil,
         actions: PopupV3Actions?
     ) {
         self.runtime = runtime
@@ -76,7 +81,23 @@ final class PopupV3RenderContext {
         self.screenSize = screenSize
         self.background = background
         self.clock = clock
+        self.wheels = wheels
         self.actions = actions
+    }
+
+    /// Ячейки, которые перерисовывают элементы с изменившимися переменными.
+    func observeRuntime(_ observer: @escaping (_ changed: Set<String>) -> Void) {
+        runtimeObservers.append(observer)
+    }
+
+    /// Новые значения витринных переменных во всём попапе (приз колеса: `wheel_prize`,
+    /// `promo_code`): элементы, где они встречаются, перерисовываются, рамка — по новой высоте.
+    func setRuntime(_ values: [String: String]) {
+        let changed = Set(values.filter { runtime[$0.key] != $0.value }.keys)
+        guard !changed.isEmpty else { return }
+        runtime.merge(values) { _, new in new }
+        runtimeObservers.forEach { $0(changed) }
+        actions?.relayout()
     }
 }
 
@@ -94,6 +115,7 @@ enum PopupV3Elements {
         "recommendation": recommendation,
         "slide": { PopupV3SlideView.make($0, context: $1) },
         "countdown": { PopupV3CountdownView.make($0, context: $1) },
+        "wheel": { PopupV3WheelView.make($0, context: $1) },
         "emailCollector": { PopupV3EmailView(element: $0, context: $1) },
         "form": { PopupV3FormView(element: $0, context: $1) },
         "promoCode": { PopupV3PromoView(element: $0, context: $1) },
@@ -101,6 +123,21 @@ enum PopupV3Elements {
     ]
 
     static var types: Set<String> { Set(registry.keys) }
+
+    /// Элементы со своим состоянием (введённое, экран успеха, слайд, колесо) после показа не
+    /// перерисовываются.
+    static let statefulTypes: Set<String> = ["wheel", "emailCollector", "form", "survey", "slide"]
+
+    /// Перерисовать ли элемент, когда поменялись витринные переменные `changed`: в его стиле есть
+    /// `{{key}}` или это персональный промокод, а поменялся `promo_code`.
+    static func dependsOnRuntime(_ element: PopupV3Element, changed: Set<String>) -> Bool {
+        guard !statefulTypes.contains(element.type), !changed.isEmpty else { return false }
+        if element.type == "promoCode", changed.contains("promo_code"), element.string("promoSource") != "static" { return true }
+        guard JSONSerialization.isValidJSONObject(element.style),
+              let data = try? JSONSerialization.data(withJSONObject: element.style),
+              let text = String(data: data, encoding: .utf8) else { return false }
+        return changed.contains { PopupV3Variables.contains($0, in: text) }
+    }
 
     static func make(_ element: PopupV3Element, context: PopupV3RenderContext) -> UIView? {
         guard let builder = registry[element.type] else {

@@ -404,7 +404,7 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
         self.clock = clock
         let context = PopupV3RenderContext(
             runtime: presentation.runtime, texts: .current, screenSize: screenSize,
-            background: presentation.design.frame.background, clock: clock, actions: actions
+            background: presentation.design.frame.background, clock: clock, wheels: presentation.wheels, actions: actions
         )
         frameView = PopupV3FrameView(design: presentation.design, context: context)
         super.init(nibName: nil, bundle: nil)

@@ -62,6 +62,8 @@ struct PopupV3Presentation {
     let onEvent: (String, String?) -> Void
     /// Попап закрыт (уже без события): слот свободен.
     let onClose: () -> Void
+    /// Колёса фортуны показа: попытка на сервере и отметка «форма отправлена» (DEV-4955).
+    var wheels: PopupV3WheelSession?
 }
 
 /// Группа баннеров на экране: список изменился — отрисоваться заново.
@@ -458,15 +460,21 @@ final class PopupsV3Engine {
             if !manual { enqueue(id) }
             return
         }
+        let wheels = wheelSession(popupId: id)
         let presentation = PopupV3Presentation(
             popup: popup,
             design: design,
             runtime: runtime,
-            onEvent: { [weak self] event, channel in self?.sendEvent(id, event, channel: channel) },
+            onEvent: { [weak self] event, channel in
+                wheels.formEvent(event)
+                self?.sendEvent(id, event, channel: channel)
+            },
             onClose: { [weak self] in
+                wheels.dispose()
                 PopupsV3Log.log("popup \(id) closed")
                 self?.processQueue()
-            }
+            },
+            wheels: wheels
         )
         presenter.present(presentation) { [weak self] shown in
             guard let self else { return }
@@ -564,6 +572,14 @@ final class PopupsV3Engine {
         frequency.record(popup)
         sendEvent(popup.id, "show", channel: nil)
         PopupsV3Log.log("banner \(popup.id) shown")
+    }
+
+    /// Колёса одного показа попапа `popupId`: попытка — на сервер, в тестовом режиме — с `testmode`.
+    func wheelSession(popupId: Int) -> PopupV3WheelSession {
+        PopupV3WheelSession(clock: clock) { [weak self] elementId, completion in
+            guard let self else { return completion(.failure(.error)) }
+            self.backend.spinWheel(popupId: popupId, elementId: elementId, testMode: self.testMode, completion: completion)
+        }
     }
 
     /// Событие баннера группы (`click`, `close`, `submit`…). `close` убирает его из групп до конца сеанса.

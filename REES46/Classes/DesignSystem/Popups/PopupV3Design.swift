@@ -429,6 +429,10 @@ struct PopupV3Element {
             "countdownFormat": "dhms", "countdownCloseOnEnd": true, "countdownShowLabels": false,
             "fontSize": 24, "messageAlign": "center", "bgColor": "transparent"
         ],
+        "wheel": [
+            "wheelSize": 280, "wheelSpinDurationMs": 4000, "wheelRequireForm": false, "wheelOncePerVisitor": true,
+            "wheelBorderColor": "#ffffff", "wheelPointerColor": "#111827", "buttonBgColor": "#111827", "buttonTextColor": "#ffffff"
+        ],
         "slide": [
             "slideHeight": 220, "slideAutoplay": true, "slideIntervalMs": 4000, "slideShowArrows": true, "slideShowDots": true,
             "imageObjectFit": "cover", "bgColor": "#0f172a", "textColor": "#ffffff",
@@ -437,7 +441,7 @@ struct PopupV3Element {
     ]
 
     /// Тянутся на всю ширину ячейки; прочие — по содержимому.
-    static let stretchTypes: Set<String> = ["image", "emailCollector", "form", "promoCode", "survey", "recommendation", "slide"]
+    static let stretchTypes: Set<String> = ["image", "emailCollector", "form", "promoCode", "survey", "recommendation", "slide", "wheel"]
     /// Ссылка `linkHref` на всём элементе.
     static let linkableTypes: Set<String> = ["text", "box", "image", "countdown"]
 

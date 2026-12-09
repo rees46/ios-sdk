@@ -23,6 +23,13 @@ struct PopupV3Texts: Equatable {
     var next: String
     /// «Слайд N»: `%d` — номер.
     var slideNumber: String
+    /// Колесо фортуны: кнопка, ошибка попытки, призы закончились, подсказка «Сначала форма»,
+    /// подпись колеса для VoiceOver.
+    var spin: String
+    var wheelError: String
+    var wheelNoPrizes: String
+    var wheelFormFirst: String
+    var wheel: String
 
     static let ru = PopupV3Texts(
         close: "Закрыть",
@@ -42,7 +49,12 @@ struct PopupV3Texts: Equatable {
         sendError: "Не удалось отправить. Попробуйте ещё раз",
         previous: "Назад",
         next: "Вперёд",
-        slideNumber: "Слайд %d"
+        slideNumber: "Слайд %d",
+        spin: "Крутить",
+        wheelError: "Не получилось крутить колесо — попробуйте ещё раз чуть позже",
+        wheelNoPrizes: "Призы закончились",
+        wheelFormFirst: "Сначала заполните форму",
+        wheel: "Колесо фортуны"
     )
 
     static let en = PopupV3Texts(
@@ -63,7 +75,12 @@ struct PopupV3Texts: Equatable {
         sendError: "Could not send. Please try again",
         previous: "Previous",
         next: "Next",
-        slideNumber: "Slide %d"
+        slideNumber: "Slide %d",
+        spin: "Spin",
+        wheelError: "Could not spin the wheel — please try again a bit later",
+        wheelNoPrizes: "The prizes are over",
+        wheelFormFirst: "Fill in the form first",
+        wheel: "Wheel of fortune"
     )
 
     /// По первому языку устройства.
