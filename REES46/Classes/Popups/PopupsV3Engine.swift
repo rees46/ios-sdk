@@ -397,6 +397,10 @@ final class PopupsV3Engine {
             PopupsV3Log.log("popup \(id) skipped: the design has nothing to draw")
             return
         }
+        guard !design.countdownEnded(at: clock.now) else {
+            PopupsV3Log.log("popup \(id) skipped: its countdown is over")
+            return
+        }
         showing.insert(id)
         prepare(popup, design: design) { [weak self] runtime in
             guard let self else { return }
@@ -440,6 +444,12 @@ final class PopupsV3Engine {
 
     private func present(_ popup: PopupV3, design: PopupV3Design, runtime: [String: String], manual: Bool) {
         let id = popup.id
+        // Пока ждали картинки и промокод, отсчёт мог кончиться: такой попап не показывается.
+        guard !design.countdownEnded(at: clock.now) else {
+            showing.remove(id)
+            PopupsV3Log.log("popup \(id) skipped: its countdown is over")
+            return
+        }
         // Пока ждали промокод, могла открыться другая модалка.
         let slot = presenter.canOpen(popup)
         guard slot.ok else {
@@ -496,6 +506,10 @@ final class PopupsV3Engine {
         let candidates = inline.enumerated().filter { item in
             let popup = item.element
             guard popup.bannerGroup?.code == code, !dismissed.ids.contains(popup.id) else { return false }
+            if PopupV3Design(json: popup.design, layout: .inline).countdownEnded(at: clock.now) {
+                PopupsV3Log.log("banner \(popup.id) of the group \(code) skipped: its countdown is over")
+                return false
+            }
             let check = frequency.canShow(popup, onScreen: false)
             if !check.ok { PopupsV3Log.log("banner \(popup.id) of the group \(code) skipped: \(check.reason ?? "")") }
             return check.ok

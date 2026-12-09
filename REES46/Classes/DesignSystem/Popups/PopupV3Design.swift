@@ -425,6 +425,10 @@ struct PopupV3Element {
             "buttonBgColor": "#2563eb", "buttonTextColor": "#ffffff"
         ],
         "recommendation": ["bgColor": "transparent"],
+        "countdown": [
+            "countdownFormat": "dhms", "countdownCloseOnEnd": true, "countdownShowLabels": false,
+            "fontSize": 24, "messageAlign": "center", "bgColor": "transparent"
+        ],
         "slide": [
             "slideHeight": 220, "slideAutoplay": true, "slideIntervalMs": 4000, "slideShowArrows": true, "slideShowDots": true,
             "imageObjectFit": "cover", "bgColor": "#0f172a", "textColor": "#ffffff",
@@ -435,7 +439,7 @@ struct PopupV3Element {
     /// Тянутся на всю ширину ячейки; прочие — по содержимому.
     static let stretchTypes: Set<String> = ["image", "emailCollector", "form", "promoCode", "survey", "recommendation", "slide"]
     /// Ссылка `linkHref` на всём элементе.
-    static let linkableTypes: Set<String> = ["text", "box", "image"]
+    static let linkableTypes: Set<String> = ["text", "box", "image", "countdown"]
 
     init(id: String, type: String, style: [String: Any], statics: [String: String] = [:]) {
         self.id = id
@@ -483,7 +487,7 @@ struct PopupV3Element {
     var cellAlign: PopupV3HAlign? { PopupV3HAlign(style["cellAlign"]) }
     var cellVerticalAlign: PopupV3VAlign? { PopupV3VAlign(style["cellVerticalAlign"]) }
 
-    /// Ссылка на всём элементе — только у text, box, image.
+    /// Ссылка на всём элементе — только у text, box, image, countdown.
     func link(runtime: [String: String] = [:]) -> String? {
         guard Self.linkableTypes.contains(type) else { return nil }
         return PopupV3Links.usable(text("linkHref", runtime: runtime))

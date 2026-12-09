@@ -1,7 +1,7 @@
 import UIKit
 
 // Элементы попапа v3: реестр «тип → вью» и простые элементы — text, box, button, close, image,
-// recommendation. Формы, промокод и опрос — в `PopupV3Forms.swift`, карусель — в `PopupV3Slide.swift`. Неизвестный тип не роняет
+// recommendation. Формы, промокод и опрос — в `PopupV3Forms.swift`, карусель — в `PopupV3Slide.swift`, отсчёт — в `PopupV3Countdown.swift`. Неизвестный тип не роняет
 // рендер: дизайн пропускает его при разборе с записью в лог; новый тип — одна запись в реестре.
 
 /// Профиль из формы попапа: стандартные поля и свойства клиента (`custom`).
@@ -93,6 +93,7 @@ enum PopupV3Elements {
         "image": image,
         "recommendation": recommendation,
         "slide": { PopupV3SlideView.make($0, context: $1) },
+        "countdown": { PopupV3CountdownView.make($0, context: $1) },
         "emailCollector": { PopupV3EmailView(element: $0, context: $1) },
         "form": { PopupV3FormView(element: $0, context: $1) },
         "promoCode": { PopupV3PromoView(element: $0, context: $1) },
