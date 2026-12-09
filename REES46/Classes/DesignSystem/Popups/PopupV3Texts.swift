@@ -18,6 +18,11 @@ struct PopupV3Texts: Equatable {
     var genderMale: String
     var genderFemale: String
     var sendError: String
+    /// Стрелки и точки карусели.
+    var previous: String
+    var next: String
+    /// «Слайд N»: `%d` — номер.
+    var slideNumber: String
 
     static let ru = PopupV3Texts(
         close: "Закрыть",
@@ -34,7 +39,10 @@ struct PopupV3Texts: Equatable {
         thanks: "Спасибо!",
         genderMale: "Мужской",
         genderFemale: "Женский",
-        sendError: "Не удалось отправить. Попробуйте ещё раз"
+        sendError: "Не удалось отправить. Попробуйте ещё раз",
+        previous: "Назад",
+        next: "Вперёд",
+        slideNumber: "Слайд %d"
     )
 
     static let en = PopupV3Texts(
@@ -52,7 +60,10 @@ struct PopupV3Texts: Equatable {
         thanks: "Thank you!",
         genderMale: "Male",
         genderFemale: "Female",
-        sendError: "Could not send. Please try again"
+        sendError: "Could not send. Please try again",
+        previous: "Previous",
+        next: "Next",
+        slideNumber: "Slide %d"
     )
 
     /// По первому языку устройства.

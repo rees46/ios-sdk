@@ -56,6 +56,8 @@ enum PopupsV3Preload {
                 case "close":
                     let spec = PopupV3CloseSpec(element, texts: texts)
                     if spec.mode == .image { add(spec.imageUrl) }
+                case "slide":
+                    PopupV3SlideSpec(element).slides.forEach { add($0.imageUrl) }
                 default:
                     continue
                 }

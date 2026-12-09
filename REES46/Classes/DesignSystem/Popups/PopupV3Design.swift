@@ -424,11 +424,16 @@ struct PopupV3Element {
             "surveyScaleActiveBg": "#2563eb", "surveyScaleActiveColor": "#ffffff",
             "buttonBgColor": "#2563eb", "buttonTextColor": "#ffffff"
         ],
-        "recommendation": ["bgColor": "transparent"]
+        "recommendation": ["bgColor": "transparent"],
+        "slide": [
+            "slideHeight": 220, "slideAutoplay": true, "slideIntervalMs": 4000, "slideShowArrows": true, "slideShowDots": true,
+            "imageObjectFit": "cover", "bgColor": "#0f172a", "textColor": "#ffffff",
+            "slideButtonBgColor": "#ffffff", "slideButtonTextColor": "#0f172a", "slideButtonRadius": 10
+        ]
     ]
 
     /// Тянутся на всю ширину ячейки; прочие — по содержимому.
-    static let stretchTypes: Set<String> = ["image", "emailCollector", "form", "promoCode", "survey", "recommendation"]
+    static let stretchTypes: Set<String> = ["image", "emailCollector", "form", "promoCode", "survey", "recommendation", "slide"]
     /// Ссылка `linkHref` на всём элементе.
     static let linkableTypes: Set<String> = ["text", "box", "image"]
 
@@ -508,7 +513,8 @@ struct PopupV3Element {
         case "button", "close":
             box.background = .transparent
             box.borderWidth = 0
-        case "recommendation":
+        case "recommendation", "slide":
+            // Карусель рисует фон, рамку и радиус сама (`slider_css`), обёртка — прозрачная.
             box.background = .transparent
             box.borderWidth = 0
             box.paddingX = 0
@@ -561,12 +567,12 @@ struct PopupV3Box: Equatable {
 
 enum PopupV3Links {
 
-    /// Ссылка, которую можно открыть: пустая — `nil`; `javascript:` и `data:` отбрасываются.
-    /// Прочие схемы (в том числе deep link приложения) разрешены.
+    /// Ссылка, которую можно открыть: пустая — `nil`; `javascript:`, `data:`, `vbscript:` и `file:`
+    /// отбрасываются. Прочие схемы (http(s), mailto, tel, deep link приложения) разрешены.
     static func usable(_ raw: String?) -> String? {
         guard let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         let lower = text.lowercased()
-        if lower.hasPrefix("javascript:") || lower.hasPrefix("data:") || lower.hasPrefix("vbscript:") { return nil }
+        if ["javascript:", "data:", "vbscript:", "file:"].contains(where: lower.hasPrefix) { return nil }
         // Токен, который нечем подставить, — не адрес.
         if text.contains("{{") { return nil }
         return text

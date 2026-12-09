@@ -1,7 +1,7 @@
 import UIKit
 
 // Элементы попапа v3: реестр «тип → вью» и простые элементы — text, box, button, close, image,
-// recommendation. Формы, промокод и опрос — в `PopupV3Forms.swift`. Неизвестный тип не роняет
+// recommendation. Формы, промокод и опрос — в `PopupV3Forms.swift`, карусель — в `PopupV3Slide.swift`. Неизвестный тип не роняет
 // рендер: дизайн пропускает его при разборе с записью в лог; новый тип — одна запись в реестре.
 
 /// Профиль из формы попапа: стандартные поля и свойства клиента (`custom`).
@@ -59,13 +59,23 @@ final class PopupV3RenderContext {
     let screenSize: CGSize
     /// Фон рамки из дизайна — для темы компонентов кита внутри попапа.
     let background: CSSColor
+    /// Часы таймеров элементов (автопрокрутка карусели, обратный отсчёт); в тестах — виртуальные.
+    let clock: PopupsV3Clock
     weak var actions: PopupV3Actions?
 
-    init(runtime: [String: String], texts: PopupV3Texts, screenSize: CGSize, background: CSSColor = .white, actions: PopupV3Actions?) {
+    init(
+        runtime: [String: String],
+        texts: PopupV3Texts,
+        screenSize: CGSize,
+        background: CSSColor = .white,
+        clock: PopupsV3Clock = PopupsV3SystemClock(),
+        actions: PopupV3Actions?
+    ) {
         self.runtime = runtime
         self.texts = texts
         self.screenSize = screenSize
         self.background = background
+        self.clock = clock
         self.actions = actions
     }
 }
@@ -82,6 +92,7 @@ enum PopupV3Elements {
         "close": close,
         "image": image,
         "recommendation": recommendation,
+        "slide": { PopupV3SlideView.make($0, context: $1) },
         "emailCollector": { PopupV3EmailView(element: $0, context: $1) },
         "form": { PopupV3FormView(element: $0, context: $1) },
         "promoCode": { PopupV3PromoView(element: $0, context: $1) },
