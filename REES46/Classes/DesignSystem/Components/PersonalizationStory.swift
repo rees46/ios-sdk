@@ -337,6 +337,9 @@ public struct PersonalizationStorySlide {
         public let yOffset: CGFloat
         /// Промокод блока: нажатие копирует его.
         public let promoCode: String?
+        /// Шрифт проекта (`font_family` ленты v3): PostScript-имя или имя семейства шрифта,
+        /// встроенного в приложение. Нет такого шрифта — `fontFamily` (`font_type`).
+        public let fontName: String?
 
         public init(
             text: String,
@@ -348,7 +351,8 @@ public struct PersonalizationStorySlide {
             textColor: UIColor? = nil,
             fill: UIColor? = nil,
             yOffset: CGFloat = 0,
-            promoCode: String? = nil
+            promoCode: String? = nil,
+            fontName: String? = nil
         ) {
             self.text = text
             self.style = style
@@ -360,6 +364,7 @@ public struct PersonalizationStorySlide {
             self.fill = fill
             self.yOffset = yOffset
             self.promoCode = promoCode
+            self.fontName = fontName
         }
 
         /// Пустой или из одних пробелов блок не рисуется.

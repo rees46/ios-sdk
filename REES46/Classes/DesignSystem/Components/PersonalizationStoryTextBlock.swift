@@ -7,7 +7,7 @@ import UIKit
 /// у крупного текста и 8/16 у остального, фон — цвет из админки со своей прозрачностью.
 /// Без заливки — ни полей, ни фона, только текст.
 ///
-/// Кегль, цвет, выравнивание, жирность, курсив и интерлиньяж приходят из элемента;
+/// Кегль, цвет, выравнивание, жирность, курсив, интерлиньяж и шрифт проекта приходят из элемента;
 /// для хоста есть пресеты `Style.large` 48/48, `medium` 30/36, `small` 20/24 (Regular).
 /// Цвет текста по умолчанию — Text/Light Primary на заливке и Text/Primary без неё.
 ///
@@ -68,6 +68,12 @@ public final class PersonalizationStoryTextBlock: UIView {
         didSet { applyText() }
     }
 
+    /// Шрифт проекта по имени (`font_family`): PostScript-имя или имя семейства шрифта приложения.
+    /// Жирный и курсив — его начертания. Нет такого шрифта — `fontFamily` того же кегля.
+    public var fontName: String? {
+        didSet { applyText() }
+    }
+
     public var alignment: NSTextAlignment = .natural {
         didSet { applyText() }
     }
@@ -123,6 +129,7 @@ public final class PersonalizationStoryTextBlock: UIView {
         bold = block.bold
         italic = block.italic
         fontFamily = block.fontFamily
+        fontName = block.fontName
         alignment = block.alignment
         textColor = block.textColor
         fill = block.fill
@@ -194,7 +201,7 @@ public final class PersonalizationStoryTextBlock: UIView {
             label.attributedText = nil
             return
         }
-        let font = Self.font(style: style, family: fontFamily, bold: bold, italic: italic)
+        let font = Self.font(style: style, family: fontFamily, bold: bold, italic: italic, name: fontName)
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = style.lineHeight
         paragraph.maximumLineHeight = style.lineHeight
@@ -209,9 +216,13 @@ public final class PersonalizationStoryTextBlock: UIView {
         ])
     }
 
-    /// Шрифт блока. Гарнитура по умолчанию — из темы кита; засечки и моноширинный —
+    /// Шрифт блока: шрифт проекта `name`, если он есть в приложении (`PersonalizationStoryFonts`);
+    /// иначе гарнитура `family`. Гарнитура по умолчанию — из темы кита; засечки и моноширинный —
     /// системные варианты (до iOS 13 — Georgia и Menlo, как у старых сторис).
-    static func font(style: Style, family: FontFamily, bold: Bool, italic: Bool) -> UIFont {
+    static func font(style: Style, family: FontFamily, bold: Bool, italic: Bool, name: String? = nil) -> UIFont {
+        if let name, let font = PersonalizationStoryFonts.font(named: name, size: style.size, bold: bold, italic: italic) {
+            return font
+        }
         let weight: UIFont.Weight = bold ? .semibold : .regular
         var font: UIFont
         switch family {

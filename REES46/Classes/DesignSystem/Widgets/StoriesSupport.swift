@@ -285,10 +285,11 @@ extension PersonalizationStorySlide.TextBlock {
     /// кита (Base/Default 16/24); жирность — `bold`, без него — старое `text_bold`; курсив —
     /// `italic`, без него — `text_italic` (истина — `true`, `1` и `"true"`); гарнитура
     /// `sans-serif`, `serif`, `monospace` (и `monospaced`); прозрачность заливки — проценты, как
-    /// `calculateOpacity` веба (`PersonalizationStoryColors.cssOpacity`).
+    /// `calculateOpacity` веба (`PersonalizationStoryColors.cssOpacity`); кегль — любой 8–96
+    /// (`fonts_palette.md`), шрифт проекта — `font_family`.
     init?(json: [String: Any], v3: Bool = false) {
         guard let text = StoriesJSON.string(json["text_input"]) else { return nil }
-        let fontSize = StoriesJSON.number(json["font_size"]).map { CGFloat($0) }
+        let fontSize = StoriesJSON.number(json["font_size"]).map { v3 ? Self.fontSize($0) : CGFloat($0) }
         let body = PersonalizationTypography.baseDefault
         let size = fontSize ?? (v3 ? body.size : PersonalizationStoryTextBlock.Style.small.size)
         let spacing = CGFloat(StoriesJSON.number(json["text_line_spacing"]) ?? 0)
@@ -321,8 +322,16 @@ extension PersonalizationStorySlide.TextBlock {
                 : PersonalizationStoryColors.parse(StoriesJSON.string(json["text_color"])),
             fill: fill,
             yOffset: CGFloat(StoriesJSON.number(json["y_offset"]) ?? 0),
-            promoCode: StoriesJSON.string(json["promocode"])
+            promoCode: StoriesJSON.string(json["promocode"]),
+            fontName: v3 ? StoriesJSON.string(json["font_family"]) : nil
         )
+    }
+
+    /// Кегли блока ленты v3: целые 8–96.
+    static let fontSizes: ClosedRange<CGFloat> = 8...96
+
+    static func fontSize(_ value: Double) -> CGFloat {
+        min(max(CGFloat(value.rounded()), fontSizes.lowerBound), fontSizes.upperBound)
     }
 
     /// Заливка блока: цвет с прозрачностью из админки. Без цвета заливки нет,
