@@ -1,9 +1,10 @@
 import UIKit
 
-// Показ попапов v3: своё окно над приложением на каждый попап. Модалка и фуллскрин — одно окно
-// на процесс, общее со старыми попапами SDK: v3 не открывается поверх старого и наоборот.
+// Показ попапов v3: своё окно над приложением на каждый попап. Модалка, фуллскрин и боттомшит —
+// одно окно на процесс, общее со старыми попапами SDK: v3 не открывается поверх старого и наоборот.
 // Баннер — по одному сверху и снизу, модалку не ждёт; касания вне баннера уходят в приложение,
-// если у него нет затемнения и `lockBackgroundScroll`.
+// если у него нет затемнения и `lockBackgroundScroll`. Тост — один на процесс, окно выше модалки
+// и баннеров (виден поверх них независимо от порядка показа), приложение под ним доступно.
 
 /// Слоты окон на весь процесс (все инстансы SDK).
 final class PopupV3Slots {
@@ -25,6 +26,7 @@ final class PopupV3Slots {
 
     private var open = Set<Int>()
     private var modal: Int?
+    private var toast: Int?
     private var banners: [PopupV3.Placement: Int] = [:]
 
     func isOpen(_ id: Int) -> Bool { open.contains(id) }
@@ -34,6 +36,8 @@ final class PopupV3Slots {
         if popup.isModal {
             if modal != nil { return (false, "another modal is open") }
             if legacyOpen() { return (false, "an old popup is open") }
+        } else if popup.isToast {
+            if toast != nil { return (false, "another toast is open") }
         } else if banners[popup.placement] != nil {
             return (false, "a banner is already at the \(popup.placement.rawValue)")
         }
@@ -45,6 +49,8 @@ final class PopupV3Slots {
         if popup.isModal {
             modal = popup.id
             Self.setModal(true)
+        } else if popup.isToast {
+            toast = popup.id
         } else {
             banners[popup.placement] = popup.id
         }
@@ -56,7 +62,8 @@ final class PopupV3Slots {
             modal = nil
             Self.setModal(false)
         }
-        if banners[popup.placement] == popup.id { banners[popup.placement] = nil }
+        if toast == popup.id { toast = nil }
+        if !popup.isToast, banners[popup.placement] == popup.id { banners[popup.placement] = nil }
         NotificationCenter.default.post(name: .personalizationPopupsV3SlotFreed, object: nil)
     }
 
@@ -65,6 +72,7 @@ final class PopupV3Slots {
     func reset() {
         open.removeAll()
         modal = nil
+        toast = nil
         banners.removeAll()
         Self.setModal(false)
     }
@@ -143,6 +151,13 @@ final class PopupV3WindowPresenter: PopupsV3Presenting {
 final class PopupV3Window: UIWindow {
 
     var passesTouchesThrough = false
+    /// Касания окна — для паузы автоскрытия тоста, пока на нём палец.
+    var onTouches: ((UIEvent) -> Void)?
+
+    override func sendEvent(_ event: UIEvent) {
+        super.sendEvent(event)
+        if event.type == .touches { onTouches?(event) }
+    }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let hit = super.hitTest(point, with: event) else { return nil }
@@ -337,28 +352,56 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
     private(set) var isClosing = false
     private weak var previousKeyWindow: UIWindow?
     private var pan: UIPanGestureRecognizer?
+    /// Начало свайп-закрытия боттомшита и тоста.
+    private var swipeStartedAt: Date?
+    private let clock: PopupsV3Clock
+    /// Автоскрытие тоста; у прочих макетов и при 0 — `nil`.
+    private(set) var autoHide: PopupV3AutoHide?
+
+    /// «Уменьшить движение»: боттомшит и тост появляются и закрываются без анимации.
+    static var reduceMotion: () -> Bool = { UIAccessibility.isReduceMotionEnabled }
+    /// Объявление скринридеру: тост — live region.
+    static var announce: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
 
     private var popup: PopupV3 { presentation.popup }
     private var style: PopupV3FrameStyle { presentation.design.frame }
 
-    /// Затемнение: у модалки — по умолчанию да, у баннера — нет; фуллскрин его не видит.
+    /// Боттомшит или тост: свайп к краю с порогом, своё появление.
+    private var isEdgeLayout: Bool { popup.layout == .bottomSheet || popup.layout == .toast }
+
+    /// Затемнение: у модалки и боттомшита — по умолчанию да, у баннера и тоста — нет; фуллскрин его
+    /// не видит. Явное `overlayEnabled` дизайна главнее.
     var hasOverlay: Bool {
         switch popup.layout {
         case .fullscreen: return false
-        case .modal: return style.overlayEnabled ?? true
-        case .banner, .inline: return style.overlayEnabled ?? false
+        case .modal, .bottomSheet: return style.overlayEnabled ?? true
+        case .banner, .toast, .inline: return style.overlayEnabled ?? false
         }
     }
 
-    /// Касания вне рамки заблокированы: модалка и фуллскрин всегда, баннер — с затемнением или `lockBackgroundScroll`.
+    /// Касания вне рамки заблокированы: модалка и фуллскрин всегда; баннер, боттомшит и тост — с
+    /// затемнением или `lockBackgroundScroll` (без ключа блокировка следует затемнению, как у веба).
     var blocksOutside: Bool {
-        popup.layout != .banner || hasOverlay || style.lockBackgroundScroll
+        switch popup.layout {
+        case .modal, .fullscreen, .inline: return true
+        case .banner, .bottomSheet, .toast: return hasOverlay || style.lockBackgroundScroll
+        }
     }
 
-    init(presentation: PopupV3Presentation, actions: PopupV3SDKActions, hostStatusBar: UIViewController?, screenSize: CGSize = UIScreen.main.bounds.size) {
+    /// Куда свайп закрывает: 1 — вниз, -1 — вверх.
+    private var towardsEdge: CGFloat { popup.placement == .bottom ? 1 : -1 }
+
+    init(
+        presentation: PopupV3Presentation,
+        actions: PopupV3SDKActions,
+        hostStatusBar: UIViewController?,
+        screenSize: CGSize = UIScreen.main.bounds.size,
+        clock: PopupsV3Clock = PopupsV3SystemClock()
+    ) {
         self.presentation = presentation
         self.actions = actions
         self.hostStatusBar = hostStatusBar
+        self.clock = clock
         let context = PopupV3RenderContext(
             runtime: presentation.runtime, texts: .current, screenSize: screenSize,
             background: presentation.design.frame.background, actions: actions
@@ -366,6 +409,11 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
         frameView = PopupV3FrameView(design: presentation.design, context: context)
         super.init(nibName: nil, bundle: nil)
         actions.controller = self
+        if presentation.popup.layout == .toast, presentation.design.frame.autoHideSeconds > 0 {
+            autoHide = PopupV3AutoHide(seconds: presentation.design.frame.autoHideSeconds, clock: clock) { [weak self] in
+                self?.close(sendingEvent: true)
+            }
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -394,9 +442,11 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
         switch popup.layout {
         case .modal:
             anchor = frameView.centerYAnchor.constraint(equalTo: view.topAnchor)
-        case .banner where popup.placement == .bottom:
+        case .bottomSheet:
             anchor = frameView.bottomAnchor.constraint(equalTo: view.topAnchor)
-        case .banner, .fullscreen, .inline:
+        case .banner where popup.placement == .bottom, .toast where popup.placement == .bottom:
+            anchor = frameView.bottomAnchor.constraint(equalTo: view.topAnchor)
+        case .banner, .toast, .fullscreen, .inline:
             anchor = frameView.topAnchor.constraint(equalTo: view.topAnchor)
         }
         centerX = frameView.centerXAnchor.constraint(equalTo: view.leadingAnchor)
@@ -419,10 +469,45 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
             frameView.addGestureRecognizer(pan)
             self.pan = pan
         }
+        if isEdgeLayout {
+            let pan = UIPanGestureRecognizer(target: self, action: #selector(swiped(_:)))
+            pan.delegate = self
+            frameView.addGestureRecognizer(pan)
+            self.pan = pan
+            // Рамка не пружинит прокруткой: тянуть к краю — это закрытие.
+            frameView.scrollView.bounces = false
+            frameView.onEscape = { [weak self] in self?.close(sendingEvent: true) }
+        }
+        if popup.layout == .bottomSheet {
+            // Скруглены только верхние углы.
+            frameView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        }
+        if popup.layout == .toast {
+            frameView.accessibilityTraits.insert(.updatesFrequently)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(editingEnded(_:)), name: UITextField.textDidEndEditingNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(editingEnded(_:)), name: UITextView.textDidEndEditingNotification, object: nil)
+        if autoHide != nil {
+            NotificationCenter.default.addObserver(self, selector: #selector(editingBegan(_:)), name: UITextField.textDidBeginEditingNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(editingBegan(_:)), name: UITextView.textDidBeginEditingNotification, object: nil)
+        }
+    }
+
+    /// Фокус в поле тоста: автоскрытие на паузе.
+    @objc private func editingBegan(_ note: Notification) {
+        guard let field = note.object as? UIView, field.isDescendant(of: frameView) else { return }
+        autoHide?.focused = true
+    }
+
+    /// Палец на тосте: автоскрытие на паузе, пока он не поднят.
+    func touchesChanged(_ event: UIEvent) {
+        guard let autoHide else { return }
+        let touches = event.allTouches ?? []
+        autoHide.held = touches.contains { touch in
+            touch.phase != .ended && touch.phase != .cancelled && touch.view?.isDescendant(of: frameView) == true
+        }
     }
 
     /// Ввод в поле попапа закончился: ключевым снова становится окно приложения (если фокус не
@@ -430,8 +515,10 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
     @objc private func editingEnded(_ note: Notification) {
         guard let field = note.object as? UIView, let window, field.window === window else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, let window = self.window, window.isKeyWindow,
-                  Self.firstResponder(in: self.frameView) == nil else { return }
+            guard let self else { return }
+            let focused = Self.firstResponder(in: self.frameView) != nil
+            self.autoHide?.focused = focused
+            guard let window = self.window, window.isKeyWindow, !focused else { return }
             self.previousKeyWindow?.makeKey()
         }
     }
@@ -496,9 +583,12 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
             window = PopupV3Window(frame: host?.bounds ?? UIScreen.main.bounds)
         }
         window.frame = host?.bounds ?? UIScreen.main.bounds
-        window.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + (popup.isModal ? 2 : 1))
+        window.windowLevel = Self.windowLevel(popup)
         window.backgroundColor = .clear
         window.passesTouchesThrough = !blocksOutside
+        if autoHide != nil {
+            window.onTouches = { [weak self] event in self?.touchesChanged(event) }
+        }
         window.rootViewController = self
         self.window = window
         previousKeyWindow = host
@@ -507,16 +597,67 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
         window.isHidden = false
         view.layoutIfNeeded()
         animateIn()
+        appeared()
+    }
+
+    /// Окно над приложением: баннер, выше — модалка и боттомшит, выше всех — тост.
+    static func windowLevel(_ popup: PopupV3) -> UIWindow.Level {
+        let above: CGFloat = popup.isToast ? 3 : popup.isModal ? 2 : 1
+        return UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + above)
+    }
+
+    /// Попап на экране: тост объявляется скринридеру и запускает автоскрытие.
+    func appeared() {
+        guard popup.layout == .toast else { return }
+        let text = Self.spokenText(in: frameView.grid)
+        if !text.isEmpty { Self.announce(text) }
+        autoHide?.start()
+    }
+
+    /// Текст попапа для скринридера: подписи элементов по порядку.
+    static func spokenText(in view: UIView) -> String {
+        var parts: [String] = []
+        func walk(_ node: UIView) {
+            if node.isHidden { return }
+            if node.isAccessibilityElement || node is UILabel, let label = node.accessibilityLabel ?? (node as? UILabel)?.text, !label.isEmpty {
+                parts.append(label)
+                return
+            }
+            node.subviews.forEach(walk)
+        }
+        walk(view)
+        return parts.joined(separator: ". ")
+    }
+
+    /// Сдвиг рамки за край, к которому она прижата.
+    private var offscreenShift: CGFloat {
+        let frame = frameView.frame
+        return popup.placement == .bottom ? max(view.bounds.height - frame.minY, frame.height) + 40 : -(max(frame.maxY, frame.height) + 40)
     }
 
     private func animateIn() {
         let overlayView = overlay
         overlayView.alpha = 0
+        if isEdgeLayout {
+            // Боттомшит выезжает снизу, тост — от своего края и проявляется; 0,25 с.
+            guard !Self.reduceMotion() else {
+                overlayView.alpha = 1
+                return
+            }
+            frameView.transform = CGAffineTransform(translationX: 0, y: offscreenShift)
+            if popup.layout == .toast { frameView.alpha = 0 }
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut]) {
+                overlayView.alpha = 1
+                self.frameView.alpha = 1
+                self.frameView.transform = .identity
+            }
+            return
+        }
         switch popup.layout {
         case .banner:
             let height = frameView.bounds.height + max(0, geometry.anchorY) + 40
             frameView.transform = CGAffineTransform(translationX: 0, y: popup.placement == .bottom ? height : -height)
-        case .modal, .fullscreen, .inline:
+        case .modal, .fullscreen, .inline, .bottomSheet, .toast:
             frameView.alpha = 0
             frameView.transform = CGAffineTransform(scaleX: 0.95, y: 0.95)
         }
@@ -531,14 +672,24 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
     func close(sendingEvent: Bool) {
         guard !isClosing else { return }
         isClosing = true
+        autoHide?.stop()
         if sendingEvent { actions.event("close", channel: nil) }
         view.endEditing(true)
+        if isEdgeLayout && Self.reduceMotion() {
+            return finishClose()
+        }
         let offset = frameView.bounds.height + max(0, geometry.anchorY) + 40
+        let edgeShift = isViewLoaded ? offscreenShift : 0
         UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseIn], animations: {
             self.overlay.alpha = 0
             switch self.popup.layout {
             case .banner:
                 self.frameView.transform = CGAffineTransform(translationX: 0, y: self.popup.placement == .bottom ? offset : -offset)
+            case .bottomSheet:
+                self.frameView.transform = CGAffineTransform(translationX: 0, y: edgeShift)
+            case .toast:
+                self.frameView.alpha = 0
+                self.frameView.transform = CGAffineTransform(translationX: 0, y: edgeShift)
             case .modal, .fullscreen, .inline:
                 self.frameView.alpha = 0
                 self.frameView.transform = CGAffineTransform(scaleX: 0.95, y: 0.95)
@@ -577,10 +728,68 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === pan, let pan else { return true }
+        let velocity = pan.velocity(in: view)
+        if isEdgeLayout {
+            return Self.swipeBegins(velocity: velocity, towardsEdge: towardsEdge, atEdge: frameView.isScrolledToEdge(down: towardsEdge > 0))
+        }
         // Прокрутка содержимого не закрывает попап.
         if frameView.isScrollable { return false }
-        let velocity = pan.velocity(in: view)
         return abs(velocity.y) > abs(velocity.x)
+    }
+
+    /// Свайп-закрытие боттомшита и тоста начинается: ось — по первому сдвигу (вертикальный, иначе
+    /// это листание карусели), только к краю закрытия и только с прокруткой, докрученной до края.
+    static func swipeBegins(velocity: CGPoint, towardsEdge: CGFloat, atEdge: Bool) -> Bool {
+        guard abs(velocity.y) > abs(velocity.x), velocity.y * towardsEdge > 0 else { return false }
+        return atEdge
+    }
+
+    /// Свайп, начатый в поле ввода, не закрывает.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === pan, isEdgeLayout else { return true }
+        return !Self.isInput(touch.view)
+    }
+
+    /// Закрытие идёт вместе с прокруткой рамки: та докручена до края и дальше не двигается.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        gestureRecognizer === pan && isEdgeLayout && other === frameView.scrollView.panGestureRecognizer
+    }
+
+    static func isInput(_ view: UIView?) -> Bool {
+        var node = view
+        while let current = node {
+            if current is UITextField || current is UITextView || current is UISearchBar { return true }
+            node = current.superview
+        }
+        return false
+    }
+
+    /// Свайп боттомшита и тоста: рамка идёт за пальцем только к краю, закрывает по порогу
+    /// `PopupV3Swipe`, иначе пружиной возвращается.
+    @objc private func swiped(_ pan: UIPanGestureRecognizer) {
+        let shift = max(0, pan.translation(in: view).y * towardsEdge)
+        switch pan.state {
+        case .began:
+            swipeStartedAt = clock.now
+        case .changed:
+            frameView.transform = CGAffineTransform(translationX: 0, y: shift * towardsEdge)
+        case .ended, .cancelled:
+            let elapsed = swipeStartedAt.map { clock.now.timeIntervalSince($0) } ?? 0
+            swipeStartedAt = nil
+            if pan.state == .ended && PopupV3Swipe.closes(shift: shift, height: frameView.bounds.height, elapsed: elapsed) {
+                close(sendingEvent: true)
+            } else {
+                springBack()
+            }
+        default:
+            break
+        }
+    }
+
+    private func springBack() {
+        UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
+            self.frameView.transform = .identity
+        }
     }
 
     @objc private func panned(_ pan: UIPanGestureRecognizer) {

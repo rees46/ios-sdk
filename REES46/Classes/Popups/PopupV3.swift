@@ -7,6 +7,10 @@ struct PopupV3 {
 
     enum Layout: String {
         case banner, modal, fullscreen
+        /// Боттомшит (DEV-4871): прижат к низу, затемнение по умолчанию, слот модалки.
+        case bottomSheet = "bottom_sheet"
+        /// Тост (DEV-4871): у края `placement`, без затемнения, автоскрытие, свой слот на один тост.
+        case toast
         /// Встроенный баннер группы на экране приложения (`placement: slot`, DEV-4875): рисует его
         /// `PersonalizationBannerGroupView`, триггер и экраны у него не действуют.
         case inline
@@ -134,7 +138,8 @@ struct PopupV3 {
         self.id = id
         self.layout = layout
         switch layout {
-        case .banner: placement = (json["placement"] as? String) == "bottom" ? .bottom : .top
+        case .banner, .toast: placement = (json["placement"] as? String) == "bottom" ? .bottom : .top
+        case .bottomSheet: placement = .bottom
         case .modal, .fullscreen: placement = .center
         case .inline: placement = .slot
         }
@@ -151,9 +156,12 @@ struct PopupV3 {
         priority = layout == .inline ? Int(max(0, min(1000, PopupV3Value.num(json["priority"], 0))).rounded(.down)) : 0
     }
 
-    /// Модалка и фуллскрин — одно окно на процесс; баннер — свой слот сверху или снизу; встроенный
-    /// баннер окон не занимает.
-    var isModal: Bool { layout == .modal || layout == .fullscreen }
+    /// Модалка, фуллскрин и боттомшит — одно окно на процесс; баннер — свой слот сверху или снизу;
+    /// тост — свой слот на один тост; встроенный баннер окон не занимает.
+    var isModal: Bool { layout == .modal || layout == .fullscreen || layout == .bottomSheet }
+
+    /// Тост: поверх модалки и баннеров, одновременно один.
+    var isToast: Bool { layout == .toast }
 
     /// Встроенный баннер группы.
     var isInline: Bool { layout == .inline }

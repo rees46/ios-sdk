@@ -4,7 +4,10 @@ import UIKit
 //
 // Макеты: banner (сверху или снизу, отступы `offsetX`/`offsetY` от краёв безопасной зоны, без
 // затемнения), modal (по центру, затемнение; поля 16 сверху и снизу), fullscreen (весь экран в
-// безопасной зоне, ширина, высота и радиус рамки не действуют). Высота рамки не больше доступной;
+// безопасной зоне, ширина, высота и радиус рамки не действуют), bottom_sheet (прижат к низу экрана
+// с отступом `offsetY`, не выше 90 % экрана, безопасная зона снизу — отступ содержимого), toast (по
+// центру у края `placement` с отступом `offsetY` от безопасной зоны; без своего `maxWidth` не шире
+// экрана без 32). Высота рамки не больше доступной;
 // что не влезло — прокручивается внутри рамки, а фон, рамка, радиус и отступы стоят на месте.
 
 /// Размеры рамки на экране: чистый расчёт, без вью.
@@ -12,6 +15,10 @@ struct PopupV3Geometry: Equatable {
 
     /// Поле модалки сверху и снизу, баннера — со стороны, противоположной краю.
     static let margin: CGFloat = 16
+    /// Боттомшит не выше этой доли экрана.
+    static let sheetMaxHeight: CGFloat = 0.9
+    /// Тост без своего `maxWidth` не шире экрана без этих точек (`calc(100vw - 32px)`).
+    static let toastSideMargin: CGFloat = 32
 
     let width: CGFloat
     /// Не выше — дальше прокрутка.
@@ -26,6 +33,8 @@ struct PopupV3Geometry: Equatable {
     let anchorY: CGFloat
     /// Центр по горизонтали.
     let centerX: CGFloat
+    /// Добавка к нижнему отступу содержимого: безопасная зона под боттомшитом.
+    var bottomExtra: CGFloat = 0
 
     init(layout: PopupV3.Layout, placement: PopupV3.Placement, style raw: PopupV3FrameStyle, bounds: CGSize, safe: UIEdgeInsets, keyboard: CGFloat = 0) {
         let style = raw.resolved(screenWidth: Double(bounds.width))
@@ -54,6 +63,29 @@ struct PopupV3Geometry: Equatable {
             let top = safe.top + Self.margin
             let bottom = bounds.height - bottomInset - Self.margin
             anchorY = (top + bottom) / 2
+        case .bottomSheet:
+            // Низ рамки — у края экрана (или над клавиатурой); безопасная зона — внутри, отступом.
+            let offsetY = CGFloat(style.offsetY)
+            width = min(CGFloat(style.frameWidth(screenWidth: Double(bounds.width))), freeWidth)
+            maxHeight = max(0, min(bounds.height * Self.sheetMaxHeight, bounds.height - safe.top - keyboard - offsetY))
+            minHeight = style.minimumHeight(screenHeight: Double(bounds.height)).map { CGFloat($0) }
+            fixedHeight = style.fixedHeight(screenHeight: Double(bounds.height)).map { CGFloat($0) }
+            padding = CGFloat(style.padding)
+            borderWidth = CGFloat(style.borderWidth)
+            radius = CGFloat(style.borderRadius)
+            anchorY = bounds.height - keyboard - offsetY
+            bottomExtra = keyboard > 0 ? 0 : safe.bottom
+        case .toast:
+            let offsetY = CGFloat(style.offsetY)
+            let limit = style.maxWidth == nil ? freeWidth - Self.toastSideMargin : freeWidth
+            width = max(0, min(CGFloat(style.frameWidth(screenWidth: Double(bounds.width))), limit))
+            maxHeight = max(0, bounds.height - safe.top - bottomInset - offsetY - Self.margin)
+            minHeight = style.minimumHeight(screenHeight: Double(bounds.height)).map { CGFloat($0) }
+            fixedHeight = style.fixedHeight(screenHeight: Double(bounds.height)).map { CGFloat($0) }
+            padding = CGFloat(style.padding)
+            borderWidth = CGFloat(style.borderWidth)
+            radius = CGFloat(style.borderRadius)
+            anchorY = placement == .bottom ? bounds.height - bottomInset - offsetY : safe.top + offsetY
         case .banner:
             let offsetX = CGFloat(style.offsetX), offsetY = CGFloat(style.offsetY)
             width = min(CGFloat(style.frameWidth(screenWidth: Double(bounds.width))), max(0, freeWidth - 2 * offsetX))
@@ -134,10 +166,11 @@ final class PopupV3FrameView: UIView {
     func apply(_ geometry: PopupV3Geometry) {
         let inset = geometry.padding + geometry.borderWidth
         insetConstraints.forEach { $0.constant = inset }
+        insetConstraints[3].constant = inset + geometry.bottomExtra
         layer.borderWidth = geometry.borderWidth
         layer.cornerRadius = geometry.radius
         width.constant = geometry.width
-        contentHeight.constant = 2 * inset
+        contentHeight.constant = 2 * inset + geometry.bottomExtra
         maxHeight.constant = geometry.maxHeight
         minHeight.constant = geometry.minHeight ?? 0
         if let fixed = geometry.fixedHeight {
@@ -153,5 +186,23 @@ final class PopupV3FrameView: UIView {
     /// Содержимое выше рамки — прокручивается.
     var isScrollable: Bool {
         scrollView.contentSize.height > scrollView.bounds.height + 0.5
+    }
+
+    /// Прокрутка содержимого дошла до края: `down` — до начала (свайп вниз начинается сверху), иначе
+    /// до конца.
+    func isScrolledToEdge(down: Bool) -> Bool {
+        guard isScrollable else { return true }
+        let offset = scrollView.contentOffset.y
+        if down { return offset <= 0.5 }
+        return offset + scrollView.bounds.height >= scrollView.contentSize.height - 1
+    }
+
+    /// Жест «назад» VoiceOver (два пальца зигзагом) — как Escape у веба.
+    var onEscape: (() -> Void)?
+
+    override func accessibilityPerformEscape() -> Bool {
+        guard let onEscape else { return super.accessibilityPerformEscape() }
+        onEscape()
+        return true
     }
 }

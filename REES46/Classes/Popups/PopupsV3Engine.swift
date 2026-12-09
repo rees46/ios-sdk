@@ -15,6 +15,9 @@ import Foundation
 //   manual          — только `show(id:)`: без экранов, частоты и лимитов; частота не пишется, показ
 //                     идёт в счётчики лимитов.
 //
+// Боттомшит занимает слот модалки (ждёт её закрытия в очереди), тост — свой слот на один тост
+// (показывается вместе с модалкой и баннерами, второй ждёт закрытия первого).
+//
 // Встроенные баннеры (`inline`, DEV-4875) на триггеры не встают: их берёт отрисованная группа
 // (`PersonalizationBannerGroupView`) — `banners(group:)`, с частотой и лимитами на устройстве, без
 // экранов и конкуренции окон.
@@ -389,7 +392,7 @@ final class PopupsV3Engine {
             if !manual { enqueue(id) }
             return
         }
-        let design = PopupV3Design(json: popup.design)
+        let design = PopupV3Design(json: popup.design, layout: popup.layout)
         guard !design.isEmpty else {
             PopupsV3Log.log("popup \(id) skipped: the design has nothing to draw")
             return

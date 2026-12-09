@@ -63,7 +63,7 @@ struct PopupV3Design {
     init(json: [String: Any], known: Set<String> = PopupV3Elements.types, layout: PopupV3.Layout? = nil) {
         let variables = PopupV3Variables.statics(json["variables"])
         self.variables = variables
-        self.frame = PopupV3FrameStyle(json: json["frameStyle"] as? [String: Any] ?? [:], inline: layout == .inline)
+        self.frame = PopupV3FrameStyle(json: json["frameStyle"] as? [String: Any] ?? [:], layout: layout)
 
         var rawRows = (json["rows"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
         var rawElements = (json["elements"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
@@ -161,10 +161,39 @@ struct PopupV3FrameStyle {
     var offsetY: Double
     var breakpoints: [Breakpoint]
 
+    /// Рамка нового дизайна у макетов, которым не подходит рамка `EMPTY_DESIGN`
+    /// (`LAYOUT_FRAME_DEFAULTS` ЛК): ими заполняются ключи, которых в дизайне нет (или они `null`).
+    /// Отступ тоста `offsetY` — 20, как у компилятора сайта без значения.
+    static func layoutDefaults(_ layout: PopupV3.Layout?) -> [String: Any] {
+        switch layout {
+        case .inline?:
+            return ["borderRadius": 12, "padding": 16]
+        case .bottomSheet?:
+            return ["width": 100, "widthMode": "%", "maxWidth": 640, "maxWidthMode": "px", "borderWidth": 0, "borderRadius": 16, "offsetY": 0]
+        case .toast?:
+            return ["width": 360, "widthMode": "px", "maxWidthMode": "none", "borderRadius": 12, "padding": 16, "offsetY": 20,
+                    "autoHideSeconds": Self.defaultAutoHide]
+        default:
+            return [:]
+        }
+    }
+
+    /// Автоскрытие тоста по умолчанию и предел, с.
+    static let defaultAutoHide: Double = 5
+    static let maxAutoHide: Double = 60
+
+    /// Секунды до автоскрытия тоста: целое 0–60, нет поля или `null` — 5, 0 — не скрывать. У прочих
+    /// макетов — 0.
+    var autoHideSeconds: TimeInterval = 0
+
     /// Пустой дизайн нового попапа (`EMPTY_DESIGN`): 92 %, до 480, белый, рамка 1 #e5e7eb, радиус 16, отступы 20.
     /// Встроенный баннер (`inline`): ширина контейнера (ширина и предел рамки не действуют), радиус 12,
-    /// отступы 16 — если в дизайне их нет.
-    init(json: [String: Any], inline: Bool = false) {
+    /// отступы 16 — если в дизайне их нет. Боттомшит и тост — свои умолчания (`layoutDefaults`).
+    init(json own: [String: Any], layout: PopupV3.Layout? = nil) {
+        var json = Self.layoutDefaults(layout)
+        for (key, value) in own where PopupV3Value.isPresent(value) || json[key] == nil {
+            json[key] = value
+        }
         width = PopupV3Value.num(json["width"], 92)
         widthMode = Self.widthMode(json["widthMode"]) ?? .percent
         height = PopupV3Value.number(json["height"])
@@ -176,8 +205,8 @@ struct PopupV3FrameStyle {
         background = CSSColor.parse(json["bgColor"]) ?? .white
         borderWidth = PopupV3Value.num(json["borderWidth"], 1)
         borderColor = CSSColor.parse(json["borderColor"]) ?? CSSColor(red: 0xe5, green: 0xe7, blue: 0xeb, alpha: 255)
-        borderRadius = PopupV3Value.num(json["borderRadius"], inline ? 12 : 16)
-        padding = PopupV3Value.num(json["padding"], inline ? 16 : 20)
+        borderRadius = PopupV3Value.num(json["borderRadius"], 16)
+        padding = PopupV3Value.num(json["padding"], 20)
         overlayEnabled = PopupV3Value.bool(json["overlayEnabled"])
         overlayColor = CSSColor.parse(json["overlayColor"]) ?? .black
         overlayOpacity = max(0, min(1, PopupV3Value.num(json["overlayOpacity"], 0.5)))
@@ -193,6 +222,10 @@ struct PopupV3FrameStyle {
             return Breakpoint(mediaMaxWidth: media, values: values)
         }
         applyMaxWidth(mode: json["maxWidthMode"], value: json["maxWidth"], present: json.keys.contains("maxWidth"))
+        if layout == .toast {
+            let seconds = PopupV3Value.num(json["autoHideSeconds"], Self.defaultAutoHide)
+            autoHideSeconds = seconds.isFinite ? max(0, min(Self.maxAutoHide, seconds.rounded(.towardZero))) : Self.defaultAutoHide
+        }
     }
 
     private mutating func applyMaxWidth(mode: Any?, value: Any?, present: Bool) {
