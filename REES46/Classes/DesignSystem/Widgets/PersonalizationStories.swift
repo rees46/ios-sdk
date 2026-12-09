@@ -379,6 +379,11 @@ extension PersonalizationStories {
             return
         }
         guard stories.indices.contains(index) else { return }
+        // Кампания-ссылка: тап на превью ведёт по ссылке, плеер не открывается.
+        if stories[index].isLink {
+            guard viewer == nil else { return }
+            return makeSession().followLink(stories[index])
+        }
         if let viewer {
             // По id: у просмотрщика свои сторис (без пустых, у папки — сохранённые).
             viewer.open(storyId: stories[index].id)

@@ -57,14 +57,15 @@ enum StoriesJSON {
 
 extension PersonalizationStory {
 
-    /// Сторис блока. Сторис без слайдов показывать нечем — они отбрасываются. Повтор id тоже:
+    /// Сторис блока. Сторис без слайдов показывать нечем — они отбрасываются, кроме кампаний-ссылок
+    /// с ссылкой для iOS (кампания-ссылка без неё не показывается). Повтор id тоже:
     /// сервер иногда отдаёт одну сторис дважды; остаётся первая, иначе просмотренность склеивается.
     /// `v3` — лента API v3: слайды живут по правилам веба (`PersonalizationStorySlide.isV3`).
     static func list(json: [String: Any], v3: Bool = false) -> [PersonalizationStory] {
         var ids = Set<String>()
         return StoriesJSON.objects(json["stories"])
             .compactMap { PersonalizationStory(json: $0, v3: v3) }
-            .filter { !$0.slides.isEmpty && ids.insert($0.id).inserted }
+            .filter { ($0.isLink ? $0.link != nil : !$0.slides.isEmpty) && ids.insert($0.id).inserted }
     }
 
     /// У ленты v3 слайд без медиа (`type` не `image` и не `video`) и без элемента `product` веб
@@ -96,6 +97,9 @@ extension PersonalizationStory {
         // Состояние посетителя ленты v3: реакция и избранное.
         reaction = StoriesJSON.string(json["reaction"]).flatMap(Reaction.init(rawValue:))
         favorite = StoriesJSON.bool(json["favorite"]) ?? false
+        type = StoriesJSON.string(json["type"]).flatMap(CampaignType.init(rawValue:)) ?? .default
+        // Кампания-ссылка: диплинк iOS, без него — ссылка сайта; пустая строка — ссылки нет.
+        if isLink { link = StoriesJSON.string(json["link_ios"]) ?? StoriesJSON.string(json["link"]) }
     }
 }
 
@@ -467,6 +471,11 @@ final class StoriesFeedProgress {
         story.viewed || viewed.contains(story.id)
     }
 
+    /// Кампания просмотрена без плеера — переход кампании-ссылки (по `view` сервер отметит её сам).
+    func markViewed(_ story: PersonalizationStory) {
+        viewed.insert(story.id)
+    }
+
     /// Обложка ленты: просмотренная — сплошное кольцо, остальные — сегменты без подсветки;
     /// закреплённая — всегда закреплённая.
     func barItem(_ story: PersonalizationStory) -> PersonalizationStoriesBar.Item {
@@ -707,6 +716,27 @@ final class StoriesSession {
         onSeen?()
     }
 
+    /// Тап на превью кампании-ссылки: плеер не открывается. Серверу — `preview_click`, `view` и
+    /// `click` с виртуальным слайдом `{id}_0`, слушателям — одно `link_open` (`url`), как в вебе;
+    /// кампания просмотрена; потом переход по ссылке тем же путём, что у кнопки слайда (делегат,
+    /// `shouldOpenLinkBySdk`). События не ждут ответа: переход в приложении процесс не прерывает.
+    func followLink(_ story: PersonalizationStory) {
+        guard let link = story.link else { return }
+        let slideId = Self.linkSlideId(story)
+        sdk?.sdkEvents.emitStories("click", type: "link_open", code: code, storyId: story.id, slideId: slideId, params: ["url": link])
+        for event in [StoriesApiV3.Event.previewClick, .view, .click] {
+            send(event, storyId: story.id, slideId: slideId)
+        }
+        progress.markViewed(story)
+        onSeen?()
+        open(link)
+    }
+
+    /// Виртуальный слайд кампании-ссылки в событиях.
+    static func linkSlideId(_ story: PersonalizationStory) -> String {
+        "\(story.id)_0"
+    }
+
     /// Кампания открыта по ссылке и показана: `shared_open` на слайд ссылки.
     func sharedOpened(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
         track(.sharedOpen, story, slide)
@@ -729,17 +759,23 @@ final class StoriesSession {
     ) {
         guard let sdk else { return }
         sdk.sdkEvents.emitStories(event.rawValue, code: code, storyId: story.id, slideId: slide.id, params: params)
+        send(event, storyId: story.id, slideId: slide.id, fields: fields)
+    }
+
+    /// Событие на сервер без слушателей SDK.
+    private func send(_ event: StoriesApiV3.Event, storyId: String, slideId: String, fields: [String: Any] = [:]) {
+        guard let sdk else { return }
         if let v3 {
             if event == .view || event == .click, !code.isEmpty {
                 sdk.trackingSourceStore.store(type: TrackingSourceType.stories.rawValue, code: code)
             }
-            v3.track(sdk: sdk, code: code, event: event, storyId: story.id, slideId: slide.id, fields: fields)
+            v3.track(sdk: sdk, code: code, event: event, storyId: storyId, slideId: slideId, fields: fields)
             return
         }
-        guard Self.isTrackable(story.id), Self.isTrackable(slide.id) else { return }
+        guard Self.isTrackable(storyId), Self.isTrackable(slideId) else { return }
         switch event {
-        case .view: sdk.tracking.storyView(storyId: story.id, slideId: slide.id, code: code)
-        case .click: sdk.tracking.storyClick(storyId: story.id, slideId: slide.id, code: code)
+        case .view: sdk.tracking.storyView(storyId: storyId, slideId: slideId, code: code)
+        case .click: sdk.tracking.storyClick(storyId: storyId, slideId: slideId, code: code)
         default: break
         }
     }

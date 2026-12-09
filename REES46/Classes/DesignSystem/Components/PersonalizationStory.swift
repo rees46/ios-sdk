@@ -22,6 +22,19 @@ public struct PersonalizationStory {
     /// Ссылка кампании для «Поделиться» (`share_url`, API v3) — у слайдов без своей.
     public let shareUrl: String?
 
+    /// Тип кампании ленты v3 (`type`): обычная, товарная или кампания-ссылка (`link_campaigns.md`).
+    public enum CampaignType: String {
+        case `default`, product, link
+    }
+
+    /// Тип кампании (`type` ленты v3); без поля — `default`.
+    public internal(set) var type: CampaignType = .default
+    /// Ссылка кампании-ссылки для iOS: `link_ios`, без него — `link` сайта. У других типов — `nil`.
+    public internal(set) var link: String?
+
+    /// Кампания-ссылка: слайдов нет, тап на превью ведёт по `link`, плеер её пропускает.
+    public var isLink: Bool { type == .link }
+
     /// Реакция посетителя на кампанию (API v3): одна на кампанию.
     public enum Reaction: String {
         case like, dislike

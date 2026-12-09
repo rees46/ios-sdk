@@ -254,8 +254,12 @@ public final class PersonalizationStoriesViewController: UIViewController {
     static let closeVelocity: CGFloat = 800
 
     public init(stories: [PersonalizationStory], startIndex: Int = 0) {
-        let playable = stories.filter { !$0.slides.isEmpty }
-        let requested = stories.indices.contains(startIndex) ? stories[startIndex].id : nil
+        // Кампании-ссылки плеер не показывает: листание, соседи и автозапуск их проходят.
+        let playable = stories.filter { !$0.slides.isEmpty && !$0.isLink }
+        // Запрошенная кампания не для плеера — первая показываемая после неё.
+        let requested = stories.indices.contains(startIndex)
+            ? stories[startIndex...].first { !$0.slides.isEmpty && !$0.isLink }?.id
+            : nil
         self.stories = playable
         let start = playable.firstIndex { $0.id == requested } ?? 0
         self.state = PersonalizationStoriesViewerState(

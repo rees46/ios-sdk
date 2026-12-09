@@ -144,8 +144,10 @@ struct StoriesApiV3 {
 
     // MARK: - Адреса и тело события
 
+    /// Лента: личность и `campaign_types=link` — SDK знает кампании-ссылки (без параметра сервер
+    /// их не отдаёт: прежние SDK ждут слайды у каждой кампании).
     func feedURL(code: String, identity: Identity) -> URL? {
-        url(code: code, suffix: "", query: identity.query)
+        url(code: code, suffix: "", query: identity.query + [URLQueryItem(name: "campaign_types", value: "link")])
     }
 
     /// Папка «Сохраненные»: те же параметры, что у ленты.
