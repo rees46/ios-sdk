@@ -154,6 +154,9 @@ public struct PersonalizationStoryPoll {
     public let results: Results?
     public let labels: Labels
 
+    /// Анимация появления карточки (`animation` ленты v3); `nil` — видна сразу.
+    public internal(set) var animation: PersonalizationStoryAnimation?
+
     /// Когда опрос пришёл с лентой (`StoryPollStore.clock`); `nil` — опрос хоста, не из ленты.
     var loadedAt: TimeInterval?
 

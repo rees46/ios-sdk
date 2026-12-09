@@ -74,6 +74,7 @@ extension PersonalizationStoryPoll {
         )
         // Опрос из ленты: её ответ важнее ответов, отправленных до её загрузки.
         loadedAt = StoryPollStore.clock()
+        animation = PersonalizationStoryAnimation(json: json)
     }
 
     /// Целое из числа или строки (`"120"`); дробное, нечисло и заведомо не id — `nil`.

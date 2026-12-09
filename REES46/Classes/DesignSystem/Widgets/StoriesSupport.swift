@@ -145,7 +145,7 @@ extension PersonalizationStorySlide {
                 : PersonalizationStoryColors.parse(StoriesJSON.string(json["background_color"])),
             preview: StoriesJSON.string(json["preview"]),
             duration: StoriesJSON.number(json["duration"]) ?? Self.defaultDuration,
-            buttons: buttons.compactMap { Button(json: $0) },
+            buttons: buttons.compactMap { Button(json: $0, v3: v3) },
             offer: of("product").lazy.compactMap { Offer(element: $0) }.first,
             products: of("products").lazy.compactMap { Products(json: $0) }.first,
             textBlocks: of("text_block").compactMap { TextBlock(json: $0, v3: v3) },
@@ -158,6 +158,7 @@ extension PersonalizationStorySlide {
         isSkipped = v3 && kind == .content && !PersonalizationStory.hasProduct(json)
         // Шапка слайда есть только у ленты v3: старая лента её не рисует.
         if v3 { header = of("header").lazy.compactMap { Header(json: $0) }.first }
+        if v3 { overlay = PersonalizationStoryAppearance.overlay(json["overlay"]) }
     }
 
     /// Тип слайда API: `image`, `video`, всё прочее (`""`) — слайд без медиа.
@@ -189,14 +190,24 @@ extension PersonalizationStorySlide.Header {
 
 extension PersonalizationStorySlide.Button {
 
-    /// Кнопка без подписи не рисуется. Ссылка — `link_ios`, иначе `link`.
-    init?(json: [String: Any]) {
+    /// Кнопка без подписи не рисуется. Ссылка — `link_ios`, иначе `link`. У кнопки ленты v3 —
+    /// анимация появления, скругление 0–28 и рамка 1–4 (`appearance.md`): рамка — только с hex-цветом.
+    init?(json: [String: Any], v3: Bool = false) {
         guard let title = StoriesJSON.string(json["title"]) else { return nil }
         self.init(
             title: title,
             link: StoriesJSON.string(json["link_ios"]) ?? StoriesJSON.string(json["link"]),
             element: StoriesElement(json: json)
         )
+        guard v3 else { return }
+        typealias Appearance = PersonalizationStoryAppearance
+        animation = PersonalizationStoryAnimation(json: json)
+        cornerRadius = Appearance.clamped(json["border_radius"], Appearance.buttonRadiusRange)
+        if let width = Appearance.clamped(json["border_width"], Appearance.buttonBorderRange), width > 0,
+           let color = Appearance.hex(json["border_color"]) {
+            borderWidth = width
+            borderColor = color
+        }
     }
 }
 
@@ -325,6 +336,7 @@ extension PersonalizationStorySlide.TextBlock {
             promoCode: StoriesJSON.string(json["promocode"]),
             fontName: v3 ? StoriesJSON.string(json["font_family"]) : nil
         )
+        if v3 { animation = PersonalizationStoryAnimation(json: json) }
     }
 
     /// Кегли блока ленты v3: целые 8–96.

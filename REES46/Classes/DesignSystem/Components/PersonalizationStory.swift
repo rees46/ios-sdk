@@ -125,13 +125,21 @@ public struct PersonalizationStorySlide {
         case video(String)
     }
 
-    /// Кнопка слайда: в ките всегда Primary LG, стили админки не применяются.
+    /// Кнопка слайда: в ките всегда Primary LG, стили админки не применяются — кроме скругления и
+    /// рамки ленты v3 (`appearance.md`).
     public struct Button {
         public let title: String
         /// Своя ссылка кнопки для iOS: `link_ios`, иначе `link`.
         public let link: String?
         /// Элемент ответа: его получает `StoriesCommunicationProtocol`, как у старых сторис.
         public let element: StoriesElement?
+        /// Анимация появления (`animation` ленты v3); `nil` — видна сразу.
+        public internal(set) var animation: PersonalizationStoryAnimation?
+        /// Скругление (`border_radius` ленты v3, 0–28); `nil` — кита.
+        public internal(set) var cornerRadius: CGFloat?
+        /// Рамка (`border_width` 1–4 с `border_color` ленты v3); 0 — без рамки.
+        public internal(set) var borderWidth: CGFloat = 0
+        public internal(set) var borderColor: UIColor?
 
         public init(title: String, link: String? = nil, element: StoriesElement? = nil) {
             self.title = title
@@ -337,6 +345,8 @@ public struct PersonalizationStorySlide {
         public let yOffset: CGFloat
         /// Промокод блока: нажатие копирует его.
         public let promoCode: String?
+        /// Анимация появления (`animation` ленты v3); `nil` — виден сразу.
+        public internal(set) var animation: PersonalizationStoryAnimation?
         /// Шрифт проекта (`font_family` ленты v3): PostScript-имя или имя семейства шрифта,
         /// встроенного в приложение. Нет такого шрифта — `fontFamily` (`font_type`).
         public let fontName: String?
@@ -399,6 +409,10 @@ public struct PersonalizationStorySlide {
 
     /// Шапка слайда (элемент `header`, лента API v3); рисуется над содержимым слайда.
     public internal(set) var header: Header?
+
+    /// Затемнение фона (`overlay` ленты v3): цвет с непрозрачностью `opacity / 100` на весь кадр —
+    /// над медиа и цветом подложки, под элементами. `nil` — нет.
+    public internal(set) var overlay: UIColor?
 
     /// Слайд ленты API v3: что на нём происходит — как в веб-SDK. Медиа — по `type`;
     /// `background_color` красит слайд без медиа; кнопка без своей ссылки ничего не открывает;

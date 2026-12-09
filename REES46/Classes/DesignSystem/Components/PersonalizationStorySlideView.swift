@@ -8,7 +8,9 @@ import AVFoundation
 /// шапку (прогресс и крестик) кладёт поверх он же.
 ///
 /// Фото и видео вписаны в экран целиком, без обрезки; поля вокруг — `background_color`
-/// слайда, без него чёрные. Слайд без медиа — всегда Background/Card. Поверх — затемнения
+/// слайда, без него чёрные. Затемнение фона (`overlay` ленты v3) — над медиа и полями, под
+/// затемнениями кита и элементами. Текстовые блоки, кнопки и опросы с `animation` появляются,
+/// пока слайд играет (`PersonalizationStoryAppearanceAnimator`). Слайд без медиа — всегда Background/Card. Поверх — затемнения
 /// сверху и снизу: чёрный 50% у голого медиа (без товара и текстов), иначе 30%, до нуля
 /// на 21% и от 86% высоты.
 ///
@@ -94,6 +96,10 @@ final class PersonalizationStorySlideView: UIView {
     let mediaImage = UIImageView()
     let videoView = PersonalizationStoryVideoView()
     let scrim = PersonalizationStoryScrimView()
+    /// Затемнение фона слайда (`overlay`): над медиа и подложкой, под элементами; касаний не берёт.
+    private(set) var overlayView: UIView?
+    /// Появление текстовых блоков, кнопок и опросов: идёт, пока слайд играет.
+    let appearance = PersonalizationStoryAppearanceAnimator()
     let retryButton: PersonalizationButton
     var player: AVPlayer?
     /// Проигрыватель GIF фона.
@@ -170,9 +176,16 @@ final class PersonalizationStorySlideView: UIView {
         videoView.isUserInteractionEnabled = false
         videoView.playerLayer.videoGravity = .resizeAspect
         scrim.strength = slide.scrimStrength
-        for view in [mediaImage, videoView, scrim] {
-            pinEdges(view)
+        pinEdges(mediaImage)
+        pinEdges(videoView)
+        if let color = slide.overlay {
+            let overlay = UIView()
+            overlay.backgroundColor = color
+            overlay.isUserInteractionEnabled = false
+            pinEdges(overlay)
+            overlayView = overlay
         }
+        pinEdges(scrim)
 
         addLayoutGuide(contentGuide)
         let leading = contentGuide.leadingAnchor.constraint(equalTo: leadingAnchor)
@@ -547,24 +560,30 @@ extension PersonalizationStorySlideView {
         retryButton.isHidden = !visible
     }
 
+    /// Слайд играет (медиа готово, паузы нет): ролик, GIF и появление элементов — отсчёт задержек
+    /// появления идёт от старта слайда, то есть после загрузки фона.
     func play() {
         guard isMediaReady else { return }
         wantsPlayback = true
         player?.play()
         gifPlayer?.resume()
+        appearance.resume()
     }
 
-    /// GIF встаёт на текущем кадре, `play()` продолжит с него.
+    /// GIF встаёт на текущем кадре, `play()` продолжит с него; появление элементов тоже стоит.
     func pause() {
         wantsPlayback = false
         player?.pause()
         gifPlayer?.pause()
+        appearance.pause()
     }
 
-    /// Тот же слайд с начала: ролик — с нулевой секунды, GIF — с первого кадра без перезагрузки.
+    /// Тот же слайд с начала: ролик — с нулевой секунды, GIF — с первого кадра без перезагрузки,
+    /// элементы появляются заново.
     func restart() {
         player?.seek(to: .zero)
         gifPlayer?.restart()
+        appearance.reset()
     }
 
     /// Слайд ушёл с экрана, но остаётся на странице: GIF встаёт на первый кадр и отпускает
@@ -581,6 +600,7 @@ extension PersonalizationStorySlideView {
 
     /// Слайд уходит с экрана: плеер и загрузка ролика, кадры GIF больше не нужны.
     func stop() {
+        appearance.stop()
         startWatch?.stop()
         stopVideo()
         stopGif()
@@ -737,7 +757,8 @@ extension PersonalizationStorySlideView {
         }
         // Кнопки лежат над блоками, а блоки стоят над кнопками: место блокам — после кнопок.
         buildButtons()
-        for block in blocks {
+        for (block, model) in zip(blocks, slide.visibleTextBlocks) {
+            appearance.add(block.view, model.animation)
             place(block.view, yOffset: block.yOffset)
             NSLayoutConstraint.activate([
                 block.view.leadingAnchor.constraint(equalTo: contentGuide.leadingAnchor),
@@ -801,12 +822,19 @@ extension PersonalizationStorySlideView {
         return view
     }
 
-    /// Кнопки слайда — Primary LG, по порядку из админки.
+    /// Кнопки слайда — Primary LG, по порядку из админки; у кнопки ленты v3 — своё скругление,
+    /// рамка внутри кнопки (высота — кита) и анимация появления.
     func slideButtons() -> [UIView] {
         slide.buttons.enumerated().map { index, item in
             let button = PersonalizationButton(text: item.title, size: .lg, view: .primary)
             button.tag = index
             button.addTarget(self, action: #selector(slideButtonTapped(_:)), for: .touchUpInside)
+            button.customCornerRadius = item.cornerRadius
+            if item.borderWidth > 0, let color = item.borderColor {
+                button.layer.borderWidth = item.borderWidth
+                button.layer.borderColor = color.cgColor
+            }
+            appearance.add(button, item.animation)
             return button
         }
     }
@@ -981,6 +1009,7 @@ extension PersonalizationStorySlideView {
     /// Опросов на слайде может быть несколько — каждый своей карточкой, как в вебе.
     func attachPoll(_ card: PersonalizationStoryPollView) {
         pollViews.append(card)
+        appearance.add(card, card.controller.poll.animation)
         card.translatesAutoresizingMaskIntoConstraints = false
         insertSubview(card, belowSubview: bottomRow ?? retryButton)
         let offset = UILayoutGuide()

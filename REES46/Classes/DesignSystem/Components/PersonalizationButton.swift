@@ -110,6 +110,12 @@ public final class PersonalizationButton: UIControl {
         didSet { applyContent() }
     }
 
+    /// Своё скругление вместо радиуса размера (кнопка слайда сторис с `border_radius`); `nil` — по
+    /// размеру. `rounded` важнее.
+    public var customCornerRadius: CGFloat? {
+        didSet { applyCornerRadius() }
+    }
+
     /// Иконка перед текстом. Без текста кнопка становится кнопкой-иконкой.
     public var iconStart: UIImage? {
         didSet { applyContent() }
@@ -245,7 +251,7 @@ public final class PersonalizationButton: UIControl {
     private func applyCornerRadius() {
         layer.cornerRadius = rounded
             ? min(PersonalizationRadius.rounded, min(bounds.width, bounds.height) / 2)
-            : size.cornerRadius
+            : customCornerRadius ?? size.cornerRadius
     }
 
     private func applyStyle() {

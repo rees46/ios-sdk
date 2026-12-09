@@ -141,6 +141,10 @@ final class PersonalizationStoryPollView: UIView {
     /// Палец лёг на карточку.
     var onPress: (() -> Void)?
 
+    /// Карточка ждёт анимации появления (`PersonalizationStoryAppearanceAnimator`): её
+    /// непрозрачность ведёт анимация, а не отправка ответа.
+    var isAppearancePending = false
+
     /// Размытие слайда под карточкой со светлой подложкой.
     let backdrop = UIVisualEffectView(effect: PersonalizationStoryPollView.material)
     let scroll = UIScrollView()
@@ -424,7 +428,7 @@ extension PersonalizationStoryPollView {
     /// Выделение, доступность, счётчик и ошибка — без пересборки.
     func update() {
         let sending = controller.isSending
-        alpha = sending ? Style.sendingAlpha : 1
+        if !isAppearancePending { alpha = sending ? Style.sendingAlpha : 1 }
         let form = controller.mode == .form
         let chosen = form ? controller.selected : Set(controller.answer?.optionIds ?? [])
         optionRows.forEach {
