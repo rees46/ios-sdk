@@ -112,7 +112,9 @@ public final class PersonalizationStories: UIView {
     /// API v3 загруженной ленты: события просмотрщика идут туда же.
     private var loadedV3Domain: String?
     /// Ход по загруженной ленте v3: с какого слайда открывать сторис и что просмотрено.
-    private var progress = StoriesFeedProgress()
+    private(set) var progress = StoriesFeedProgress()
+    /// Кампании, просмотренные к прошлой перестановке ленты (`viewed_order: end`).
+    private var viewedBefore: Set<String> = []
     /// Открыть сторис, когда блок загрузится.
     var pendingOpen: ((PersonalizationStories) -> Void)?
 
@@ -287,7 +289,8 @@ extension PersonalizationStories {
                 self.loadedV3Domain = v3Domain
                 self.progress = StoriesFeedProgress()
                 self.settings = feed.settings
-                self.loaded(feed.stories)
+                self.viewedBefore = []
+                self.loaded(self.ordered(feed.stories, initial: true))
             case .failure(let error):
                 self.fail(error)
             }
@@ -305,6 +308,25 @@ extension PersonalizationStories {
         let open = pendingOpen
         pendingOpen = nil
         open?(self)
+    }
+
+    /// Лента v3 с `viewed_order: end`: просмотренные — в конец (`StoriesViewedOrder`), и
+    /// запоминаются просмотренные к этой перестановке. При `keep` и у старого API — как есть.
+    private func ordered(_ stories: [PersonalizationStory], initial: Bool) -> [PersonalizationStory] {
+        guard loadedV3Domain != nil, settings?.viewedOrder == .end else { return stories }
+        let progress = self.progress
+        let result = StoriesViewedOrder.order(stories, isViewed: progress.isViewed, viewedBefore: initial ? nil : viewedBefore)
+        viewedBefore = Set(result.filter(progress.isViewed).map(\.id))
+        return result
+    }
+
+    /// Плеер закрылся: при `viewed_order: end` лента пересобирается — пока он открыт, порядок не
+    /// меняется.
+    func reorderFeed() {
+        let result = ordered(stories, initial: false)
+        guard result.map(\.id) != stories.map(\.id) else { return }
+        stories = result
+        renderBar()
     }
 
     static var missingCode: SdkError { .custom(error: "Stories: the block code is empty") }
@@ -399,7 +421,11 @@ extension PersonalizationStories {
         let viewer = session.makeViewer(stories: stories, startIndex: startIndex)
         // Показывать нечего (одни пропущенные слайды до конца ленты): сторис просмотрены, как в
         // вебе, а пустой просмотрщик не показывается.
-        guard viewer.prepareStart() else { return renderBar() }
+        guard viewer.prepareStart() else {
+            renderBar()
+            return reorderFeed()
+        }
+        viewer.onClose = { [weak self] in self?.reorderFeed() }
         self.viewer = viewer
         host.personalizationTopmost.present(viewer, animated: true)
     }

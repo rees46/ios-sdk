@@ -171,13 +171,13 @@ final class PersonalizationStoriesShareTests: XCTestCase {
         let api = StoriesApiV3(domain: "app.test")
         let base = "https://app.test/api/v3/storefront/stories"
         let query = "shop_id=shop&did=d1&sid=s1&segment=B&stream=ios"
-        XCTAssertEqual(api.feedURL(code: "abc", identity: identity())?.absoluteString, "\(base)/abc?\(query)")
+        XCTAssertEqual(api.feedURL(code: "abc", identity: identity())?.absoluteString, "\(base)/abc?\(query)&campaign_types=link")
         XCTAssertEqual(api.storyURL(StoriesShareLink(code: "abc", storyId: "40", slideId: "37"), identity: identity())?.absoluteString,
                        "\(base)/abc/story/40?\(query)&slide_id=37")
         XCTAssertEqual(api.storyURL(StoriesShareLink(code: "abc", storyId: "40"), identity: identity())?.absoluteString,
                        "\(base)/abc/story/40?\(query)")
         XCTAssertEqual(api.feedURL(code: "abc", identity: identity(sid: "", segment: "", stream: "flutter", testMode: true))?.absoluteString,
-                       "\(base)/abc?shop_id=shop&did=d1&sid=&segment=&stream=flutter&testmode=true",
+                       "\(base)/abc?shop_id=shop&did=d1&sid=&segment=&stream=flutter&testmode=true&campaign_types=link",
                        "no session and no group — empty values; the test mode adds testmode=true")
         XCTAssertEqual(api.eventsURL(code: "abc")?.absoluteString, "\(base)/abc/events")
         XCTAssertEqual(api.eventsURL(code: "a/b")?.absoluteString, "\(base)/a%2Fb/events", "the code is one path segment")

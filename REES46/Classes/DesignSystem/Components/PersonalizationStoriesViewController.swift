@@ -122,8 +122,11 @@ public struct PersonalizationStoriesTexts {
 ///   сегмент прогресса остаётся, вперёд их проходят, назад через них шагают; сторис, где с её
 ///   слайда старта показывать нечего, проходится и досмотрена, как в вебе; пустым просмотрщик
 ///   не бывает (`prepareStart`);
-/// - удержание и свайп — пауза; свайп вниз закрывает, у ленты v3 — вверх или вниз длиннее 100,
-///   как веб; крестик тоже;
+/// - удержание и свайп — пауза; свайп вниз закрывает, у ленты v3 — длиннее 100 в направлении
+///   `close_swipe` темы (вверх, вниз или любом), как веб; крестик тоже;
+/// - видео-слайд ленты v3 с постером на медленной сети (`slow_network_video: poster`) — постером:
+///   сеть медленная заранее (`PersonalizationStoryNetwork`) или ролик не получил данных за 3 с (тогда
+///   и следующие видео этого открытия) либо не готов за 10 с при идущих данных (только этот слайд);
 /// - открытый лист товаров ставит паузу и не даёт листать, нажатие мимо него его закрывает;
 /// - пауза в фоне, при неактивной сцене и под чужим экраном, а также по `pause()` хоста;
 ///   в паузе ролик и GIF стоят на текущем кадре;
@@ -217,6 +220,18 @@ public final class PersonalizationStoriesViewController: UIViewController {
     var actions: [PersonalizationStoryAction] = []
     var actionColor: UIColor?
     var actionActiveColor: UIColor?
+
+    /// Каким вертикальным свайпом закрывается плеер ленты v3 (`close_swipe`); старая лента — только
+    /// вниз, как раньше. Ставит сессия ленты v3.
+    var closeSwipe: PersonalizationStoriesSettings.CloseSwipe = .any
+
+    /// Видео-слайд на медленной сети (`slow_network_video`) — постером; `nil` — видео всегда (старая
+    /// лента и данные хоста). Ставит сессия ленты v3.
+    var slowNetworkVideo: PersonalizationStoriesSettings.SlowNetworkVideo?
+
+    /// Ролик в этом открытии плеера так и не получил данных: следующие видео-слайды — сразу
+    /// постером. Живёт, пока открыт плеер.
+    private(set) var slowNetwork = false
 
     /// Нажата кнопка плеера: кампания уже с новым состоянием (`reaction`, `favorite`), слайд —
     /// на экране. Событие API v3 шлёт сессия.
@@ -578,9 +593,67 @@ extension PersonalizationStoriesViewController {
     /// `closeDistance` или быстрее `closeVelocity`.
     func closesOnVerticalSwipe(translation: CGPoint, velocity: CGPoint) -> Bool {
         if state.closesFromStart {
-            return abs(translation.y) > Self.swipeDistance && abs(translation.y) > abs(translation.x)
+            return Self.closesBySwipe(closeSwipe, translation: translation)
         }
         return max(0, translation.y) > Self.closeDistance || velocity.y > Self.closeVelocity
+    }
+
+    /// Свайп закрытия ленты v3, как `closesBySwipe` веба: вертикальный (по высоте больше, чем по
+    /// ширине), длиннее `swipeDistance` и в направлении `close_swipe` — вниз, вверх или любом.
+    static func closesBySwipe(_ direction: PersonalizationStoriesSettings.CloseSwipe, translation: CGPoint) -> Bool {
+        guard abs(translation.y) > swipeDistance, abs(translation.y) > abs(translation.x) else { return false }
+        switch direction {
+        case .any: return true
+        case .down: return translation.y > 0
+        case .up: return translation.y < 0
+        }
+    }
+
+    /// Сдвиг страницы за пальцем при свайпе закрытия: только в сторону, которой плеер закрывается.
+    func closeSwipeOffset(_ translation: CGFloat) -> CGFloat {
+        guard state.closesFromStart else { return max(0, translation) }
+        switch closeSwipe {
+        case .any: return translation
+        case .down: return max(0, translation)
+        case .up: return min(0, translation)
+        }
+    }
+
+    /// Начинается ли свайп закрытия: скорость заметно вертикальная и в сторону закрытия.
+    func beginsCloseSwipe(velocity: CGPoint) -> Bool {
+        let vertical: CGFloat
+        if !state.closesFromStart {
+            vertical = velocity.y
+        } else {
+            switch closeSwipe {
+            case .any: vertical = abs(velocity.y)
+            case .down: vertical = velocity.y
+            case .up: vertical = -velocity.y
+            }
+        }
+        return vertical > 0 && vertical > abs(velocity.x)
+    }
+
+    // MARK: Медленная сеть
+
+    /// Видео-слайд можно показать постером: настройка разрешает и постер задан.
+    func canUsePoster(_ slide: PersonalizationStorySlide) -> Bool {
+        guard slowNetworkVideo == .poster, slide.preview != nil, case .video? = slide.media else { return false }
+        return true
+    }
+
+    /// Видео-слайд — сразу постером: сеть медленная заранее или ролик в этом открытии не получил данных.
+    func usesPoster(_ slide: PersonalizationStorySlide) -> Bool {
+        canUsePoster(slide) && (slowNetwork || PersonalizationStoryNetwork.isKnownSlow())
+    }
+
+    /// Ролик страницы заменён постером: `noData` — сеть не тянет, следующие видео — постером; слайд
+    /// на экране снова ждёт медиа — картинку постера.
+    func posterShown(on page: PersonalizationStoryPageViewController, noData: Bool) {
+        if noData { slowNetwork = true }
+        guard page === activePage, !state.isClosing else { return }
+        state.retry()
+        sync()
     }
 
     /// Решить, с какой сторис начать показ, — до показа: сторис, где показывать нечего, проходятся
@@ -692,6 +765,12 @@ extension PersonalizationStoriesViewController {
     private func slideBecameCurrent() {
         guard let page = activePage, let slide = page.currentSlide else { return }
         page.slideView?.setRetryVisible(false)
+        // Видео на медленной сети — постером; иначе наблюдаем за стартом ролика.
+        if usesPoster(slide), page.slideView?.isPoster == false {
+            page.slideView?.showPoster(noData: false)
+        } else if canUsePoster(slide) {
+            page.slideView?.watchVideoStart()
+        }
         onSlideView?(page.story, slide)
         slideProgress = 0
         prefetch(after: page)
@@ -714,7 +793,8 @@ extension PersonalizationStoriesViewController {
         case .image(let url):
             if imageLoader == nil { PersonalizationStoryImages.shared.prefetch(url) }
         case .video(let url):
-            PersonalizationStoryVideos.shared.prefetchHead(url)
+            // Постером — только картинка: ролик на медленной сети не грузится.
+            if !usesPoster(next) { PersonalizationStoryVideos.shared.prefetchHead(url) }
             if imageLoader == nil { PersonalizationStoryImages.shared.prefetch(next.preview) }
         case .none:
             break
@@ -998,7 +1078,7 @@ extension PersonalizationStoriesViewController {
     /// закрыть или вернуть (`closesOnVerticalSwipe`).
     @objc func panned(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: view)
-        let offset = state.closesFromStart ? translation.y : max(0, translation.y)
+        let offset = closeSwipeOffset(translation.y)
         switch gesture.state {
         case .began:
             setPaused(.drag, true)
@@ -1069,10 +1149,8 @@ extension PersonalizationStoriesViewController: UIGestureRecognizerDelegate {
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.view === view else { return true }
         guard state.canSwipe, !isPollEditing else { return false }
-        let velocity = pan.velocity(in: view)
-        // Лента v3 закрывается свайпом и вверх, как веб; старая — только вниз.
-        let vertical = state.closesFromStart ? abs(velocity.y) : velocity.y
-        return vertical > 0 && vertical > abs(velocity.x)
+        // Лента v3 — в направлении `close_swipe`, как веб; старая — только вниз.
+        return beginsCloseSwipe(velocity: pan.velocity(in: view))
     }
 
     /// Касание с карточки опроса и с кнопок плеера свайпом закрытия не становится.
@@ -1231,6 +1309,7 @@ final class PersonalizationStoryPageViewController: UIViewController, UIGestureR
 
     /// Страница ушла с экрана: слайд стоит, GIF — на первом кадре, лист товаров свёрнут.
     func deactivate() {
+        slideView?.stopWatchingVideoStart()
         slideView?.pause()
         slideView?.rewindAnimation()
         slideView?.collapseProducts()
@@ -1258,8 +1337,13 @@ extension PersonalizationStoryPageViewController {
             slide: slide,
             texts: viewer?.texts.slideTexts ?? PersonalizationStorySlideView.Texts(),
             isMuted: viewer?.isMuted ?? PersonalizationStoryAudio.shared.isPlaybackMuted,
-            imageLoader: viewer?.imageLoader
+            imageLoader: viewer?.imageLoader,
+            poster: viewer?.usesPoster(slide) ?? false
         )
+        next.onPoster = { [weak self] noData in
+            guard let self else { return }
+            self.viewer?.posterShown(on: self, noData: noData)
+        }
         let story = self.story
         next.onButton = { [weak self] button in self?.viewer?.buttonTapped(story, slide, button) }
         next.onProduct = { [weak self] offer in self?.viewer?.productTapped(story, slide, offer) }

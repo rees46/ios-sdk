@@ -77,6 +77,14 @@ final class PersonalizationStorySlideView: UIView {
     /// Ролик встал сам, хотя просмотрщик велел играть: звук забрала система (наушники,
     /// прерывание). Сообщается раз, пока ролик снова не пойдёт.
     var onSystemStop: (() -> Void)?
+    /// Видео заменено постером (`showPoster`): `noData` — данные ролика так и не пришли.
+    var onPoster: ((_ noData: Bool) -> Void)?
+
+    /// Видео-слайд показан постером (`preview`): медиа — картинка, таймер — по `duration`, без
+    /// кнопки звука (`slow_network_video`).
+    private(set) var isPoster = false
+    /// Наблюдение за стартом ролика (`watchVideoStart`).
+    private var startWatch: StoriesVideoStartWatch?
 
     /// Медиа готово: у слайда без медиа — сразу.
     private(set) var isMediaReady = false
@@ -132,9 +140,11 @@ final class PersonalizationStorySlideView: UIView {
         slide: PersonalizationStorySlide,
         texts: Texts,
         isMuted: Bool,
-        imageLoader: ((UIImageView, String) -> Void)?
+        imageLoader: ((UIImageView, String) -> Void)?,
+        poster: Bool = false
     ) {
         self.slide = slide
+        self.isPoster = poster && slide.preview != nil
         self.texts = texts
         self.imageLoader = imageLoader
         self.retryButton = PersonalizationButton(text: texts.retry, size: .md, view: .primary)
@@ -176,7 +186,7 @@ final class PersonalizationStorySlideView: UIView {
         guideBottom = bottom
         guideTop = top
 
-        if case .video = slide.media {
+        if case .video = shownMedia {
             let button = PersonalizationStorySoundButton(isMuted: isMuted)
             button.soundOnLabel = texts.soundOn
             button.soundOffLabel = texts.soundOff
@@ -272,9 +282,15 @@ final class PersonalizationStorySlideView: UIView {
 
 extension PersonalizationStorySlideView {
 
-    /// Слайд с роликом.
+    /// Что показывается: медиа слайда, а у видео-слайда постером — его `preview` картинкой.
+    var shownMedia: PersonalizationStorySlide.Media? {
+        if isPoster, let preview = slide.preview { return .image(preview) }
+        return slide.media
+    }
+
+    /// Слайд с роликом (не постером).
     var isVideo: Bool {
-        if case .video = slide.media { return true }
+        if case .video = shownMedia { return true }
         return false
     }
 
@@ -294,7 +310,7 @@ extension PersonalizationStorySlideView {
     /// Загрузить медиа (и заново — по «Повторить»).
     func loadMedia() {
         isMediaReady = false
-        switch slide.media {
+        switch shownMedia {
         case .none:
             markReady()
         case .image(let url):
@@ -319,7 +335,7 @@ extension PersonalizationStorySlideView {
             return
         }
         PersonalizationStoryImages.shared.load(url) { [weak self] picture in
-            guard let self, self.slide.media == .image(url) else { return }
+            guard let self, self.shownMedia == .image(url) else { return }
             switch picture {
             case .image(let image)?:
                 self.mediaImage.image = image
@@ -364,7 +380,7 @@ extension PersonalizationStorySlideView {
 
     /// Готовность картинки загрузчика хоста: просмотрщик спрашивает на каждом кадре.
     func pollReadiness() {
-        guard !isMediaReady, imageLoader != nil, case .image = slide.media, mediaImage.image != nil else { return }
+        guard !isMediaReady, imageLoader != nil, case .image = shownMedia, mediaImage.image != nil else { return }
         markReady()
     }
 
@@ -388,6 +404,8 @@ extension PersonalizationStorySlideView {
                 guard let self, self.player?.currentItem === item else { return }
                 switch status {
                 case .readyToPlay:
+                    // Ролик готов играть — наблюдение за стартом кончено.
+                    self.startWatch?.stop()
                     self.updateSoundButton(item)
                     self.markReady()
                 case .failed: self.markFailed()
@@ -414,6 +432,41 @@ extension PersonalizationStorySlideView {
                 self?.markFailed()
             }
         ]
+    }
+
+    /// Наблюдать за стартом ролика на экране (`StoriesVideoStartWatch`): данные — байты загрузки
+    /// и буфер плеера; не дождались — постер. Уже готовый ролик и постер не наблюдаются.
+    func watchVideoStart(schedule: @escaping StoriesVideoStartWatch.Schedule = StoriesVideoStartWatch.mainQueue) {
+        guard isVideo, !isPoster, slide.preview != nil, let item = player?.currentItem,
+              item.status != .readyToPlay, startWatch?.isWatching != true else { return }
+        let watch = StoriesVideoStartWatch(schedule: schedule) { [weak self] noData in self?.showPoster(noData: noData) }
+        startWatch = watch
+        videoLoader?.onData = { [weak watch] in watch?.data() }
+        videoObservations.append(item.observe(\.loadedTimeRanges, options: [.new]) { [weak watch] _, _ in
+            MainThread.run { watch?.data() }
+        })
+        watch.start()
+    }
+
+    /// Перестать наблюдать: слайд ушёл с экрана.
+    func stopWatchingVideoStart() {
+        startWatch?.stop()
+    }
+
+    /// Видео — постером: загрузка ролика прерывается, кнопка звука уходит, таймер — по `duration`.
+    func showPoster(noData: Bool) {
+        guard !isPoster, slide.preview != nil else { return }
+        startWatch?.stop()
+        stopVideo()
+        isPoster = true
+        if let soundButton {
+            soundButton.isHidden = true
+            updateBottomRow()
+        }
+        isMediaReady = false
+        // Сначала просмотрщик: он снова ждёт медиа, потом картинка может прийти сразу из кэша.
+        onPoster?(noData)
+        loadMedia()
     }
 
     private func markReady() {
@@ -528,6 +581,7 @@ extension PersonalizationStorySlideView {
 
     /// Слайд уходит с экрана: плеер и загрузка ролика, кадры GIF больше не нужны.
     func stop() {
+        startWatch?.stop()
         stopVideo()
         stopGif()
     }

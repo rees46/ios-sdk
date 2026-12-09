@@ -492,6 +492,31 @@ final class StoriesFeedProgress {
     }
 }
 
+// MARK: - Порядок просмотренных
+
+/// Порядок ленты при `viewed_order: end` (`player_behavior.md`, `orderViewed` веба): закреплённые
+/// первыми в своём порядке, затем непросмотренные, затем просмотренные; кампании, просмотренные
+/// после прошлой перестановки (их нет в `viewedBefore`), — в самом конце. Перестановка устойчивая.
+/// Без `viewedBefore` все просмотренные — старые.
+enum StoriesViewedOrder {
+
+    static func order(
+        _ stories: [PersonalizationStory],
+        isViewed: (PersonalizationStory) -> Bool,
+        viewedBefore: Set<String>? = nil
+    ) -> [PersonalizationStory] {
+        func rank(_ story: PersonalizationStory) -> Int {
+            if story.pinned { return 0 }
+            if !isViewed(story) { return 1 }
+            let old = viewedBefore?.contains(story.id) ?? true
+            return old ? 2 : 3
+        }
+        return stories.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
+    }
+}
+
 // MARK: - Загрузка блока
 
 /// Блок сторис с сервера: тот же запрос, что у старых сторис (`stories/{code}`), но без их
@@ -653,6 +678,11 @@ final class StoriesSession {
                 viewer.actions = settings.actions
                 viewer.actionColor = settings.actionColor
                 viewer.actionActiveColor = settings.actionActiveColor
+                // Поведение плеера из темы: свайп закрытия и видео на медленной сети.
+                viewer.closeSwipe = settings.closeSwipe
+                viewer.slowNetworkVideo = settings.slowNetworkVideo
+                // Монитор сети — заранее: к первому видео-слайду путь уже известен.
+                if settings.slowNetworkVideo == .poster { _ = PersonalizationStoryNetwork.isKnownSlow() }
             }
             viewer.onAction = { [self] story, slide, action in actionTapped(story, slide, action) }
         } else if let link, let shared = stories.first {
