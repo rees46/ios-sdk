@@ -127,15 +127,48 @@ extension PersonalizationStorySlide {
         func of(_ type: String) -> [[String: Any]] {
             elements.filter { StoriesJSON.string($0["type"]) == type }
         }
+        // Свободная раскладка (`layout: 2`) — только у ленты v3: элементы с рамкой встают на холст.
+        let free = v3 && Self.isFreeLayout(json)
+        /// Рамка элемента на холсте; не свободная раскладка или рамки нет — `nil`.
+        func frame(_ element: [String: Any], autoHeight: Bool) -> Frame? {
+            free ? Frame(json: element["frame"], autoHeight: autoHeight) : nil
+        }
         // Кнопка товарного слайда несёт товар слайда (`item`), если своего у неё нет: делегат
         // получает элемент кнопки, и хост открывает товар по `productId`, а не разбирает ссылку.
         // У слайда v3 — нет: кнопка без ссылки ничего не открывает, как в вебе.
         let item = v3 ? nil : of("product").lazy.compactMap { StoriesJSON.object($0["item"]) }.first
-        let buttons = of("button").map { button -> [String: Any] in
-            guard let item, button["item"] == nil else { return button }
-            return button.merging(["item": item]) { own, _ in own }
+        // Элементы с теми же индексами, что в списках слайда: по ним стоят слои холста.
+        var buttons: [Button] = [], textBlocks: [TextBlock] = [], polls: [PersonalizationStoryPoll] = []
+        var products: Products?
+        var layers: [(element: Int, layer: Layer)] = []
+        for (index, element) in elements.enumerated() {
+            switch StoriesJSON.string(element["type"]) {
+            case "button":
+                let json = item.map { item in element["item"] == nil ? element.merging(["item": item]) { own, _ in own } : element } ?? element
+                guard var button = Button(json: json, v3: v3) else { continue }
+                button.frame = frame(element, autoHeight: false)
+                if button.frame != nil { layers.append((index, .button(buttons.count))) }
+                buttons.append(button)
+            case "text_block":
+                guard var block = TextBlock(json: element, v3: v3) else { continue }
+                block.frame = frame(element, autoHeight: true)
+                if block.frame != nil { layers.append((index, .textBlock(textBlocks.count))) }
+                textBlocks.append(block)
+            case "poll":
+                guard var poll = PersonalizationStoryPoll(json: element) else { continue }
+                poll.frame = frame(element, autoHeight: true)
+                if poll.frame != nil { layers.append((index, .poll(polls.count))) }
+                polls.append(poll)
+            case "products":
+                // Карусель — первая с товарами, как раньше.
+                guard products == nil, var carousel = Products(json: element) else { continue }
+                carousel.frame = frame(element, autoHeight: false)
+                if carousel.frame != nil { layers.append((index, .products)) }
+                products = carousel
+            default:
+                continue
+            }
         }
-        let polls = of("poll").compactMap { PersonalizationStoryPoll(json: $0) }
         self.init(
             id: id,
             kind: Self.kind(of: StoriesJSON.string(json["type"]) ?? ""),
@@ -145,10 +178,10 @@ extension PersonalizationStorySlide {
                 : PersonalizationStoryColors.parse(StoriesJSON.string(json["background_color"])),
             preview: StoriesJSON.string(json["preview"]),
             duration: StoriesJSON.number(json["duration"]) ?? Self.defaultDuration,
-            buttons: buttons.compactMap { Button(json: $0, v3: v3) },
+            buttons: buttons,
             offer: of("product").lazy.compactMap { Offer(element: $0) }.first,
-            products: of("products").lazy.compactMap { Products(json: $0) }.first,
-            textBlocks: of("text_block").compactMap { TextBlock(json: $0, v3: v3) },
+            products: products,
+            textBlocks: textBlocks,
             shareUrl: StoriesJSON.string(json["share_url"]),
             poll: polls.first
         )
@@ -159,6 +192,21 @@ extension PersonalizationStorySlide {
         // Шапка слайда есть только у ленты v3: старая лента её не рисует.
         if v3 { header = of("header").lazy.compactMap { Header(json: $0) }.first }
         if v3 { overlay = PersonalizationStoryAppearance.overlay(json["overlay"]) }
+        guard free else { return }
+        isFreeLayout = true
+        // Картинки — только на холсте: без рамки их нет.
+        for (index, element) in elements.enumerated() {
+            switch StoriesJSON.string(element["type"]) {
+            case "image":
+                guard let frame = frame(element, autoHeight: false), let image = Image(json: element, frame: frame) else { continue }
+                layers.append((index, .image(images.count)))
+                images.append(image)
+            default:
+                continue
+            }
+        }
+        // Порядок слоёв — порядок `elements`: первый снизу.
+        self.layers = layers.sorted { $0.element < $1.element }.map(\.layer)
     }
 
     /// Тип слайда API: `image`, `video`, всё прочее (`""`) — слайд без медиа.

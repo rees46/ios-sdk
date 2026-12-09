@@ -345,8 +345,11 @@ extension PersonalizationStoryPollView: UIGestureRecognizerDelegate {
         }
         guard lift != keyboardLift else { return }
         keyboardLift = lift
+        // Подъём — в точках окна; на холсте свободной раскладки сдвиг — в его единицах.
+        let scale = superview.map { $0.convert(CGRect(x: 0, y: 0, width: 0, height: 1), to: nil).height } ?? 1
+        let shift = scale > 0 ? lift / scale : lift
         UIView.animate(withDuration: duration, delay: 0, options: [options, .beginFromCurrentState]) {
-            self.transform = lift == 0 ? .identity : CGAffineTransform(translationX: 0, y: -lift)
+            self.transform = lift == 0 ? .identity : CGAffineTransform(translationX: 0, y: -shift)
         }
     }
 }

@@ -38,6 +38,12 @@ public final class PersonalizationStoryUsedProducts: UIView {
         }
     }
 
+    /// Свёрнутый — скрыт целиком: переключатель стоит на холсте свободной раскладки, а здесь —
+    /// только лист с каруселью и кнопкой «Скрыть».
+    var hidesWhenCollapsed = false {
+        didSet { applyState() }
+    }
+
     /// Хост кладёт изображение товара в `UIImageView` своим загрузчиком.
     public var imageLoader: ((UIImageView, PersonalizationProduct) -> Void)? {
         didSet { list.imageLoader = imageLoader }
@@ -144,6 +150,7 @@ public final class PersonalizationStoryUsedProducts: UIView {
     }
 
     private func applyState() {
+        isHidden = hidesWhenCollapsed && !isExpanded
         listContainer.isHidden = !isExpanded
         // Фон листа — на самом компоненте: у UIStackView до iOS 14 фона нет.
         backgroundColor = isExpanded

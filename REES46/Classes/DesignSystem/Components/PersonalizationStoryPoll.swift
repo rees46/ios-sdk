@@ -156,6 +156,8 @@ public struct PersonalizationStoryPoll {
 
     /// Анимация появления карточки (`animation` ленты v3); `nil` — видна сразу.
     public internal(set) var animation: PersonalizationStoryAnimation?
+    /// Рамка карточки на холсте свободной раскладки (`frame`, без высоты); `nil` — по `yOffset`.
+    public internal(set) var frame: PersonalizationStorySlide.Frame?
 
     /// Когда опрос пришёл с лентой (`StoryPollStore.clock`); `nil` — опрос хоста, не из ленты.
     var loadedAt: TimeInterval?

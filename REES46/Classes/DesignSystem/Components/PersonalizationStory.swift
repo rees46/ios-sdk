@@ -140,6 +140,8 @@ public struct PersonalizationStorySlide {
         /// Рамка (`border_width` 1–4 с `border_color` ленты v3); 0 — без рамки.
         public internal(set) var borderWidth: CGFloat = 0
         public internal(set) var borderColor: UIColor?
+        /// Рамка на холсте свободной раскладки; `nil` — кнопка внизу слайда, как раньше.
+        public internal(set) var frame: Frame?
 
         public init(title: String, link: String? = nil, element: StoriesElement? = nil) {
             self.title = title
@@ -321,12 +323,68 @@ public struct PersonalizationStorySlide {
         /// Подпись развёрнутого (`labels.hide_carousel`).
         public let hideLabel: String?
         public let items: [Offer]
+        /// Рамка переключателя на холсте свободной раскладки; `nil` — переключатель внизу слайда.
+        /// Карусель открывается как раньше — листом внизу.
+        public internal(set) var frame: Frame?
 
         public init(showLabel: String? = nil, hideLabel: String? = nil, items: [Offer]) {
             self.showLabel = showLabel
             self.hideLabel = hideLabel
             self.items = items
         }
+    }
+
+    /// Рамка элемента свободной раскладки (`frame`): проценты холста 9:16 — левый верхний угол
+    /// (`x`, `y`), ширина `w` и высота `h`. У текста, опроса и виджета высоты нет — она по содержимому.
+    public struct Frame: Equatable {
+        public let x: CGFloat
+        public let y: CGFloat
+        public let w: CGFloat
+        public let h: CGFloat?
+
+        public init(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat? = nil) {
+            self.x = x
+            self.y = y
+            self.w = w
+            self.h = h
+        }
+    }
+
+    /// Картинка поверх фона — элемент `image` свободной раскладки. Касания проходят сквозь неё к
+    /// слайду, как у фона.
+    public struct Image: Equatable {
+        /// Как картинка ложится в рамку, как `object-fit`.
+        public enum Fit: String {
+            case contain, cover
+        }
+
+        /// `uniqid` элемента.
+        public let id: String
+        /// http(s)-ссылка на файл.
+        public let src: String
+        public let fit: Fit
+        /// Скругление в px холста шириной 400 (0–200).
+        public let cornerRadius: CGFloat
+        public let frame: Frame
+        /// Анимация появления (`animation`); `nil` — видна сразу.
+        public internal(set) var animation: PersonalizationStoryAnimation?
+
+        public init(id: String, src: String, fit: Fit = .contain, cornerRadius: CGFloat = 0, frame: Frame) {
+            self.id = id
+            self.src = src
+            self.fit = fit
+            self.cornerRadius = cornerRadius
+            self.frame = frame
+        }
+    }
+
+    /// Слой холста свободной раскладки: элемент слайда по индексу в своём списке.
+    public enum Layer: Equatable {
+        case textBlock(Int)
+        case button(Int)
+        case poll(Int)
+        case products
+        case image(Int)
     }
 
     /// Текстовый блок, см. `PersonalizationStoryTextBlock`.
@@ -350,6 +408,8 @@ public struct PersonalizationStorySlide {
         /// Шрифт проекта (`font_family` ленты v3): PostScript-имя или имя семейства шрифта,
         /// встроенного в приложение. Нет такого шрифта — `fontFamily` (`font_type`).
         public let fontName: String?
+        /// Рамка на холсте свободной раскладки (высота — по тексту); `nil` — блок по `yOffset`.
+        public internal(set) var frame: Frame?
 
         public init(
             text: String,
@@ -413,6 +473,15 @@ public struct PersonalizationStorySlide {
     /// Затемнение фона (`overlay` ленты v3): цвет с непрозрачностью `opacity / 100` на весь кадр —
     /// над медиа и цветом подложки, под элементами. `nil` — нет.
     public internal(set) var overlay: UIColor?
+
+    /// Свободная раскладка (`layout: 2` ленты v3, `free_layout.md`): элементы с рамкой стоят на
+    /// холсте 9:16 по своим `frame` в порядке слоёв `layers`; элементы без рамки рисуются как раньше.
+    public internal(set) var isFreeLayout = false
+    /// Элементы холста свободной раскладки в порядке `elements` ленты: первый — снизу. Индексы — в
+    /// `textBlocks`, `buttons`, `polls`, `images`.
+    public internal(set) var layers: [Layer] = []
+    /// Картинки поверх фона (элемент `image`, только свободная раскладка).
+    public internal(set) var images: [Image] = []
 
     /// Слайд ленты API v3: что на нём происходит — как в веб-SDK. Медиа — по `type`;
     /// `background_color` красит слайд без медиа; кнопка без своей ссылки ничего не открывает;
