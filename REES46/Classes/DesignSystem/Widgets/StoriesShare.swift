@@ -148,6 +148,11 @@ struct StoriesApiV3 {
         url(code: code, suffix: "", query: identity.query)
     }
 
+    /// Папка «Сохраненные»: те же параметры, что у ленты.
+    func savedURL(code: String, identity: Identity) -> URL? {
+        url(code: code, suffix: "/saved", query: identity.query)
+    }
+
     func storyURL(_ link: StoriesShareLink, identity: Identity) -> URL? {
         var query = identity.query
         if let slide = link.slideId { query.append(URLQueryItem(name: "slide_id", value: slide)) }
@@ -222,6 +227,17 @@ struct StoriesApiV3 {
     func feed(sdk: PersonalizationSDK, code: String, completion: @escaping (Result<StoriesFeed, SdkError>) -> Void) {
         get(sdk: sdk, url: { feedURL(code: code, identity: $0) }) { result in
             let feed = result.map { StoriesFeed(stories: PersonalizationStory.list(json: $0, v3: true), settings: PersonalizationStoriesSettings(payload: $0)) }
+            MainThread.run { completion(feed) }
+        }
+    }
+
+    /// Папка «Сохраненные» (`GET …/saved`): ответ в формате ленты, последние сохранённые первыми.
+    /// Ответ — на главной очереди.
+    func saved(sdk: PersonalizationSDK, code: String, completion: @escaping (Result<StoriesFeed, SdkError>) -> Void) {
+        get(sdk: sdk, url: { savedURL(code: code, identity: $0) }) { result in
+            let feed = result.flatMap { payload in
+                Self.story(payload: payload).map { StoriesFeed(stories: $0, settings: PersonalizationStoriesSettings(payload: payload)) }
+            }
             MainThread.run { completion(feed) }
         }
     }

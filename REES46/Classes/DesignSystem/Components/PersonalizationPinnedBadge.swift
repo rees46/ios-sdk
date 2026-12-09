@@ -1,9 +1,11 @@
 import UIKit
 
-/// Метка «в избранном»: звезда в круге цвета Semantic/Warning, 24x24.
+/// Метка «Закреплена»: звезда в круге цвета Semantic/Warning, 24x24 — кампания закреплена в ленте
+/// правилами блока (`pinned`, метка `settings.pin_symbol`), как в ЛК. С кнопкой «Сохранить»
+/// (`favorite`) не связана.
 ///
 /// Источник: Figma Mobile SDK UI Kit, секция Badge, символ Favorites (391:17117).
-public final class PersonalizationFavoritesBadge: UIView {
+public final class PersonalizationPinnedBadge: UIView {
 
     /// Звезда 16 плюс поле 4 с каждой стороны.
     public static let side: CGFloat = 24
@@ -41,3 +43,7 @@ public final class PersonalizationFavoritesBadge: UIView {
         ])
     }
 }
+
+/// Прежнее имя метки «Закреплена»: звезда значит закреплённую кампанию, а не сохранённую.
+@available(*, deprecated, renamed: "PersonalizationPinnedBadge")
+public typealias PersonalizationFavoritesBadge = PersonalizationPinnedBadge

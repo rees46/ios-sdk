@@ -22,6 +22,10 @@ public final class PersonalizationStoriesBar: UIView {
         public var segments: Int
         /// Номера просмотренных слайдов: эти сегменты подсвечены.
         public var seen: Set<Int>
+        /// Иконка вместо картинки (папка «Сохраненные»): по центру обложки цветом `iconColor`;
+        /// `imageLoader` для такого превью не зовётся.
+        public var icon: UIImage?
+        public var iconColor: UIColor?
 
         public init(
             id: String,
@@ -29,7 +33,9 @@ public final class PersonalizationStoriesBar: UIView {
             imageUrl: String? = nil,
             state: PersonalizationStoryCover.State = .default,
             segments: Int = 0,
-            seen: Set<Int> = []
+            seen: Set<Int> = [],
+            icon: UIImage? = nil,
+            iconColor: UIColor? = nil
         ) {
             self.id = id
             self.title = title
@@ -37,6 +43,8 @@ public final class PersonalizationStoriesBar: UIView {
             self.state = state
             self.segments = segments
             self.seen = seen
+            self.icon = icon
+            self.iconColor = iconColor
         }
     }
 
@@ -154,9 +162,9 @@ public final class PersonalizationStoriesBar: UIView {
         for (index, item) in items.enumerated() {
             let preview = previews[index]
             apply(item, to: preview)
-            if previous[index].imageUrl != item.imageUrl {
+            if previous[index].imageUrl != item.imageUrl || previous[index].icon != item.icon {
                 preview.cover.imageView.image = nil
-                imageLoader?(preview.cover.imageView, item)
+                loadImage(item, into: preview)
             }
         }
     }
@@ -181,15 +189,28 @@ public final class PersonalizationStoriesBar: UIView {
             }
             stack.addArrangedSubview(preview)
             previews.append(preview)
-            imageLoader?(preview.cover.imageView, item)
+            loadImage(item, into: preview)
         }
     }
 
     private func reloadImages() {
         guard !isLoading, previews.count == items.count else { return }
-        for (index, item) in items.enumerated() {
+        for (index, item) in items.enumerated() where item.icon == nil {
             imageLoader?(previews[index].cover.imageView, item)
         }
+    }
+
+    /// Картинка превью: иконка — сама, по центру; иначе — загрузчик хоста.
+    private func loadImage(_ item: Item, into preview: PersonalizationStoryPreview) {
+        let imageView = preview.cover.imageView
+        guard let icon = item.icon else {
+            imageView.contentMode = .scaleAspectFill
+            imageLoader?(imageView, item)
+            return
+        }
+        imageView.contentMode = .center
+        imageView.image = icon
+        imageView.tintColor = item.iconColor
     }
 
     private func apply(_ item: Item, to preview: PersonalizationStoryPreview) {

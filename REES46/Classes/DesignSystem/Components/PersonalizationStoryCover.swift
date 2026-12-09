@@ -7,7 +7,7 @@ import UIKit
 ///
 /// Кольцо — обводка 4 внутрь круга 88, картинка — круг 76 с полем 6. Цвет кольца
 /// по состоянию: `default` — Button/Primary, `pinned` — Semantic/Warning и метка
-/// «в избранном» 24 в правом нижнем углу (x62 y62), `viewed` — Semantic/Neutral Subtle,
+/// «Закреплена» 24 в правом нижнем углу (x62 y62), `viewed` — Semantic/Neutral Subtle,
 /// `skeleton` — кольцо и круг картинки переливаются заглушкой.
 ///
 /// Сегменты: при `segments > 1` кольцо делится на столько дуг с небольшими зазорами —
@@ -32,7 +32,7 @@ public final class PersonalizationStoryCover: UIView {
     static let imageInset: CGFloat = 6
     /// Зазор между сегментами, по дуге.
     static let segmentGap: CGFloat = 4
-    /// Угол метки «в избранном» от левого верхнего края обложки.
+    /// Угол метки «Закреплена» от левого верхнего края обложки.
     static let badgeOrigin: CGFloat = 62
 
     public var state: State = .default {
@@ -54,7 +54,7 @@ public final class PersonalizationStoryCover: UIView {
 
     private let ring = CALayer()
     private var arcs: [CAShapeLayer] = []
-    private let badge = PersonalizationFavoritesBadge()
+    private let badge = PersonalizationPinnedBadge()
     private let shimmer = PersonalizationStoryShimmer()
     private let shimmerMask = CAShapeLayer()
 

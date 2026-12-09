@@ -26,6 +26,12 @@ public struct PersonalizationStoriesTexts {
     public var pollReanswerText: String
     public var pollSubmitText: String
     public var pollErrorText: String
+    /// Кнопки плеера API v3 (VoiceOver) и подпись папки «Сохраненные» в конце ленты; тексты веба
+    /// по умолчанию — английские, локализация за хостом.
+    public var likeLabel: String? = "Like"
+    public var dislikeLabel: String? = "Dislike"
+    public var saveLabel: String? = "Save"
+    public var savedFolderTitle = "Saved"
 
     public init(
         promoCaption: String? = "Promo code",
@@ -205,6 +211,16 @@ public final class PersonalizationStoriesViewController: UIViewController {
     /// Просмотрщик закрывается со слайдом на экране (`close` API v3): крестиком, свайпом, после
     /// последнего слайда, перед переходом по ссылке или убранный хостом.
     var onDismiss: ((PersonalizationStory, PersonalizationStorySlide) -> Void)?
+
+    /// Кнопки плеера API v3 (`PersonalizationStoriesSettings.actions`) и их цвета; пусто — кнопок
+    /// нет. Ставит сессия ленты v3.
+    var actions: [PersonalizationStoryAction] = []
+    var actionColor: UIColor?
+    var actionActiveColor: UIColor?
+
+    /// Нажата кнопка плеера: кампания уже с новым состоянием (`reaction`, `favorite`), слайд —
+    /// на экране. Событие API v3 шлёт сессия.
+    var onAction: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStoryAction) -> Void)?
 
     /// Доля показанного текущего слайда, 0…1, как у полосы прогресса (`view_time`). Новый слайд
     /// начинается с нуля сразу после `onSlideView`: в нём прежний слайд ещё со своей долей.
@@ -836,6 +852,23 @@ extension PersonalizationStoriesViewController {
         onPromoCopied?(story, slide, code)
     }
 
+    /// Кнопка плеера: лайк и дизлайк — повторное нажатие снимает реакцию, другое — переключает;
+    /// «Сохранить» — сохраняет или убирает. Состояние меняется сразу, на странице тоже; слайд не
+    /// листается и не стоит.
+    func actionTapped(_ action: PersonalizationStoryAction, on page: PersonalizationStoryPageViewController) {
+        guard page === activePage, !state.isClosing, let slide = page.currentSlide else { return }
+        let id = page.story.id
+        updateStory(id) { story in
+            switch action {
+            case .like: story.reaction = PersonalizationStoryAction.nextReaction(story.reaction, .like)
+            case .dislike: story.reaction = PersonalizationStoryAction.nextReaction(story.reaction, .dislike)
+            case .save: story.favorite.toggle()
+            }
+        }
+        guard let story = stories.first(where: { $0.id == id }) else { return }
+        onAction?(story, slide, action)
+    }
+
     /// «Поделиться»: слайд встаёт на свою паузу, `onShare` — сразу, потом системное окно
     /// с одной ссылкой; окно закрылось (поделились или нет) — пауза снимается.
     func shareTapped(on page: PersonalizationStoryPageViewController) {
@@ -1038,12 +1071,12 @@ extension PersonalizationStoriesViewController: UIGestureRecognizerDelegate {
         return vertical > 0 && vertical > abs(velocity.x)
     }
 
-    /// Касание с карточки опроса свайпом закрытия не становится.
+    /// Касание с карточки опроса и с кнопок плеера свайпом закрытия не становится.
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard gestureRecognizer.view === view else { return true }
         var current = touch.view
         while let candidate = current, candidate !== view {
-            if candidate is PersonalizationStoryPollView { return false }
+            if candidate is PersonalizationStoryPollView || candidate is PersonalizationStoryActionBar { return false }
             current = candidate.superview
         }
         return true
@@ -1073,11 +1106,15 @@ private final class DisplayLinkProxy: NSObject {
 /// слайда уходят просмотрщику, он и говорит, какой слайд показать.
 final class PersonalizationStoryPageViewController: UIViewController, UIGestureRecognizerDelegate {
 
-    var story: PersonalizationStory
+    var story: PersonalizationStory {
+        didSet { actionBar?.update(story) }
+    }
     let storyIndex: Int
     private(set) var slideIndex: Int
     let navigation = PersonalizationStoryNavigation()
     private(set) var slideView: PersonalizationStorySlideView?
+    /// Кнопки плеера API v3; без включённых в теме — `nil`.
+    private(set) var actionBar: PersonalizationStoryActionBar?
 
     /// Безопасная зона экрана от просмотрщика: шапка — на 16 ниже её верха, содержимое
     /// слайда — внутри неё. Фон слайда при этом от края до края.
@@ -1093,6 +1130,8 @@ final class PersonalizationStoryPageViewController: UIViewController, UIGestureR
     private var navigationTop: NSLayoutConstraint?
     private var navigationLeading: NSLayoutConstraint?
     private var navigationTrailing: NSLayoutConstraint?
+    private var actionsTrailing: NSLayoutConstraint?
+    private var actionsBottom: NSLayoutConstraint?
 
     init(story: PersonalizationStory, storyIndex: Int, startSlide: Int, viewer: PersonalizationStoriesViewController) {
         self.story = story
@@ -1137,6 +1176,7 @@ final class PersonalizationStoryPageViewController: UIViewController, UIGestureR
         navigationTop = top
         navigationLeading = leading
         navigationTrailing = trailing
+        buildActions()
         applySafeInsets()
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
@@ -1156,7 +1196,33 @@ final class PersonalizationStoryPageViewController: UIViewController, UIGestureR
         navigationTop?.constant = safeInsets.top + side
         navigationLeading?.constant = safeInsets.left + side
         navigationTrailing?.constant = -(safeInsets.right + side)
+        actionsTrailing?.constant = -(safeInsets.right + PersonalizationStoryActionBar.trailingInset)
+        actionsBottom?.constant = -(safeInsets.bottom + PersonalizationStoryActionBar.bottomInset)
         slideView?.safeInsets = safeInsets
+    }
+
+    /// Кнопки плеера над слайдом, у правого края: одни на все слайды кампании.
+    private func buildActions() {
+        guard let viewer, !viewer.actions.isEmpty else { return }
+        let bar = PersonalizationStoryActionBar(
+            actions: viewer.actions,
+            color: viewer.actionColor,
+            activeColor: viewer.actionActiveColor,
+            texts: viewer.texts
+        )
+        bar.update(story)
+        bar.onTap = { [weak self] action in
+            guard let self else { return }
+            self.viewer?.actionTapped(action, on: self)
+        }
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(bar)
+        let trailing = bar.trailingAnchor.constraint(equalTo: content.trailingAnchor)
+        let bottom = bar.bottomAnchor.constraint(equalTo: content.bottomAnchor)
+        NSLayoutConstraint.activate([trailing, bottom])
+        actionsTrailing = trailing
+        actionsBottom = bottom
+        actionBar = bar
     }
 
     /// Страница ушла с экрана: слайд стоит, GIF — на первом кадре, лист товаров свёрнут.

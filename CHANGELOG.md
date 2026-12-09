@@ -4,6 +4,7 @@
 
 ### Features
 
+* Stories on API v3: the player buttons "Like", "Dislike" and "Save" switched on in the block theme (`like_button` / `dislike_button` / `save_button`, colors `action_color` / `action_active_color`), their state restored from `reaction` / `favorite` of the feed; the "Saved" folder at the end of the feed (`saved_count`, `GET …/saved`), counted locally after "Save". `PersonalizationStoriesSettings.actions`, `actionActiveColor`, `showsSavedFolder`, `PersonalizationStoryAction`, texts `likeLabel` / `dislikeLabel` / `saveLabel` / `savedFolderTitle`.
 * Stories on API v3 send `preview_click` (a campaign opened from the feed or by `show`, not by a share link), `complete` (the last slide is over), `close`, `view_time` with `duration` (ms) and `progress` (%) when a slide is left or the app goes to the background, and `like` / `dislike` / `unlike`, `favorite` / `unfavorite`; all of them reach the SDK event listener too. A campaign has `reaction` and `favorite` from the feed, set by `PersonalizationStories.setReaction(_:storyId:slideId:)` / `setFavorite(_:storyId:slideId:)`; the theme of the v3 feed is `PersonalizationStories.settings` (`PersonalizationStoriesSettings`: player buttons, `action_color`, `close_swipe`, `slow_network_video`, `viewed_order`, `saved_count`).
 * SDK events for an external analytics (AppMetrica and the like): `sdk.setEventListener(source:_:)` (one closure per source, returns a `Cancellable`), `addEventListener(_:source:)` / `removeEventListener(_:source:)` with `PersonalizationEventListener` (the same listener on the same source is added once). `PersonalizationEvent` has the format and the type names of the web SDK (`event.json`): stories (`slide_view`, `click`, `share`, `shared_open`, `widget_answer`…) and popups v3 (`show`, `click`, `close`, `submit`, `subscribe`); called on the main thread, a subscription may come before the SDK init.
 * Stories on API v3 and popups v3 are public API, no `@_spi(PersonalizationV3)` import: the v3 feed (block rules, polls, "Share") is switched on by `PersonalizationStories.apiV3Domain = "app.rees46.ru"` (or the dashboard's own domain), and `PersonalizationStories.handleLink(url) -> Bool` opens a stories link (`r46_stories` / `r46_story` / `r46_slide`) from a Universal Link, on a cold start too. The v3 feed request waits for the stories events still in flight, so a block shown again right after its last slide sees that view.
@@ -25,6 +26,7 @@
 
 ### Deprecations
 
+* `PersonalizationFavoritesBadge` — use `PersonalizationPinnedBadge`: the star marks a campaign pinned in the feed, not a saved one.
 * `Event.orderCreated` — use `trackPurchase` with `PurchaseTrackingRequest` instead.
 
 ## Earlier releases

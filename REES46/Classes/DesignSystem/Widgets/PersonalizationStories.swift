@@ -167,7 +167,14 @@ public final class PersonalizationStories: UIView {
         setContentHuggingPriority(.required, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .vertical)
         bar.imageLoader = barImageLoader
-        bar.onItemTap = { [weak self] _, index in self?.open(at: index) }
+        bar.onItemTap = { [weak self] item, index in
+            guard let self else { return }
+            if item.id == Self.savedFolderId, index >= self.stories.count {
+                self.openSavedFolder()
+            } else {
+                self.open(at: index)
+            }
+        }
         bar.isLoading = true
     }
 
@@ -337,11 +344,21 @@ extension PersonalizationStories {
         invalidateIntrinsicContentSize()
     }
 
-    /// Обложки: у ленты v3 — по `viewed` ленты и сторис, из которых ушли вперёд, как в вебе;
-    /// у старой — по просмотренным слайдам на устройстве.
+    /// Обложки: у ленты v3 — по `viewed` ленты и сторис, из которых ушли вперёд, как в вебе, и
+    /// папка «Сохраненные» в конце; у старой — по просмотренным слайдам на устройстве.
     func renderBar() {
         if loadedV3Domain != nil {
-            bar.items = stories.map { progress.barItem($0) }
+            var items = stories.map { progress.barItem($0) }
+            if !stories.isEmpty, let settings, settings.showsSavedFolder {
+                items.append(PersonalizationStoriesBar.Item(
+                    id: Self.savedFolderId,
+                    title: texts.savedFolderTitle,
+                    state: .viewed,
+                    icon: PersonalizationStoryActionBar.icon(.save, active: true, pointSize: 30),
+                    iconColor: settings.actionActiveColor ?? PersonalizationStoryActionBar.defaultActiveColor
+                ))
+            }
+            bar.items = items
             return
         }
         let state = StoriesSeenState(sdk: sdk)
@@ -363,10 +380,26 @@ extension PersonalizationStories {
         }
         guard stories.indices.contains(index) else { return }
         if let viewer {
-            viewer.open(at: index)
+            // По id: у просмотрщика свои сторис (без пустых, у папки — сохранённые).
+            viewer.open(storyId: stories[index].id)
             return
         }
         guard let host = hostViewController ?? personalizationNearestViewController else { return }
+        present(stories, startIndex: index, from: host)
+    }
+
+    /// Просмотрщик на сторис ленты или папки «Сохраненные» поверх `host`.
+    private func present(_ stories: [PersonalizationStory], startIndex: Int, from host: UIViewController) {
+        let session = makeSession()
+        let viewer = session.makeViewer(stories: stories, startIndex: startIndex)
+        // Показывать нечего (одни пропущенные слайды до конца ленты): сторис просмотрены, как в
+        // вебе, а пустой просмотрщик не показывается.
+        guard viewer.prepareStart() else { return renderBar() }
+        self.viewer = viewer
+        host.personalizationTopmost.present(viewer, animated: true)
+    }
+
+    private func makeSession() -> StoriesSession {
         let session = StoriesSession(sdk: sdk, code: code, v3Domain: loadedV3Domain)
         session.settings = settings
         session.delegate = communicationDelegate
@@ -376,12 +409,52 @@ extension PersonalizationStories {
         session.pollTransport = pollTransport
         session.progress = progress
         session.onSeen = { [weak self] in self?.renderBar() }
-        let viewer = session.makeViewer(stories: stories, startIndex: index)
-        // Показывать нечего (одни пропущенные слайды до конца ленты): сторис просмотрены, как в
-        // вебе, а пустой просмотрщик не показывается.
-        guard viewer.prepareStart() else { return renderBar() }
-        self.viewer = viewer
-        host.personalizationTopmost.present(viewer, animated: true)
+        session.onStoryChange = { [weak self] story, action in self?.storyChanged(story, action) }
+        return session
+    }
+
+    /// Кнопкой плеера изменилась кампания — в ленте та же кампания с тем же состоянием (и из
+    /// папки «Сохраненные» тоже); «Сохранить» пересчитывает папку без перезапроса ленты.
+    func storyChanged(_ story: PersonalizationStory, _ action: PersonalizationStoryAction) {
+        if let index = stories.firstIndex(where: { $0.id == story.id }) {
+            stories[index].reaction = story.reaction
+            stories[index].favorite = story.favorite
+        }
+        if action == .save { changeSaved(story.favorite) }
+    }
+
+    /// Сохранённых стало на одну больше или меньше: папка появляется или пропадает.
+    func changeSaved(_ saved: Bool) {
+        guard var settings else { return }
+        settings.savedCount = max(0, settings.savedCount + (saved ? 1 : -1))
+        self.settings = settings
+        renderBar()
+    }
+
+    /// Id превью папки «Сохраненные» в `bar.items` — последнее превью ленты v3.
+    public static let savedFolderId = "r46_saved"
+
+    /// Открыть папку «Сохраненные» (`GET …/saved`) в просмотрщике: последние сохранённые
+    /// первыми. Реакции, сохранения и просмотры в папке переходят в кампании ленты. Папка пришла
+    /// пустой — она убирается из ленты. Только у ленты v3 с кнопкой «Сохранить».
+    func openSavedFolder() {
+        guard let sdk, let v3Domain = loadedV3Domain, settings?.saveButton == true, viewer == nil else { return }
+        let seq = requestSeq
+        StoriesApiV3(domain: v3Domain).saved(sdk: sdk, code: code) { [weak self] result in
+            guard let self, seq == self.requestSeq, self.viewer == nil else { return }
+            switch result {
+            case .success(let feed) where feed.stories.isEmpty:
+                guard var settings = self.settings else { return }
+                settings.savedCount = 0
+                self.settings = settings
+                self.renderBar()
+            case .success(let feed):
+                guard let host = self.hostViewController ?? self.personalizationNearestViewController else { return }
+                self.present(feed.stories, startIndex: 0, from: host)
+            case .failure(let error):
+                SdkLogger.area(.storiesV3, .warning, "the saved stories did not load: \(error.logKind)", shopId: sdk.shopId)
+            }
+        }
     }
 
     /// Открыть сторис по id.
@@ -404,12 +477,14 @@ extension PersonalizationStories {
         }
     }
 
-    /// Кампания `storyId` в избранное посетителя (`true`) или из него: как `setReaction`, событие —
-    /// `favorite` или `unfavorite`.
+    /// Кампания `storyId` в сохранённые посетителя (`true`, кнопка «Сохранить») или из них: как
+    /// `setReaction`, событие — `favorite` или `unfavorite`; папка «Сохраненные» пересчитывается.
     public func setFavorite(_ favorite: Bool, storyId: String, slideId: String? = nil) {
+        let was = stories.first { $0.id == storyId }?.favorite
         updateCampaign(storyId, slideId: slideId, { $0.favorite = favorite }) { session, story, slide in
             session.setFavorite(favorite, story, slide)
         }
+        if let was, was != favorite { changeSaved(favorite) }
     }
 
     private func updateCampaign(

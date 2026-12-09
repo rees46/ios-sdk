@@ -9,7 +9,8 @@ public struct PersonalizationStory {
     public let id: String
     public let name: String
     public let avatarUrl: String?
-    /// Закреплена: кольцо Semantic/Warning и метка «в избранном» — и после просмотра тоже.
+    /// Закреплена в ленте правилами блока (`pinned`): кольцо Semantic/Warning и метка «Закреплена»
+    /// (`PersonalizationPinnedBadge`) — и после просмотра тоже. Не путать с `favorite` («Сохранить»).
     public let pinned: Bool
     /// Просмотрена по данным сервера.
     public let viewed: Bool
@@ -28,7 +29,8 @@ public struct PersonalizationStory {
 
     /// Реакция посетителя (`reaction` ленты v3); `nil` — нет. Меняет `PersonalizationStories.setReaction`.
     public internal(set) var reaction: Reaction?
-    /// Кампания в избранном посетителя (`favorite` ленты v3). Меняет `PersonalizationStories.setFavorite`.
+    /// Кампания сохранена посетителем — кнопка «Сохранить», папка «Сохраненные» (`favorite` ленты
+    /// v3). Меняют кнопка плеера и `PersonalizationStories.setFavorite`.
     public internal(set) var favorite = false
 
     public init(

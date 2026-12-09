@@ -561,6 +561,9 @@ final class StoriesSession {
     var progress = StoriesFeedProgress()
     /// Слайд просмотрен — лента перерисовывает кольца.
     var onSeen: (() -> Void)?
+    /// Кнопкой плеера изменилась кампания (`reaction`, `favorite`) — лента переносит её
+    /// состояние к себе и пересчитывает папку «Сохраненные».
+    var onStoryChange: ((PersonalizationStory, PersonalizationStoryAction) -> Void)?
     /// Открытие ссылки системой; подменяется в тестах.
     var openURL: (URL) -> Void = { UIApplication.shared.open($0) }
 
@@ -636,6 +639,13 @@ final class StoriesSession {
             // Свой выбор звука, отдельный от старых просмотрщиков; кнопкой — в раздел магазина, как
             // веб помнит его по сайту.
             viewer.muteChoice = sdk.map(Self.muteChoice) ?? PersonalizationStoryMuteChoice()
+            // Кнопки плеера — из темы ленты v3.
+            if let settings {
+                viewer.actions = settings.actions
+                viewer.actionColor = settings.actionColor
+                viewer.actionActiveColor = settings.actionActiveColor
+            }
+            viewer.onAction = { [self] story, slide, action in actionTapped(story, slide, action) }
         } else if let link, let shared = stories.first {
             viewer.startSlide = {
                 StoriesSeenState.startSlide($0, seen: seen.seen($0), shared: shared, linkSlide: link.slideId)
@@ -764,9 +774,18 @@ final class StoriesSession {
         track(event, story, slide)
     }
 
-    /// Кампания в избранное (`favorite`) или из него (`unfavorite`), на слайд на экране.
+    /// Кампания в сохранённые (`favorite`) или из них (`unfavorite`), на слайд на экране.
     func setFavorite(_ favorite: Bool, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
         track(favorite ? .favorite : .unfavorite, story, slide)
+    }
+
+    /// Кнопка плеера: кампания уже с новым состоянием — событие и лента.
+    func actionTapped(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide, _ action: PersonalizationStoryAction) {
+        switch action {
+        case .like, .dislike: setReaction(story.reaction, story, slide)
+        case .save: setFavorite(story.favorite, story, slide)
+        }
+        onStoryChange?(story, action)
     }
 
     /// Кнопка слайда: ссылка кнопки, у товарного слайда без неё — ссылка товара.
