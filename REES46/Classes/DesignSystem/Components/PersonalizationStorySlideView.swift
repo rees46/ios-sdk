@@ -145,6 +145,8 @@ final class PersonalizationStorySlideView: UIView {
     private(set) var canvas: PersonalizationStoryCanvasView?
     /// Картинки холста (элемент `image`).
     private(set) var imageViews: [PersonalizationStoryImageLayer] = []
+    /// Карточки виджетов слайда — на холсте, см. `attachWidget`.
+    private(set) var widgetViews: [PersonalizationStoryWidgetView] = []
     /// Переключатель товаров на холсте; лист с каруселью при этом внизу, как раньше.
     private(set) var canvasProducts: PersonalizationButton?
     /// Низ листа товаров при переключателе на холсте.
@@ -1115,7 +1117,7 @@ extension PersonalizationStorySlideView {
     }
 
     /// Холст и элементы с рамкой в порядке слоёв: текст, кнопки, картинки и переключатель товаров;
-    /// карточки опросов встают на свои слои позже (`attachPoll`).
+    /// карточки опросов и виджетов встают на свои слои позже (`attachPoll`, `attachWidget`).
     fileprivate func buildCanvas() {
         guard usesCanvas, !slide.layers.isEmpty else { return }
         let canvas = PersonalizationStoryCanvasView()
@@ -1148,7 +1150,7 @@ extension PersonalizationStorySlideView {
                 button.addTarget(self, action: #selector(canvasProductsTapped), for: .touchUpInside)
                 canvasProducts = button
                 placeControl(button, frame: frame, layer: layer)
-            case .poll:
+            case .poll, .widget:
                 continue
             }
         }
@@ -1192,7 +1194,7 @@ extension PersonalizationStorySlideView {
         ])
     }
 
-    /// Карточка опроса на холсте, как `fittedTop` веба в координатах холста: шириной `w`,
+    /// Карточка опроса или виджета на холсте, как `fittedTop` веба в координатах холста: шириной `w`,
     /// верх — `frame.y`; не влезает ниже — поднимается, чтобы низ был на 16 выше низа холста, но не
     /// выше его верха; не влезает совсем — прокручивается внутри.
     func placeCard(_ card: UIView, frame: PersonalizationStorySlide.Frame, layer: Int) {
@@ -1209,6 +1211,14 @@ extension PersonalizationStorySlideView {
             card.topAnchor.constraint(greaterThanOrEqualTo: canvas.topAnchor),
             card.bottomAnchor.constraint(lessThanOrEqualTo: canvas.bottomAnchor, constant: -Self.pollBottomGap)
         ])
+    }
+
+    /// Карточка виджета `index` слайда — на холсте по своей рамке; без холста виджета нет.
+    func attachWidget(_ card: PersonalizationStoryWidgetView, index: Int) {
+        guard canvas != nil, let layer = slide.layers.firstIndex(of: .widget(index)) else { return }
+        widgetViews.append(card)
+        appearance.add(card, card.controller.widget.animation)
+        placeCard(card, frame: card.controller.widget.frame, layer: layer)
     }
 
     @objc private func canvasProductsTapped() {

@@ -200,6 +200,19 @@ public final class PersonalizationStoriesViewController: UIViewController {
     /// Хранилище магазина для сохранённых ответов опросов; `nil` — только память запуска.
     var pollDefaults: UserDefaults?
 
+    /// Отправка ответов виджетов слайдов (`widget_answers` ленты v3); `nil` — виджеты не рисуются.
+    /// Ставит сессия ленты v3.
+    var widgetTransport: StoryWidgetTransport?
+    /// Ответы виджетов до перезагрузки ленты: у виджета — общие с его лентой.
+    var widgetAnswers = StoryWidgetAnswers()
+    /// Сервер принял новый ответ на виджет (не прежний из `409`) — событие `widget_answer`.
+    var onWidgetAnswer: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStoryWidget, PersonalizationStoryWidget.Reply) -> Void)?
+    /// Отложенный переход после ответа виджета; подменяется в тестах.
+    var schedule: StoriesVideoStartWatch.Schedule = StoriesVideoStartWatch.mainQueue
+    /// Сколько раз слайд становился текущим: отложенный переход виджета не идёт, если со слайда ушли.
+    private(set) var shownSlides = 0
+    private var cancelGoto: (() -> Void)?
+
     /// Просмотрщик закрывается.
     public var onClose: (() -> Void)?
 
@@ -703,6 +716,7 @@ extension PersonalizationStoriesViewController {
             slideBecameCurrent()
         case .showStory(let index, let forward):
             if forward {
+                state.clearJumps(story: page.storyIndex)
                 onStoryComplete?(page.story)
                 onStoryLeftForward?(page.story, true)
                 // Сторис, где показывать нечего, проходятся и досмотрены; дальше нечего — закрыть.
@@ -724,6 +738,7 @@ extension PersonalizationStoriesViewController {
             slideProgress = 0
         case .close:
             // Досмотрен последний слайд последней сторис.
+            state.clearJumps(story: page.storyIndex)
             onStoryComplete?(page.story)
             onStoryLeftForward?(page.story, true)
             close()
@@ -764,6 +779,11 @@ extension PersonalizationStoriesViewController {
     /// Слайд стал текущим: событие `view`, заранее — медиа следующего слайда.
     private func slideBecameCurrent() {
         guard let page = activePage, let slide = page.currentSlide else { return }
+        shownSlides += 1
+        cancelGoto?()
+        cancelGoto = nil
+        // Перепрыгнутые виджетом слайды — пустые полоски.
+        page.navigation.progress.skipped = state.jumpedOver(story: page.storyIndex)
         page.slideView?.setRetryVisible(false)
         // Видео на медленной сети — постером; иначе наблюдаем за стартом ролика.
         if usesPoster(slide), page.slideView?.isPoster == false {
@@ -1021,6 +1041,74 @@ extension PersonalizationStoriesViewController {
         activePage?.slideView?.pollViews.contains(where: \.isEditing) ?? false
     }
 
+    // MARK: Виджет
+
+    /// Карточки виджетов слайда, которые SDK умеет рисовать (`StoryWidgetRenderers`), с индексом
+    /// виджета в слайде; без транспорта — ни одной. Ответ — отправленный за ход ленты, иначе из ленты.
+    func makeWidgetViews(story: PersonalizationStory, slide: PersonalizationStorySlide) -> [(index: Int, view: PersonalizationStoryWidgetView)] {
+        guard let widgetTransport, slide.isFreeLayout else { return [] }
+        return slide.widgets.enumerated().compactMap { index, widget in
+            guard let renderer = StoryWidgetRenderers.renderer(for: widget) else { return nil }
+            let labels = PersonalizationStoryPoll.Labels(
+                reanswer: widget.labels["reanswer"],
+                error: widget.labels["error"],
+                submit: widget.labels["submit"]
+            )
+            let controller = StoryWidgetController(
+                widget: widget,
+                storyId: story.id,
+                slideId: slide.id,
+                texts: StoryPollTexts(host: texts, labels: labels),
+                transport: widgetTransport,
+                store: widgetAnswers
+            )
+            return (index, PersonalizationStoryWidgetView(controller: controller, renderer: renderer))
+        }
+    }
+
+    /// Карточку виджета трогают или ответ уходит — слайд стоит, пока его держит хоть одна карточка.
+    func widgetHeld(_ hold: Bool, on page: PersonalizationStoryPageViewController) {
+        guard page === activePage, !state.isClosing else { return }
+        let others = page.slideView?.widgetViews.contains { $0.controller.isAttached && $0.controller.hold } ?? false
+        setPaused(.widget, hold || others)
+    }
+
+    /// Сервер принял ответ: баллы кампании, событие `widget_answer` (только новый ответ) и переход
+    /// по `goto_slide_id` — через 0,4 с, а при показе долей через 1,5 с, если зритель ещё на слайде.
+    func widgetAnswered(
+        _ reply: PersonalizationStoryWidget.Reply,
+        isNew: Bool,
+        widget: PersonalizationStoryWidget,
+        story: PersonalizationStory,
+        slide: PersonalizationStorySlide,
+        on page: PersonalizationStoryPageViewController
+    ) {
+        if let score = reply.widgetScore { updateStory(story.id) { $0.widgetScore = score } }
+        if isNew { onWidgetAnswer?(story, slide, widget, reply) }
+        guard let target = widget.gotoSlide(after: reply), page === activePage, page.currentSlide?.id == slide.id,
+              !state.isClosing else { return }
+        let shown = shownSlides
+        cancelGoto?()
+        cancelGoto = schedule(widget.gotoDelay(after: reply)) { [weak self, weak page] in
+            guard let self, let page, page === self.activePage, self.shownSlides == shown else { return }
+            self.cancelGoto = nil
+            self.goToSlide(target)
+        }
+    }
+
+    /// Открыть слайд текущей кампании по id — переход варианта виджета: перепрыгнутые слайды в
+    /// прогрессе остаются пустыми, «назад» возвращает на слайд, с которого перешли. `false` — такого
+    /// слайда в кампании нет, он на экране, пропускается или плеер закрывается.
+    @discardableResult
+    public func goToSlide(_ slideId: String) -> Bool {
+        guard let page = activePage, !isTransitioning, !state.isClosing, page.storyIndex == state.story,
+              let index = page.story.slides.firstIndex(where: { $0.id == slideId }) else { return false }
+        let command = state.jump(to: index)
+        guard command != .none else { return false }
+        apply(command)
+        return true
+    }
+
     /// Что уходит в окно «Поделиться»: ссылка после `shareUrlTransform`; не разобравшаяся
     /// как адрес — текстом.
     func shareItem(for url: URL) -> Any {
@@ -1158,7 +1246,8 @@ extension PersonalizationStoriesViewController: UIGestureRecognizerDelegate {
         guard gestureRecognizer.view === view else { return true }
         var current = touch.view
         while let candidate = current, candidate !== view {
-            if candidate is PersonalizationStoryPollView || candidate is PersonalizationStoryActionBar { return false }
+            if candidate is PersonalizationStoryPollView || candidate is PersonalizationStoryWidgetView
+                || candidate is PersonalizationStoryActionBar { return false }
             current = candidate.superview
         }
         return true
@@ -1391,6 +1480,22 @@ extension PersonalizationStoryPageViewController {
                 self.viewer?.pollPressed(on: self)
             }
             next.attachPoll(card)
+        }
+        for (index, card) in viewer?.makeWidgetViews(story: story, slide: slide) ?? [] {
+            card.controller.onHold = { [weak self] hold in
+                guard let self else { return }
+                self.viewer?.widgetHeld(hold, on: self)
+            }
+            let widget = card.controller.widget
+            card.controller.onAnswer = { [weak self] reply, isNew in
+                guard let self else { return }
+                self.viewer?.widgetAnswered(reply, isNew: isNew, widget: widget, story: story, slide: slide, on: self)
+            }
+            card.onPress = { [weak self] in
+                guard let self else { return }
+                self.viewer?.pollPressed(on: self)
+            }
+            next.attachWidget(card, index: index)
         }
 
         next.translatesAutoresizingMaskIntoConstraints = false

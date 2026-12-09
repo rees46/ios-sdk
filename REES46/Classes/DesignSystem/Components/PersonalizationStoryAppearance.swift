@@ -93,6 +93,12 @@ enum PersonalizationStoryAppearance {
     }
 }
 
+/// Карточка, чью непрозрачность до старта появления ведёт анимация, а не своё состояние (отправка
+/// ответа): карточки опроса и виджета.
+protocol StoryAppearancePending: AnyObject {
+    var isAppearancePending: Bool { get set }
+}
+
 /// Появление элементов одного показа слайда. Отсчёт задержек идёт, пока слайд играет (`resume`:
 /// медиа готово, нет паузы), и стоит на паузе вместе с начатыми анимациями (`pause`). При
 /// «Уменьшении движения» элементы видны сразу.
@@ -201,7 +207,7 @@ final class PersonalizationStoryAppearanceAnimator {
     }
 
     private func hide(_ entry: Entry) {
-        (entry.view as? PersonalizationStoryPollView)?.isAppearancePending = true
+        (entry.view as? StoryAppearancePending)?.isAppearancePending = true
         entry.view.alpha = 0
         entry.view.transform = entry.animation.initialTransform
     }
@@ -210,7 +216,7 @@ final class PersonalizationStoryAppearanceAnimator {
         entry.cancelDelay = nil
         guard entry.animator == nil, isRunning else { return }
         let view = entry.view
-        (view as? PersonalizationStoryPollView)?.isAppearancePending = false
+        (view as? StoryAppearancePending)?.isAppearancePending = false
         let animator = UIViewPropertyAnimator(duration: entry.animation.duration, curve: .easeOut) {
             view.alpha = 1
             view.transform = .identity

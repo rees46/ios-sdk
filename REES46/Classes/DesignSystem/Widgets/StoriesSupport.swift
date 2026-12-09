@@ -97,6 +97,7 @@ extension PersonalizationStory {
         // Состояние посетителя ленты v3: реакция и избранное.
         reaction = StoriesJSON.string(json["reaction"]).flatMap(Reaction.init(rawValue:))
         favorite = StoriesJSON.bool(json["favorite"]) ?? false
+        widgetScore = StoriesJSON.number(json["widget_score"]).flatMap { $0.isFinite ? $0 : nil }
         avatarVideoUrl = Self.avatarVideo(json["avatar_video"])
         type = StoriesJSON.string(json["type"]).flatMap(CampaignType.init(rawValue:)) ?? .default
         // Кампания-ссылка: диплинк iOS, без него — ссылка сайта; пустая строка — ссылки нет.
@@ -194,13 +195,18 @@ extension PersonalizationStorySlide {
         if v3 { overlay = PersonalizationStoryAppearance.overlay(json["overlay"]) }
         guard free else { return }
         isFreeLayout = true
-        // Картинки — только на холсте: без рамки их нет.
+        // Картинки и виджеты — только на холсте: без рамки их нет.
         for (index, element) in elements.enumerated() {
             switch StoriesJSON.string(element["type"]) {
             case "image":
                 guard let frame = frame(element, autoHeight: false), let image = Image(json: element, frame: frame) else { continue }
                 layers.append((index, .image(images.count)))
                 images.append(image)
+            case "widget":
+                guard let frame = frame(element, autoHeight: true),
+                      let widget = PersonalizationStoryWidget(json: element, frame: frame) else { continue }
+                layers.append((index, .widget(widgets.count)))
+                widgets.append(widget)
             default:
                 continue
             }
@@ -521,6 +527,8 @@ final class StoriesFeedProgress {
 
     private var viewed: Set<String> = []
     private var positions: [String: Int] = [:]
+    /// Ответы на виджеты слайдов, отправленные за ход ленты: до её перезагрузки.
+    let widgetAnswers = StoryWidgetAnswers()
 
     /// С какого слайда открыть сторис: где из неё ушли, иначе `start_position` ленты.
     func startSlide(_ story: PersonalizationStory) -> Int {
@@ -668,6 +676,8 @@ final class StoriesSession {
     var shareUrlTransform: ((String) -> String)?
     /// Транспорт опросов вместо клиента API v3 (тесты, офлайн-демо). Опросы есть только с v3.
     var pollTransport: PersonalizationStoryPollTransport?
+    /// Транспорт ответов виджетов вместо клиента API v3 (тесты). Виджеты есть только с v3.
+    var widgetTransport: StoryWidgetTransport?
     /// Ход по ленте v3: с какого слайда открывать и что просмотрено. Виджет даёт свой — на
     /// время жизни загруженной ленты; у `show` и ссылки — свой на показ.
     var progress = StoriesFeedProgress()
@@ -728,6 +738,18 @@ final class StoriesSession {
             viewer.pollDeviceId = { sdk.deviceId }
             // Ответы — в разделе магазина, рядом с просмотренными слайдами.
             viewer.pollDefaults = (sdk as? SimplePersonalizationSDK)?.storage.partition
+            // Виджеты слайдов: ответы — на хост ленты и в память до перезагрузки ленты.
+            viewer.widgetTransport = widgetTransport ?? StoriesWidgetsApi(api: v3, sdk: sdk, code: code)
+            viewer.widgetAnswers = progress.widgetAnswers
+            viewer.onWidgetAnswer = { story, slide, widget, reply in
+                // Записанный ответ — слушателям событий SDK, как `widget_answer` веба.
+                let answer = reply.answer?.eventFields ?? [:]
+                events.emitStories("widget_answer", code: code, storyId: story.id, slideId: slide.id, params: answer.merging([
+                    "widget_type": widget.type,
+                    "widget_id": widget.id,
+                    "score": reply.score as Any
+                ]) { _, own in own })
+            }
         }
         let seen = seenState
         if v3 != nil {

@@ -28,6 +28,11 @@ public final class PersonalizationStoryProgress: UIView {
         didSet { setNeedsLayout() }
     }
 
+    /// Слайды, перепрыгнутые переходом виджета (`goto_slide_id`): их полоски пусты и до текущего.
+    var skipped: Set<Int> = [] {
+        didSet { setNeedsLayout() }
+    }
+
     /// Заполнение текущей полоски, 0…1.
     public var progress: CGFloat = 0 {
         didSet { setNeedsLayout() }
@@ -91,9 +96,10 @@ public final class PersonalizationStoryProgress: UIView {
         }
     }
 
-    /// Заполнение полоски: прошедшие — целиком, текущая — на `progress`, будущие — пусто.
+    /// Заполнение полоски: прошедшие — целиком (перепрыгнутые виджетом — пусто), текущая — на
+    /// `progress`, будущие — пусто.
     func fraction(of index: Int) -> CGFloat {
-        if index < current { return 1 }
+        if index < current { return skipped.contains(index) ? 0 : 1 }
         if index > current { return 0 }
         return min(max(progress, 0), 1)
     }

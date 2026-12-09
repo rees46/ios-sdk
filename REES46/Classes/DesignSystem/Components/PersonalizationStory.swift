@@ -49,6 +49,9 @@ public struct PersonalizationStory {
     /// Кампания сохранена посетителем — кнопка «Сохранить», папка «Сохраненные» (`favorite` ленты
     /// v3). Меняют кнопка плеера и `PersonalizationStories.setFavorite`.
     public internal(set) var favorite = false
+    /// Сумма баллов посетителя за ответы на виджеты кампании (`widget_score` ленты v3 и ответа на
+    /// виджет); `nil` — сервер её не прислал (у вариантов нет баллов или ответов ещё не было).
+    public internal(set) var widgetScore: Double?
 
     public init(
         id: String,
@@ -385,6 +388,7 @@ public struct PersonalizationStorySlide {
         case poll(Int)
         case products
         case image(Int)
+        case widget(Int)
     }
 
     /// Текстовый блок, см. `PersonalizationStoryTextBlock`.
@@ -478,10 +482,12 @@ public struct PersonalizationStorySlide {
     /// холсте 9:16 по своим `frame` в порядке слоёв `layers`; элементы без рамки рисуются как раньше.
     public internal(set) var isFreeLayout = false
     /// Элементы холста свободной раскладки в порядке `elements` ленты: первый — снизу. Индексы — в
-    /// `textBlocks`, `buttons`, `polls`, `images`.
+    /// `textBlocks`, `buttons`, `polls`, `images`, `widgets`.
     public internal(set) var layers: [Layer] = []
     /// Картинки поверх фона (элемент `image`, только свободная раскладка).
     public internal(set) var images: [Image] = []
+    /// Интерактивные виджеты (элемент `widget`, только свободная раскладка ленты v3).
+    public internal(set) var widgets: [PersonalizationStoryWidget] = []
 
     /// Слайд ленты API v3: что на нём происходит — как в веб-SDK. Медиа — по `type`;
     /// `background_color` красит слайд без медиа; кнопка без своей ссылки ничего не открывает;

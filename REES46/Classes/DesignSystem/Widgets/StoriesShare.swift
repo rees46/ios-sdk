@@ -165,6 +165,11 @@ struct StoriesApiV3 {
         url(code: code, suffix: "/events", query: [])
     }
 
+    /// Ответ на виджет слайда: `POST …/widget_answers`.
+    func widgetAnswersURL(code: String) -> URL? {
+        url(code: code, suffix: "/widget_answers", query: [])
+    }
+
     /// Тело события: личность и событие; id кампании — числом, если он числовой, как в ленте,
     /// иначе строкой; id слайда — всегда строкой (`39_0`).
     static func eventBody(identity: Identity, event: Event, storyId: String, slideId: String) -> [String: Any] {
