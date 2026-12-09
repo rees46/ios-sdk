@@ -32,9 +32,9 @@ struct PopupV3ButtonStyle: Equatable {
     var paddingY: Double
 }
 
-/// Кнопка: ссылка, закрытие или копирование.
+/// Кнопка: ссылка, закрытие, копирование или игра.
 struct PopupV3ButtonSpec {
-    enum Action: String { case link, close, copy }
+    enum Action: String { case link, close, copy, game }
 
     let action: Action
     /// Подпись с разметкой; пустая — текст по умолчанию «Подробнее».
@@ -46,6 +46,8 @@ struct PopupV3ButtonSpec {
     let href: String?
     /// Что копирует `copy`: `copyText`, иначе подпись кнопки как есть.
     let copyText: String?
+    /// Код игры кнопки «Игра» (`gameCode`); `href` у неё — запасная ссылка для SDK без игр.
+    let gameCode: String?
 
     init(_ element: PopupV3Element, texts: PopupV3Texts, runtime: [String: String] = [:]) {
         action = (element.string("buttonAction")).flatMap(Action.init(rawValue:)) ?? .link
@@ -61,8 +63,9 @@ struct PopupV3ButtonSpec {
             paddingY: element.num("buttonPaddingY", 0)
         )
         fontFamily = element.string("fontFamily")
+        gameCode = action == .game ? element.string("gameCode") : nil
         switch action {
-        case .link:
+        case .link, .game:
             href = PopupV3Links.usable(element.text("linkHref", runtime: runtime) ?? element.text("buttonHref", runtime: runtime))
             copyText = nil
         case .copy:

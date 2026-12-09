@@ -131,6 +131,13 @@ public struct PersonalizationStorySlide {
     /// Кнопка слайда: в ките всегда Primary LG, стили админки не применяются — кроме скругления и
     /// рамки ленты v3 (`appearance.md`).
     public struct Button {
+        /// Действие кнопки (`action` ленты v3): ссылка или игра.
+        public enum Action: String {
+            case link
+            /// Открыть игру `gameCode` поверх плеера (DEV-4889); ссылки кнопки — запасные для SDK без игр.
+            case game
+        }
+
         public let title: String
         /// Своя ссылка кнопки для iOS: `link_ios`, иначе `link`.
         public let link: String?
@@ -145,6 +152,10 @@ public struct PersonalizationStorySlide {
         public internal(set) var borderColor: UIColor?
         /// Рамка на холсте свободной раскладки; `nil` — кнопка внизу слайда, как раньше.
         public internal(set) var frame: Frame?
+        /// `link` по умолчанию; `game` — только с кодом игры (`game_code`).
+        public internal(set) var action: Action = .link
+        /// Код игры кнопки «Игра».
+        public internal(set) var gameCode: String?
 
         public init(title: String, link: String? = nil, element: StoriesElement? = nil) {
             self.title = title

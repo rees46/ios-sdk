@@ -28,6 +28,8 @@ struct PersonalizationStoriesViewerState {
         case poll
         /// Карточку виджета трогают или ответ отправляется.
         case widget
+        /// Поверх плеера открыта игра кнопки «Игра».
+        case game
         /// Медиа слайда ещё не готово.
         case loading
         /// Медиа не загрузилось — на экране «Повторить».

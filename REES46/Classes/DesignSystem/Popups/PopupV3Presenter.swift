@@ -160,6 +160,8 @@ protocol PopupV3Container: AnyObject {
     /// Приложение само открыло ссылку попапа: окно закрывается без `close`, как после перехода;
     /// баннер группы — часть экрана, он остаётся.
     func linkFollowed()
+    /// Кнопка «Игра» открыла игру: окно закрывается (с `close`, как в вебе), баннер группы остаётся.
+    func gameOpened()
     func relayout()
     func reveal(_ view: UIView)
 }
@@ -235,6 +237,17 @@ final class PopupV3SDKActions: PopupV3Actions {
         if let link = PopupV3Links.usable(product.deeplink) ?? PopupV3Links.usable(product.url) {
             open(link)
         }
+    }
+
+    /// Игра попапа: `source=popup`, `source_id` — id попапа, хост ЛК — хост попапов.
+    var presentGame: (_ code: String, _ sdk: PersonalizationSDK, _ popupId: Int, _ appHost: String) -> Bool = { code, sdk, popupId, appHost in
+        PersonalizationGames.open(code, sdk: sdk, source: .popup, sourceId: String(popupId), apiHost: appHost, from: nil, onClose: nil)
+    }
+
+    func openGame(_ code: String) -> Bool {
+        guard let sdk, let popupId, presentGame(code, sdk, popupId, appHost) else { return false }
+        controller?.gameOpened()
+        return true
     }
 
     func copy(_ text: String, toast: String?) {
@@ -450,6 +463,10 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
 
     func linkFollowed() {
         close(sendingEvent: false)
+    }
+
+    func gameOpened() {
+        close(sendingEvent: true)
     }
 
     /// Содержимое поменяло высоту.

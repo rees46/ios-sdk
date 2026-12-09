@@ -254,6 +254,11 @@ extension PersonalizationStorySlide.Button {
             element: StoriesElement(json: json)
         )
         guard v3 else { return }
+        // Кнопка «Игра»: без кода игры — обычная ссылка.
+        if StoriesJSON.string(json["action"]) == Action.game.rawValue, let code = StoriesJSON.string(json["game_code"]) {
+            action = .game
+            gameCode = code
+        }
         typealias Appearance = PersonalizationStoryAppearance
         animation = PersonalizationStoryAnimation(json: json)
         cornerRadius = Appearance.clamped(json["border_radius"], Appearance.buttonRadiusRange)
@@ -954,13 +959,28 @@ final class StoriesSession {
         onStoryChange?(story, action)
     }
 
-    /// Кнопка слайда: ссылка кнопки, у товарного слайда без неё — ссылка товара.
+    /// Открытие игры кнопкой «Игра»; в тестах — подмена.
+    var openGame: (_ code: String, _ sdk: PersonalizationSDK, _ storyId: String, _ apiHost: String?, _ viewer: UIViewController?,
+                   _ onClose: @escaping () -> Void) -> Bool = { code, sdk, storyId, apiHost, viewer, onClose in
+        PersonalizationGames.open(code, sdk: sdk, source: .story, sourceId: storyId, apiHost: apiHost, from: viewer, onClose: onClose)
+    }
+
+    /// Кнопка слайда: ссылка кнопки, у товарного слайда без неё — ссылка товара. Кнопка «Игра» — как
+    /// в вебе: плеер на паузу, `click` (со ссылкой, если она есть), игра поверх плеера с `source=story`
+    /// и id кампании; закрыли игру — плеер продолжает (если его не держит что-то ещё).
     func buttonTapped(
         _ story: PersonalizationStory,
         _ slide: PersonalizationStorySlide,
         _ button: PersonalizationStorySlide.Button,
         in viewer: PersonalizationStoriesViewController?
     ) {
+        if button.action == .game, let code = button.gameCode, let sdk {
+            viewer?.setPaused(.game, true)
+            trackClick(story, slide, url: slide.link(of: button))
+            let opened = openGame(code, sdk, story.id, v3?.domain, viewer) { [weak viewer] in viewer?.setPaused(.game, false) }
+            if opened { return }
+            viewer?.setPaused(.game, false)
+        }
         trackClick(story, slide, url: slide.link(of: button))
         let element = button.element ?? slide.offer.flatMap { offer -> StoriesElement? in
             if case .product(let element)? = offer.source { return element }

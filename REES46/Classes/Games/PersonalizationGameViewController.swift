@@ -1,0 +1,291 @@
+import UIKit
+import WebKit
+import CoreMotion
+
+/// Акселерометр для `motion_subscribe`; в тестах — подмена.
+protocol GameMotionSource: AnyObject {
+    /// Доступен без запроса разрешения: на iOS акселерометр разрешения не требует.
+    var isAvailable: Bool { get }
+    /// Ускорение с гравитацией в м/с², как `accelerationIncludingGravity` веба; на главном потоке.
+    func start(_ handler: @escaping (_ x: Double, _ y: Double, _ z: Double) -> Void)
+    func stop()
+}
+
+/// CoreMotion ~30 Гц. Оси и знак — как `DeviceMotionEvent` веба: лежащий экраном вверх телефон
+/// даёт `z` ≈ +9,81 (CoreMotion — −1 g).
+final class GameDeviceMotion: GameMotionSource {
+    static let interval: TimeInterval = 1.0 / 30
+    static let gravity = 9.81
+
+    private let manager = CMMotionManager()
+
+    var isAvailable: Bool { manager.isAccelerometerAvailable }
+
+    func start(_ handler: @escaping (Double, Double, Double) -> Void) {
+        guard manager.isAccelerometerAvailable, !manager.isAccelerometerActive else { return }
+        manager.accelerometerUpdateInterval = Self.interval
+        manager.startAccelerometerUpdates(to: .main) { data, _ in
+            guard let acceleration = data?.acceleration else { return }
+            handler(-acceleration.x * Self.gravity, -acceleration.y * Self.gravity, -acceleration.z * Self.gravity)
+        }
+    }
+
+    func stop() {
+        manager.stopAccelerometerUpdates()
+    }
+}
+
+/// Протокол игровой страницы без WebView: разбор сообщений игры, ответы ей и события приложению.
+final class GameBridge {
+
+    static let protocolVersion = 1
+    static let handlerName = "r46game"
+    /// Дольше вибрация не бывает, как в вебе.
+    static let maxVibrate = 1000
+
+    let code: String
+    let source: PersonalizationGameSource
+    let sourceId: String?
+    /// Событие игры слушателю SDK: тип и параметры без `source` / `source_id`.
+    private let emitter: (String, [String: Any]) -> Void
+
+    /// JavaScript для страницы (`evaluateJavaScript`).
+    var evaluate: (String) -> Void = { _ in }
+    /// Страница ответила `ready`: свой крестик контейнера больше не нужен.
+    var onReady: () -> Void = {}
+    /// Закрыть контейнер (`close` страницы).
+    var onClose: () -> Void = {}
+    var vibrate: (Int) -> Void = { _ in }
+    var share: (String, URL?) -> Void = { _, _ in }
+    var openLink: (URL) -> Void = { _ in }
+    var motion: GameMotionSource = GameDeviceMotion()
+    /// Вибрация есть только у телефона.
+    var canVibrate = UIDevice.current.userInterfaceIdiom == .phone
+    var locale = GamePage.language
+    private(set) var isMotionOn = false
+
+    init(code: String, source: PersonalizationGameSource, sourceId: String?, emit: @escaping (String, [String: Any]) -> Void) {
+        self.code = code
+        self.source = source
+        self.sourceId = sourceId
+        self.emitter = emit
+    }
+
+    /// Событие слушателю SDK с откуда открыта игра (`source`, `source_id`).
+    func emit(_ type: String, _ params: [String: Any]) {
+        var all = params
+        all["source"] = source.rawValue
+        all["source_id"] = sourceId as Any
+        emitter(type, all)
+    }
+
+    /// Что умеет контейнер: объект флагов, как в `init` веба (страница читает `capabilities.vibrate`…).
+    var capabilities: [String: Bool] {
+        ["vibrate": canVibrate, "share": true, "open_link": true, "motion": motion.isAvailable]
+    }
+
+    /// Сообщение страницы: объект из `postMessage` или его JSON-строка. Чужое — мимо.
+    func receive(_ body: Any) {
+        var message = body
+        if let text = body as? String, let data = text.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: data) {
+            message = parsed
+        }
+        guard let object = message as? [String: Any],
+              (object["r46_game"] as? NSNumber)?.intValue == Self.protocolVersion,
+              let type = object["type"] as? String else { return }
+        let payload = object["payload"] as? [String: Any] ?? [:]
+        switch type {
+        case "ready":
+            onReady()
+            send("init", ["platform": "ios", "capabilities": capabilities, "locale": locale])
+        case "started":
+            emit("game_start", ["session_id": payload["session_id"] as Any])
+        case "finished":
+            emit("game_finish", [
+                "session_id": payload["session_id"] as Any, "won": payload["won"] as Any, "outcome": payload["outcome"] as Any,
+                "value": payload["value"] as Any, "score": payload["score"] as Any
+            ])
+        case "close":
+            onClose()
+        case "vibrate":
+            let ms = min(max(Int(PopupV3Value.num(payload["ms"], 0)), 0), Self.maxVibrate)
+            if ms > 0, canVibrate { vibrate(ms) }
+        case "share":
+            let text = payload["text"] as? String ?? ""
+            share(text, Self.safeLink(payload["url"]))
+        case "open_link":
+            if let url = Self.safeLink(payload["url"]) { openLink(url) }
+        case "motion_subscribe":
+            guard !isMotionOn, motion.isAvailable else { return }
+            isMotionOn = true
+            motion.start { [weak self] x, y, z in self?.send("motion", ["x": x, "y": y, "z": z]) }
+        default:
+            break
+        }
+    }
+
+    /// Сообщение игре: `window.r46GameHost.receive(<json>)`.
+    func send(_ type: String, _ payload: [String: Any]) {
+        let message: [String: Any] = ["r46_game": Self.protocolVersion, "type": type, "payload": payload]
+        guard let data = try? JSONSerialization.data(withJSONObject: message), let json = String(data: data, encoding: .utf8) else { return }
+        evaluate("window.r46GameHost && window.r46GameHost.receive(\(json))")
+    }
+
+    /// Контейнер закрыт: акселерометр стоп.
+    func stop() {
+        if isMotionOn { motion.stop() }
+        isMotionOn = false
+    }
+
+    /// Только http(s).
+    static func safeLink(_ value: Any?) -> URL? {
+        guard let text = value as? String, let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", url.host != nil else { return nil }
+        return url
+    }
+}
+
+/// Полноэкранный контейнер игры: WKWebView со страницей игры, мост протокола и запасной крестик,
+/// пока страница не ответила `ready`.
+final class PersonalizationGameViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
+
+    let url: URL
+    let bridge: GameBridge
+    private(set) var webView: WKWebView?
+    let closeButton = UIButton(type: .system)
+    /// Игра закрыта — плеер сторис продолжает.
+    var onClosed: (() -> Void)?
+    private(set) var isClosed = false
+    /// Закрытие экрана; в тестах — подмена.
+    var dismissAction: (PersonalizationGameViewController) -> Void = { game in
+        game.presentingViewController?.dismiss(animated: true)
+    }
+
+    init(url: URL, bridge: GameBridge) {
+        self.url = url
+        self.bridge = bridge
+        super.init(nibName: nil, bundle: nil)
+        modalPresentationStyle = .overFullScreen
+        modalTransitionStyle = .crossDissolve
+        bridge.onClose = { [weak self] in self?.close() }
+        bridge.onReady = { [weak self] in self?.closeButton.isHidden = true }
+        bridge.vibrate = { ms in
+            UIImpactFeedbackGenerator(style: ms >= 300 ? .heavy : ms >= 100 ? .medium : .light).impactOccurred()
+        }
+        bridge.share = { [weak self] text, link in self?.share(text: text, url: link) }
+        bridge.openLink = { UIApplication.shared.open($0) }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor.black.withAlphaComponent(0.85)
+        view.accessibilityViewIsModal = true
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+        // Хендлер держится слабо: иначе контроллер страницы удерживал бы экран игры.
+        configuration.userContentController.add(GameMessageProxy(self), name: GameBridge.handlerName)
+        let web = WKWebView(frame: view.bounds, configuration: configuration)
+        web.translatesAutoresizingMaskIntoConstraints = false
+        web.isOpaque = false
+        web.backgroundColor = .clear
+        web.scrollView.backgroundColor = .clear
+        web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.navigationDelegate = self
+        web.accessibilityLabel = GamePage.language == "ru" ? "Игра" : "Game"
+        view.addSubview(web)
+        webView = web
+        bridge.evaluate = { [weak web] script in web?.evaluateJavaScript(script, completionHandler: nil) }
+
+        closeButton.translatesAutoresizingMaskIntoConstraints = false
+        closeButton.setTitle("×", for: .normal)
+        closeButton.titleLabel?.font = .systemFont(ofSize: 28)
+        closeButton.tintColor = .white
+        closeButton.backgroundColor = UIColor.black.withAlphaComponent(0.4)
+        closeButton.layer.cornerRadius = 20
+        closeButton.accessibilityLabel = GamePage.language == "ru" ? "Закрыть" : "Close"
+        closeButton.accessibilityIdentifier = "game.close"
+        closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
+        view.addSubview(closeButton)
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: view.topAnchor),
+            web.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            closeButton.widthAnchor.constraint(equalToConstant: 40),
+            closeButton.heightAnchor.constraint(equalToConstant: 40),
+            closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            closeButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8)
+        ])
+        web.load(URLRequest(url: url))
+    }
+
+    @objc private func closeTapped() {
+        close()
+    }
+
+    /// Закрыть игру: акселерометр, мост, экран; `game_close` и `onClosed` — один раз.
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        bridge.stop()
+        webView?.configuration.userContentController.removeScriptMessageHandler(forName: GameBridge.handlerName)
+        webView?.stopLoading()
+        if PersonalizationGames.current === self { PersonalizationGames.current = nil }
+        dismissAction(self)
+        bridge.emit("game_close", [:])
+        onClosed?()
+        onClosed = nil
+    }
+
+    private func share(text: String, url: URL?) {
+        var items: [Any] = []
+        if !text.isEmpty { items.append(text) }
+        if let url { items.append(url) }
+        guard !items.isEmpty else { return }
+        let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let popover = sheet.popoverPresentationController {
+            popover.sourceView = view
+            popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+        }
+        present(sheet, animated: true)
+    }
+
+    // MARK: - WKScriptMessageHandler
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == GameBridge.handlerName, !isClosed else { return }
+        bridge.receive(message.body)
+    }
+
+    // MARK: - WKNavigationDelegate
+
+    /// В контейнере — только страница игры; переход по ссылке на другой адрес уходит в систему.
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard let target = navigationAction.request.url else { return decisionHandler(.cancel) }
+        if target.host == url.host || navigationAction.targetFrame?.isMainFrame == false {
+            return decisionHandler(.allow)
+        }
+        if navigationAction.navigationType == .linkActivated, let link = GameBridge.safeLink(target.absoluteString) {
+            bridge.openLink(link)
+        }
+        decisionHandler(.cancel)
+    }
+}
+
+/// Слабая ссылка на получателя сообщений страницы.
+private final class GameMessageProxy: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+
+    init(_ target: WKScriptMessageHandler) {
+        self.target = target
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}

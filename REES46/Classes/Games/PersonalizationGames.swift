@@ -1,0 +1,182 @@
+import UIKit
+
+// Игры (DEV-4889, мобильная часть DEV-4968): игра — HTML5-страница на CDN, SDK открывает её во весь
+// экран в WKWebView и даёт ей возможности устройства. Настройки, попытку и приз страница получает
+// с сервера сама. Эталон — контейнер веба (`v3/src/games/container.ts`, `protocol.ts`).
+//
+//   https://{cdn}/games/index.html#shop_id=…&did=…&sid=…&code=…&api=https://{хост ЛК}
+//       &source=story|popup|sdk&source_id=…&platform=ios&lang=ru|en[&testmode=1]
+//
+// Параметры — после `#`: не попадают в логи CDN и не ломают кеш страницы. `{cdn}` — CDN кластера
+// по хосту API SDK (`api.rees46.ru` → `cdn.rees46.ru`), `api` — хост ЛК, с которым SDK работает для
+// сторис v3 и попапов (только https: с другим адресом страница не откроется). `testmode=1` — в
+// тестовом режиме попапов (`sdk.popups.testMode`), как и тестовые попапы и сторис.
+//
+// Мост: игра шлёт `{r46_game: 1, type, payload}` в `window.webkit.messageHandlers.r46game`, SDK
+// отвечает `window.r46GameHost.receive(<json>)`. Игра → приложение: `ready` (ответ `init` с
+// платформой, возможностями и языком), `started`, `finished`, `close`, `vibrate`, `share`,
+// `open_link` (только http(s)), `motion_subscribe` (акселерометр ~30 Гц сообщениями `motion`).
+// События игры — слушателю событий SDK (`source: game`, `campaign_id` — код игры): `game_open`,
+// `game_start`, `game_finish`, `game_close`. Одновременно открыта одна игра: новая закрывает прежнюю.
+
+/// Откуда открыта игра: кнопка слайда сторис, кнопка попапа или код приложения.
+public enum PersonalizationGameSource: String {
+    case story
+    case popup
+    case sdk
+}
+
+/// Игры: открыть игру по коду из ЛК (Витрина → Игры), в том числе по своему диплинку.
+///
+///     PersonalizationGames.open("spring_wheel")
+///     sdk.setEventListener(source: .game) { event in print(event.type, event.campaignId ?? "") }
+public enum PersonalizationGames {
+
+    /// CDN страницы игры без схемы (`cdn.rees46.ru`); `nil` — по хосту API SDK.
+    public static var cdnHost: String?
+    /// Хост ЛК для страницы игры (`app.rees46.ru`); `nil` — `PersonalizationStories.apiV3Domain`,
+    /// иначе хост попапов v3 (`sdk.popups.appHost`).
+    public static var apiHost: String?
+
+    /// Открыта ли игра сейчас.
+    public static var isOpen: Bool { current != nil }
+
+    /// Открыть игру `code` во весь экран (`source: sdk`). Прежняя игра закрывается.
+    ///
+    /// - Parameters:
+    ///   - sdk: инстанс SDK; `nil` — по `shopId` (единственный зарегистрированный).
+    ///   - presenter: от кого показывать; `nil` — верхний экран приложения.
+    ///   - onClose: игра закрыта (крестиком игры, `close` страницы, `close()`).
+    /// - Returns: `false` — пустой код или нет инстанса SDK; игра не открывается.
+    @discardableResult
+    public static func open(
+        _ code: String,
+        sdk: PersonalizationSDK? = nil,
+        shopId: String? = nil,
+        from presenter: UIViewController? = nil,
+        onClose: (() -> Void)? = nil
+    ) -> Bool {
+        let resolved: PersonalizationSDK
+        do {
+            resolved = try sdk ?? Rees46.instance(for: shopId)
+        } catch {
+            SdkLogger.area(.ui, .warning, "Games: no SDK instance to open a game")
+            return false
+        }
+        return open(code, sdk: resolved, source: .sdk, sourceId: nil, apiHost: nil, from: presenter, onClose: onClose)
+    }
+
+    /// Закрыть открытую игру (событие `game_close`, `onClose`).
+    public static func close() {
+        MainThread.run { current?.close() }
+    }
+
+    // MARK: - Внутреннее
+
+    /// Открытая игра.
+    static weak var current: PersonalizationGameViewController?
+    /// Показ контейнера; в тестах — подмена.
+    static var present: (PersonalizationGameViewController, UIViewController?) -> Void = { game, presenter in
+        let deadline = Date().addingTimeInterval(PersonalizationStories.loadTimeout)
+        PersonalizationStories.awaitPresenter(presenter, until: deadline) { host in
+            guard let host else {
+                SdkLogger.area(.ui, .warning, "Games: nothing to present the game from")
+                return
+            }
+            host.personalizationTopmost.present(game, animated: true)
+        }
+    }
+
+    /// Игра из сторис, попапа или кода: страница с личностью посетителя после `did`.
+    @discardableResult
+    static func open(
+        _ code: String,
+        sdk: PersonalizationSDK,
+        source: PersonalizationGameSource,
+        sourceId: String?,
+        apiHost: String?,
+        from presenter: UIViewController?,
+        onClose: (() -> Void)?
+    ) -> Bool {
+        let code = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !code.isEmpty else { return false }
+        let api = Self.apiHost ?? apiHost ?? PersonalizationStories.apiV3Domain ?? sdk.popups.appHost
+        let cdn = cdnHost ?? Self.cdn(apiBase: (sdk as? SimplePersonalizationSDK)?.baseURL)
+        let testMode = sdk.popups.testMode
+        let events = sdk.sdkEvents
+        sdk.sessionQueue.addOperation {
+            let did = StoriesApiV3.awaitDeviceId(sdk) ?? ""
+            let sid = sdk.sessionIdForRequest()
+            MainThread.run {
+                guard let url = GamePage.url(
+                    cdn: cdn, shopId: sdk.shopId, did: did, sid: sid, code: code, api: api,
+                    source: source, sourceId: sourceId, testMode: testMode, lang: GamePage.language
+                ) else {
+                    SdkLogger.area(.ui, .warning, "Games: bad CDN or API host")
+                    onClose?()
+                    return
+                }
+                let bridge = GameBridge(code: code, source: source, sourceId: sourceId) { type, params in
+                    events.emit(PersonalizationEvent(source: .game, type: type, campaignId: code, params: params))
+                }
+                current?.close()
+                let game = PersonalizationGameViewController(url: url, bridge: bridge)
+                game.onClosed = onClose
+                current = game
+                present(game, presenter)
+                bridge.emit("game_open", [:])
+            }
+        }
+        return true
+    }
+
+    /// CDN кластера по хосту API SDK: `api.rees46.ru` → `cdn.rees46.ru`; хост без `api.` — `cdn.` + хост.
+    static func cdn(apiBase: String?) -> String {
+        guard let base = apiBase, let host = URL(string: base.contains("://") ? base : "https://\(base)")?.host?.lowercased(),
+              !host.isEmpty else { return "cdn.rees46.ru" }
+        return host.hasPrefix("api.") ? "cdn." + host.dropFirst(4) : "cdn." + host
+    }
+}
+
+/// Короткое имя, как в документации мобильных SDK: `Games.open(code)`.
+public typealias Games = PersonalizationGames
+
+/// Адрес страницы игры.
+enum GamePage {
+
+    static let path = "/games/index.html"
+
+    /// Язык страницы: `ru` для русского устройства, иначе `en`.
+    static var language: String {
+        (Locale.preferredLanguages.first ?? "").lowercased().hasPrefix("ru") ? "ru" : "en"
+    }
+
+    /// Значение параметра: всё, кроме букв, цифр и `-._~`, — в `%XX` (`+` и `&` не ломают разбор).
+    private static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+
+    /// Хост без схемы и слешей; `nil` — пусто.
+    static func host(_ raw: String) -> String? {
+        var host = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let range = host.range(of: "://") { host = String(host[range.upperBound...]) }
+        while host.hasSuffix("/") { host.removeLast() }
+        return host.isEmpty || host.contains("/") ? nil : host
+    }
+
+    static func url(
+        cdn: String, shopId: String, did: String, sid: String, code: String, api: String,
+        source: PersonalizationGameSource, sourceId: String?, testMode: Bool, lang: String
+    ) -> URL? {
+        guard let cdn = host(cdn), let api = host(api) else { return nil }
+        var params: [(String, String)] = [
+            ("shop_id", shopId), ("did", did), ("sid", sid), ("code", code), ("api", "https://\(api)"), ("source", source.rawValue)
+        ]
+        if let sourceId, !sourceId.isEmpty { params.append(("source_id", sourceId)) }
+        params.append(("platform", "ios"))
+        params.append(("lang", lang))
+        if testMode { params.append(("testmode", "1")) }
+        let hash = params.map { name, value in
+            "\(name)=\(value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")"
+        }.joined(separator: "&")
+        return URL(string: "https://\(cdn)\(path)#\(hash)")
+    }
+}

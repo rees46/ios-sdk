@@ -453,6 +453,9 @@ final class PopupV3BannerPage: UIView, PopupV3Container {
     /// Баннер — часть экрана: переход по ссылке его не убирает.
     func linkFollowed() {}
 
+    /// И игра его не убирает: он остаётся в группе под игрой.
+    func gameOpened() {}
+
     func relayout() {
         setNeedsLayout()
         group?.pageResized()

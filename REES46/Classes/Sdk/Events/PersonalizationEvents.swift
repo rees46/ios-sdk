@@ -15,7 +15,7 @@ import Foundation
 public enum PersonalizationEventSource: String, CaseIterable {
     case stories
     case popup
-    /// Зарезервирован: события появятся с играми.
+    /// Игры (`PersonalizationGames`): `campaignId` — код игры.
     case game
 }
 
@@ -29,6 +29,10 @@ public enum PersonalizationEventSource: String, CaseIterable {
 ///
 /// Попапы v3 (`source: .popup`): `show`, `click`, `close`, `submit`, `subscribe` (`channel`),
 /// `prize`; `blockId` и `slideId` — `nil`.
+///
+/// Игры (`source: .game`, `campaignId` — код игры, `blockId` и `slideId` — `nil`): `game_open`,
+/// `game_close` (`source` — `story` / `popup` / `sdk`, `source_id` — id кампании или попапа),
+/// `game_start` (плюс `session_id`), `game_finish` (плюс `session_id`, `won`, `outcome`, `value`, `score`).
 public struct PersonalizationEvent {
     public let source: PersonalizationEventSource
     /// Тип события: `slide_view`, `click`, `show`…

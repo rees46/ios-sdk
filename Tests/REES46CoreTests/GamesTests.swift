@@ -1,0 +1,445 @@
+//
+//  GamesTests.swift
+//  REES46CoreTests
+//
+//  DEV-4968: games — the address of the game page, the bridge of its protocol (`ready` → `init`,
+//  `started`, `finished`, `close`, `vibrate`, `share`, `open_link`, `motion_subscribe`), the events
+//  `game_open` / `game_start` / `game_finish` / `game_close`, `PersonalizationGames.open` (`Games.open`),
+//  the "Game" button of a story slide (the player pauses and goes on) and of a popup v3.
+//
+
+import XCTest
+import UIKit
+@testable import REES46
+
+final class GamesTests: XCTestCase {
+
+    private var sdk: StoriesFakeSDK!
+    private var stub: StoriesV3Stub!
+    private var presented: [(game: PersonalizationGameViewController, presenter: UIViewController?)] = []
+    private var savedPresent: ((PersonalizationGameViewController, UIViewController?) -> Void)!
+
+    override func setUp() {
+        super.setUp()
+        stub = StoriesV3Stub()
+        sdk = StoriesFakeSDK(shopId: "games-\(UUID().uuidString)")
+        presented = []
+        savedPresent = PersonalizationGames.present
+        PersonalizationGames.present = { [unowned self] game, presenter in
+            game.dismissAction = { _ in }
+            self.presented.append((game, presenter))
+        }
+        PersonalizationGames.apiHost = "app.rees46.ru"
+        PersonalizationGames.cdnHost = nil
+    }
+
+    override func tearDown() {
+        PersonalizationGames.current?.close()
+        PersonalizationGames.present = savedPresent
+        PersonalizationGames.apiHost = nil
+        PersonalizationGames.cdnHost = nil
+        stub.restore()
+        sdk = nil
+        super.tearDown()
+    }
+
+    // MARK: - The page
+
+    private func query(_ url: URL?) -> [String: String] {
+        let hash = url?.fragment ?? ""
+        var components = URLComponents()
+        components.percentEncodedQuery = hash
+        return Dictionary((components.queryItems ?? []).map { ($0.name, $0.value ?? "") }) { first, _ in first }
+    }
+
+    func test_the_address_of_the_game_page() throws {
+        let url = try XCTUnwrap(GamePage.url(
+            cdn: "cdn.rees46.ru", shopId: "shop-key", did: "d+1/2=", sid: "s&1", code: "spring_wheel", api: "https://app.rees46.ru/",
+            source: .story, sourceId: "40", testMode: true, lang: "ru"
+        ))
+        XCTAssertEqual(url.absoluteString.components(separatedBy: "#").first, "https://cdn.rees46.ru/games/index.html")
+        XCTAssertNil(url.query, "the parameters go in the hash: not in the logs of the CDN")
+        XCTAssertEqual(query(url), [
+            "shop_id": "shop-key", "did": "d+1/2=", "sid": "s&1", "code": "spring_wheel", "api": "https://app.rees46.ru",
+            "source": "story", "source_id": "40", "platform": "ios", "lang": "ru", "testmode": "1"
+        ])
+        XCTAssertTrue(url.fragment?.contains("did=d%2B1%2F2%3D") == true, "`+` is not a space for URLSearchParams")
+    }
+
+    func test_the_page_of_a_game_of_the_sdk_without_the_test_mode() throws {
+        let url = try XCTUnwrap(GamePage.url(
+            cdn: "https://cdn.rees46.ru", shopId: "k", did: "d", sid: "s", code: "box", api: "app.rees46.ru",
+            source: .sdk, sourceId: nil, testMode: false, lang: "en"
+        ))
+        let params = query(url)
+        XCTAssertEqual(url.host, "cdn.rees46.ru")
+        XCTAssertEqual(params["api"], "https://app.rees46.ru", "only https")
+        XCTAssertEqual(params["source"], "sdk")
+        XCTAssertNil(params["source_id"])
+        XCTAssertNil(params["testmode"])
+        XCTAssertNil(GamePage.url(cdn: "", shopId: "k", did: "d", sid: "s", code: "box", api: "app.test", source: .sdk, sourceId: nil, testMode: false, lang: "en"))
+    }
+
+    func test_the_cdn_of_the_cluster_of_the_sdk() {
+        XCTAssertEqual(PersonalizationGames.cdn(apiBase: "https://api.rees46.ru/"), "cdn.rees46.ru")
+        XCTAssertEqual(PersonalizationGames.cdn(apiBase: "api.rees46.kz"), "cdn.rees46.kz")
+        XCTAssertEqual(PersonalizationGames.cdn(apiBase: "https://r46.technodom.kz"), "cdn.r46.technodom.kz")
+        XCTAssertEqual(PersonalizationGames.cdn(apiBase: nil), "cdn.rees46.ru")
+    }
+
+    // MARK: - The bridge
+
+    private final class Motion: GameMotionSource {
+        var isAvailable = true
+        private(set) var starts = 0
+        private(set) var stops = 0
+        var handler: ((Double, Double, Double) -> Void)?
+        func start(_ handler: @escaping (Double, Double, Double) -> Void) { starts += 1; self.handler = handler }
+        func stop() { stops += 1 }
+    }
+
+    private struct Sent {
+        let type: String
+        let payload: [String: Any]
+    }
+
+    /// The bridge with its outputs recorded.
+    private func bridge(source: PersonalizationGameSource = .story, sourceId: String? = "40") -> (GameBridge, () -> [Sent], () -> [(String, [String: Any])]) {
+        var scripts: [String] = []
+        var events: [(String, [String: Any])] = []
+        let bridge = GameBridge(code: "spring_wheel", source: source, sourceId: sourceId) { events.append(($0, $1)) }
+        bridge.evaluate = { scripts.append($0) }
+        bridge.canVibrate = true
+        bridge.locale = "ru"
+        let sent = { () -> [Sent] in
+            scripts.compactMap { script in
+                let prefix = "window.r46GameHost && window.r46GameHost.receive("
+                guard script.hasPrefix(prefix), script.hasSuffix(")") else { return nil }
+                let json = String(script.dropFirst(prefix.count).dropLast())
+                guard let object = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any],
+                      object["r46_game"] as? Int == 1, let type = object["type"] as? String else { return nil }
+                return Sent(type: type, payload: object["payload"] as? [String: Any] ?? [:])
+            }
+        }
+        return (bridge, sent, { events })
+    }
+
+    private func message(_ type: String, _ payload: [String: Any]? = nil) -> [String: Any] {
+        var message: [String: Any] = ["r46_game": 1, "type": type]
+        if let payload { message["payload"] = payload }
+        return message
+    }
+
+    func test_ready_is_answered_with_init() {
+        let (bridge, sent, _) = bridge()
+        let motion = Motion()
+        bridge.motion = motion
+        var ready = 0
+        bridge.onReady = { ready += 1 }
+        bridge.receive(message("ready"))
+        XCTAssertEqual(ready, 1)
+        let answer = sent()
+        XCTAssertEqual(answer.map(\.type), ["init"])
+        XCTAssertEqual(answer.first?.payload["platform"] as? String, "ios")
+        XCTAssertEqual(answer.first?.payload["locale"] as? String, "ru")
+        XCTAssertEqual(answer.first?.payload["capabilities"] as? [String: Bool], ["vibrate": true, "share": true, "open_link": true, "motion": true])
+        motion.isAvailable = false
+        bridge.canVibrate = false
+        bridge.receive(message("ready"))
+        XCTAssertEqual(sent().last?.payload["capabilities"] as? [String: Bool], ["vibrate": false, "share": true, "open_link": true, "motion": false],
+                       "no motion where the accelerometer is not there")
+    }
+
+    func test_other_messages_are_ignored_and_a_json_string_is_read() {
+        let (bridge, sent, _) = bridge()
+        bridge.receive(["r46_game": 2, "type": "ready"])
+        bridge.receive(["type": "ready"])
+        bridge.receive(["r46_game": 1])
+        bridge.receive("not json")
+        bridge.receive(42)
+        XCTAssertTrue(sent().isEmpty)
+        bridge.receive(#"{"r46_game":1,"type":"ready"}"#)
+        XCTAssertEqual(sent().map(\.type), ["init"], "Android-style JSON strings work too")
+    }
+
+    func test_the_attempt_reaches_the_listener_with_the_source() {
+        let (bridge, _, events) = bridge()
+        bridge.receive(message("started", ["session_id": "s-1"]))
+        bridge.receive(message("finished", [
+            "session_id": "s-1", "won": true, "outcome": ["id": "o1", "name": "10%", "type": "promo"], "value": "SPRING10", "score": 0
+        ]))
+        let list = events()
+        XCTAssertEqual(list.map(\.0), ["game_start", "game_finish"])
+        XCTAssertEqual(list[0].1["session_id"] as? String, "s-1")
+        XCTAssertEqual(list[0].1["source"] as? String, "story")
+        XCTAssertEqual(list[0].1["source_id"] as? String, "40")
+        XCTAssertEqual(list[1].1["won"] as? Bool, true)
+        XCTAssertEqual(list[1].1["value"] as? String, "SPRING10")
+        XCTAssertEqual((list[1].1["outcome"] as? [String: Any])?["id"] as? String, "o1")
+        XCTAssertEqual(list[1].1["score"] as? Int, 0)
+    }
+
+    func test_close_vibrate_share_and_links() {
+        let (bridge, _, _) = bridge()
+        var closed = 0, vibrations: [Int] = [], shared: [(String, URL?)] = [], links: [URL] = []
+        bridge.onClose = { closed += 1 }
+        bridge.vibrate = { vibrations.append($0) }
+        bridge.share = { shared.append(($0, $1)) }
+        bridge.openLink = { links.append($0) }
+        bridge.receive(message("vibrate", ["ms": 200]))
+        bridge.receive(message("vibrate", ["ms": 5000]))
+        bridge.receive(message("vibrate", ["ms": 0]))
+        XCTAssertEqual(vibrations, [200, 1000], "at most a second")
+        bridge.receive(message("share", ["text": "I won!", "url": "https://shop.test/game"]))
+        bridge.receive(message("share", ["text": "No link", "url": "javascript:alert(1)"]))
+        XCTAssertEqual(shared.map(\.0), ["I won!", "No link"])
+        XCTAssertEqual(shared.map { $0.1?.absoluteString }, ["https://shop.test/game", nil])
+        bridge.receive(message("open_link", ["url": "https://shop.test/rules"]))
+        bridge.receive(message("open_link", ["url": "myapp://cart"]))
+        bridge.receive(message("open_link", ["url": "javascript:void(0)"]))
+        XCTAssertEqual(links.map(\.absoluteString), ["https://shop.test/rules"], "only http(s)")
+        bridge.receive(message("close"))
+        XCTAssertEqual(closed, 1)
+        bridge.canVibrate = false
+        bridge.receive(message("vibrate", ["ms": 200]))
+        XCTAssertEqual(vibrations.count, 2, "no vibration without the capability")
+    }
+
+    func test_motion_is_sent_once_subscribed_and_stops_with_the_game() {
+        let (bridge, sent, _) = bridge()
+        let motion = Motion()
+        bridge.motion = motion
+        bridge.receive(message("motion_subscribe"))
+        bridge.receive(message("motion_subscribe"))
+        XCTAssertEqual(motion.starts, 1)
+        motion.handler?(0.5, -1, 9.81)
+        let last = sent().last
+        XCTAssertEqual(last?.type, "motion")
+        XCTAssertEqual(last?.payload["x"] as? Double, 0.5)
+        XCTAssertEqual(last?.payload["y"] as? Double, -1)
+        XCTAssertEqual(last?.payload["z"] as? Double, 9.81)
+        bridge.stop()
+        XCTAssertEqual(motion.stops, 1)
+        let off = Motion()
+        off.isAvailable = false
+        bridge.motion = off
+        bridge.receive(message("motion_subscribe"))
+        XCTAssertEqual(off.starts, 0, "not without an accelerometer")
+    }
+
+    // MARK: - The container
+
+    func test_the_container_closes_once_by_the_page_and_hides_its_close_button_on_ready() throws {
+        var events: [String] = []
+        let bridge = GameBridge(code: "spring_wheel", source: .sdk, sourceId: nil) { type, _ in events.append(type) }
+        let url = try XCTUnwrap(URL(string: "https://cdn.rees46.ru/games/index.html#code=spring_wheel"))
+        let game = PersonalizationGameViewController(url: url, bridge: bridge)
+        var dismissed = 0, closed = 0
+        game.dismissAction = { _ in dismissed += 1 }
+        game.onClosed = { closed += 1 }
+        game.loadViewIfNeeded()
+        XCTAssertEqual(game.modalPresentationStyle, .overFullScreen, "the player stays under the game")
+        XCTAssertNotNil(game.webView)
+        XCTAssertFalse(game.closeButton.isHidden, "for a page that has not loaded")
+        bridge.receive(["r46_game": 1, "type": "ready"])
+        XCTAssertTrue(game.closeButton.isHidden, "the page draws its own")
+        bridge.receive(["r46_game": 1, "type": "close"])
+        game.close()
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertEqual(closed, 1)
+        XCTAssertEqual(events, ["game_close"])
+    }
+
+    // MARK: - Games.open
+
+    private func waitPresented(_ count: Int) {
+        let predicate = NSPredicate { [unowned self] _, _ in self.presented.count >= count }
+        wait(for: [expectation(for: predicate, evaluatedWith: nil)], timeout: 5)
+    }
+
+    func test_games_open_shows_the_page_and_reports_the_events() throws {
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .game)
+        var closed = 0
+        XCTAssertTrue(Games.open("spring_wheel", sdk: sdk) { closed += 1 })
+        waitPresented(1)
+        let game = try XCTUnwrap(presented.first?.game)
+        let params = query(game.url)
+        XCTAssertEqual(game.url.host, "cdn.rees46.ru")
+        XCTAssertEqual(params["shop_id"], sdk.shopId)
+        XCTAssertEqual(params["did"], "fake-device-id")
+        XCTAssertEqual(params["code"], "spring_wheel")
+        XCTAssertEqual(params["api"], "https://app.rees46.ru")
+        XCTAssertEqual(params["source"], "sdk")
+        XCTAssertEqual(params["platform"], "ios")
+        XCTAssertTrue(PersonalizationGames.isOpen)
+        game.bridge.receive(["r46_game": 1, "type": "close"])
+        XCTAssertFalse(PersonalizationGames.isOpen)
+        XCTAssertEqual(closed, 1)
+        let predicate = NSPredicate { _, _ in recorder.events.count >= 2 }
+        wait(for: [expectation(for: predicate, evaluatedWith: nil)], timeout: 5)
+        XCTAssertEqual(recorder.types, ["game_open", "game_close"])
+        XCTAssertEqual(recorder.events.first?.source, .game)
+        XCTAssertEqual(recorder.events.first?.campaignId, "spring_wheel")
+        XCTAssertNil(recorder.events.first?.blockId)
+        XCTAssertNil(recorder.events.first?.slideId)
+        XCTAssertEqual(recorder.events.first?.params["source"] as? String, "sdk")
+        XCTAssertEqual(recorder.events.first?.json["campaign_id"] as? String, "spring_wheel")
+    }
+
+    func test_one_game_at_a_time_and_no_game_without_a_code() throws {
+        XCTAssertFalse(Games.open("  ", sdk: sdk))
+        Games.open("first", sdk: sdk)
+        waitPresented(1)
+        Games.open("second", sdk: sdk)
+        waitPresented(2)
+        XCTAssertTrue(try XCTUnwrap(presented.first?.game).isClosed, "a new game closes the previous one")
+        XCTAssertFalse(try XCTUnwrap(presented.last?.game).isClosed)
+        Games.close()
+        XCTAssertTrue(try XCTUnwrap(presented.last?.game).isClosed)
+    }
+
+    // MARK: - The "Game" button of a story slide
+
+    private func storySlide(_ elements: [[String: Any]], v3: Bool = true) throws -> PersonalizationStorySlide {
+        try XCTUnwrap(PersonalizationStorySlide(json: ["id": "11", "type": "image", "background": "https://cdn.test/1.jpg", "elements": elements], v3: v3))
+    }
+
+    func test_a_game_button_of_the_feed() throws {
+        let game = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel", "link": "https://shop.test/game"]])
+        XCTAssertEqual(game.buttons.first?.action, .game)
+        XCTAssertEqual(game.buttons.first?.gameCode, "spring_wheel")
+        XCTAssertEqual(game.buttons.first?.link, "https://shop.test/game", "the fallback link stays")
+        let noCode = try storySlide([["type": "button", "title": "Play", "action": "game", "link": "https://shop.test/game"]])
+        XCTAssertEqual(noCode.buttons.first?.action, .link)
+        let link = try storySlide([["type": "button", "title": "Go", "link": "https://shop.test"]])
+        XCTAssertEqual(link.buttons.first?.action, .link, "link by default")
+        let old = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel"]], v3: false)
+        XCTAssertEqual(old.buttons.first?.action, .link, "the old feed has no games")
+    }
+
+    func test_a_game_button_pauses_the_player_opens_the_game_and_the_player_goes_on() throws {
+        let slide = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel", "link": "https://shop.test/game"]])
+        let story = PersonalizationStory(id: "40", name: "Spring", slides: [slide])
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .stories)
+        let session = StoriesSession(sdk: sdk, code: "block", v3Domain: "app.test")
+        var opened: [URL] = []
+        session.openURL = { opened.append($0) }
+        var games: [(code: String, storyId: String, apiHost: String?, onClose: () -> Void)] = []
+        session.openGame = { code, _, storyId, apiHost, _, onClose in
+            games.append((code, storyId, apiHost, onClose))
+            return true
+        }
+        let viewer = session.makeViewer(stories: [story], startIndex: 0)
+        let button = try XCTUnwrap(slide.buttons.first)
+        session.buttonTapped(story, slide, button, in: viewer)
+        XCTAssertEqual(games.map(\.code), ["spring_wheel"])
+        XCTAssertEqual(games.first?.storyId, "40", "source_id — the campaign")
+        XCTAssertEqual(games.first?.apiHost, "app.test", "the host of the feed")
+        XCTAssertTrue(viewer.state.pauses.contains(.game))
+        XCTAssertFalse(viewer.state.isClosing, "the player stays under the game")
+        XCTAssertTrue(opened.isEmpty, "the fallback link is not opened")
+        XCTAssertEqual(recorder.types, ["click"])
+        XCTAssertEqual(recorder.events.first?.params["url"] as? String, "https://shop.test/game")
+        games.first?.onClose()
+        XCTAssertFalse(viewer.state.pauses.contains(.game), "the player goes on")
+    }
+
+    func test_a_game_button_that_opens_no_game_works_as_its_link() throws {
+        let slide = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel", "link": "https://shop.test/game"]])
+        let story = PersonalizationStory(id: "40", name: "Spring", slides: [slide])
+        let session = StoriesSession(sdk: sdk, code: "block", v3Domain: "app.test")
+        var opened: [URL] = []
+        session.openURL = { opened.append($0) }
+        session.openGame = { _, _, _, _, _, _ in false }
+        session.buttonTapped(story, slide, try XCTUnwrap(slide.buttons.first), in: nil)
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://shop.test/game"])
+    }
+
+    // MARK: - The "Game" button of a popup
+
+    private final class Container: PopupV3Container {
+        var toastHost: UIView? { nil }
+        private(set) var closes: [Bool] = []
+        private(set) var games = 0
+        func close(sendingEvent: Bool) { closes.append(sendingEvent) }
+        func linkFollowed() {}
+        func gameOpened() { games += 1 }
+        func relayout() {}
+        func reveal(_ view: UIView) {}
+    }
+
+    private func tapButton(_ style: [String: Any], actions: PopupV3SDKActions) throws {
+        let element = PopupV3Element(id: "b1", type: "button", style: style)
+        let context = PopupV3RenderContext(runtime: [:], texts: .current, screenSize: CGSize(width: 390, height: 844), actions: actions)
+        let view = try XCTUnwrap(PopupV3Elements.button(element, context))
+        func control(in view: UIView) -> UIControl? {
+            if let control = view as? UIControl { return control }
+            return view.subviews.lazy.compactMap(control(in:)).first
+        }
+        // The targets of `touchUpInside` directly: `sendActions` needs a window on the newer systems.
+        let button = try XCTUnwrap(control(in: view))
+        let targets = button.allTargets.compactMap { $0 as? PopupV3ControlTarget }
+        XCTAssertFalse(targets.isEmpty)
+        targets.forEach { $0.fire() }
+    }
+
+    func test_a_game_button_of_a_popup_opens_the_game_and_closes_the_popup() throws {
+        let spec = PopupV3ButtonSpec(PopupV3Element(id: "b1", type: "button", style: ["buttonAction": "game", "gameCode": "spring_wheel", "linkHref": "https://shop.test/game"]),
+                                     texts: .current)
+        XCTAssertEqual(spec.action, .game)
+        XCTAssertEqual(spec.gameCode, "spring_wheel")
+        XCTAssertEqual(spec.href, "https://shop.test/game")
+
+        var events: [String] = []
+        var links: [URL] = []
+        let actions = PopupV3SDKActions(sdk: sdk, appHost: "app.test", linkHandler: { links.append($0); return true }, popupId: 512) { event, _ in
+            events.append(event)
+        }
+        var games: [(code: String, popupId: Int, appHost: String)] = []
+        actions.presentGame = { code, _, popupId, appHost in
+            games.append((code, popupId, appHost))
+            return true
+        }
+        let container = Container()
+        actions.controller = container
+        try tapButton(["buttonAction": "game", "gameCode": "spring_wheel", "linkHref": "https://shop.test/game"], actions: actions)
+        XCTAssertEqual(events, ["click"])
+        XCTAssertEqual(games.map(\.code), ["spring_wheel"])
+        XCTAssertEqual(games.first?.popupId, 512, "source_id — the popup")
+        XCTAssertEqual(games.first?.appHost, "app.test")
+        XCTAssertEqual(container.games, 1, "the popup closes as on the web")
+        XCTAssertTrue(links.isEmpty)
+    }
+
+    func test_a_popup_window_closes_with_close_after_its_game_and_a_banner_stays() throws {
+        let window = try XCTUnwrap(PopupsTestDesigns.popup(1))
+        var events: [String] = []
+        let presentation = PopupV3Presentation(popup: window, design: PopupV3Design(json: window.design), runtime: [:],
+                                               onEvent: { event, _ in events.append(event) }, onClose: {})
+        let actions = PopupV3SDKActions(sdk: sdk, appHost: "app.test", linkHandler: nil, popupId: 1, onEvent: presentation.onEvent)
+        let controller = PopupV3ViewController(presentation: presentation, actions: actions, hostStatusBar: nil)
+        controller.gameOpened()
+        XCTAssertTrue(controller.isClosing)
+        XCTAssertEqual(events, ["close"])
+        let banner = try XCTUnwrap(PopupsTestDesigns.banner(2))
+        let page = PopupV3BannerPage(popup: banner, design: PopupV3Design(json: banner.design, layout: .inline), runtime: [:],
+                                     actions: actions, screenSize: CGSize(width: 390, height: 844))
+        page.gameOpened()
+        XCTAssertFalse(page.isClosed, "a banner of a group stays on the screen")
+    }
+
+    func test_a_game_button_without_a_game_follows_its_link() throws {
+        var links: [URL] = []
+        let actions = PopupV3SDKActions(sdk: nil, appHost: "app.test", linkHandler: { links.append($0); return true }, popupId: 512) { _, _ in }
+        var games = 0
+        actions.presentGame = { _, _, _, _ in games += 1; return true }
+        let container = Container()
+        actions.controller = container
+        try tapButton(["buttonAction": "game", "gameCode": "spring_wheel", "linkHref": "https://shop.test/game"], actions: actions)
+        XCTAssertEqual(games, 0, "no SDK to open it with")
+        XCTAssertEqual(links.map(\.absoluteString), ["https://shop.test/game?recommended_by=popup&recommended_code=512"])
+        XCTAssertEqual(container.games, 0)
+    }
+}

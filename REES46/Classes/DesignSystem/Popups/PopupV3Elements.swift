@@ -24,6 +24,9 @@ protocol PopupV3Actions: AnyObject {
     func open(_ link: String)
     /// Товар ленты рекомендаций: сначала хук хоста (открыл сам — попап закрывается), иначе ссылка товара.
     func product(_ product: PersonalizationProduct)
+    /// Кнопка «Игра»: открыть игру `code` (`source=popup`); `false` — открыть нечем, работает
+    /// запасная ссылка кнопки.
+    func openGame(_ code: String) -> Bool
     /// В буфер обмена и тост `toast`.
     func copy(_ text: String, toast: String?)
     /// Событие попапа: `click`, `submit`, `subscribe` (с каналом).
@@ -44,6 +47,7 @@ protocol PopupV3Actions: AnyObject {
 
 extension PopupV3Actions {
     func reveal(_ view: UIView) {}
+    func openGame(_ code: String) -> Bool { false }
 }
 
 /// Общие данные для элементов одного показа. Элементы держат его сильно, а он действия — слабо:
@@ -154,6 +158,11 @@ enum PopupV3Elements {
                 actions.copy(spec.copyText ?? "", toast: context.texts.copied)
             case .close:
                 actions.close()
+            case .game:
+                // Как веб: `click`, игра открылась — попап закрывается; нет — запасная ссылка.
+                actions.event("click", channel: nil)
+                if let code = spec.gameCode, actions.openGame(code) { return }
+                if let href = spec.href { actions.open(href) }
             }
         }
         return view
