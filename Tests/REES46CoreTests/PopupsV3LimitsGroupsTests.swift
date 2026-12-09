@@ -307,7 +307,21 @@ final class PopupsV3LimitsGroupsTests: XCTestCase {
         backend.popupsById[1] = limited
         engine.show(id: 1)
         XCTAssertEqual(presenter.shown, [1, 1], "a manual show does not check the limits")
-        XCTAssertEqual(frequency().showCount(1).total, 2, "but it is a show")
+        XCTAssertEqual(frequency().showCount(1).total, 1, "and is not counted, as on the web")
+    }
+
+    func test_a_manual_show_is_not_counted_in_the_limits_or_the_frequency() throws {
+        let limited = try XCTUnwrap(PopupsTestDesigns.popup(1, ["show_limits": ["user_total": 1], "frequency": "once_life"]))
+        start([])
+        let engine = try XCTUnwrap(engines.first)
+        backend.popupsById[1] = limited
+        engine.show(id: 1)
+        XCTAssertEqual(presenter.shown, [1])
+        XCTAssertEqual(frequency().showCount(1).total, 0, "no limit counter")
+        XCTAssertEqual(frequency().showCount(1).today, 0)
+        let store = frequency()
+        store.newScreen()
+        XCTAssertTrue(store.canShow(limited).ok, "an automatic show is still allowed")
     }
 
     // MARK: - ttl

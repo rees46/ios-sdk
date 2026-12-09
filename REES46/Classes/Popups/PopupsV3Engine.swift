@@ -12,8 +12,8 @@ import Foundation
 //                     уход в фон сбрасывает, при возврате отсчёт заново;
 //   track_event     — на событии SDK `trackEvent` с именем `trigger_event`, если экран подходит
 //                     (событийный триггер экрана не ждёт);
-//   manual          — только `show(id:)`: без экранов, частоты и лимитов; частота не пишется, показ
-//                     идёт в счётчики лимитов.
+//   manual          — только `show(id:)`: без экранов, частоты и лимитов; показ не пишется ни в частоту,
+//                     ни в счётчики лимитов (как веб).
 //
 // Боттомшит занимает слот модалки (ждёт её закрытия в очереди), тост — свой слот на один тост
 // (показывается вместе с модалкой и баннерами, второй ждёт закрытия первого).
@@ -348,7 +348,7 @@ final class PopupsV3Engine {
 
     // MARK: - Показ
 
-    /// Ручной показ: попап по id с сервера, без экранов и частоты.
+    /// Ручной показ: попап по id с сервера, без экранов, частоты и лимитов; в них не учитывается.
     func show(id: Int) {
         guard enabled else {
             PopupsV3Log.log("popup \(id) is not shown: popups are not enabled")
@@ -480,7 +480,7 @@ final class PopupsV3Engine {
                 PopupsV3Log.log("popup \(id) is not shown: no window scene on screen")
                 return
             }
-            if manual { self.frequency.countShow(popup) } else { self.frequency.record(popup) }
+            if !manual { self.frequency.record(popup) }
             self.sendEvent(id, "show", channel: nil)
             PopupsV3Log.log("popup \(id) shown")
         }
