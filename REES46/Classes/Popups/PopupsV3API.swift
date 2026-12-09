@@ -4,7 +4,10 @@ import Foundation
 //
 //   GET  /api/v3/storefront/popups?shop_id&did&sid&channel=mobile[&testmode=true][&debug=1]
 //   GET  /api/v3/storefront/popups/:id?shop_id&did&sid[&testmode=true]
-//   POST /api/v3/storefront/popups/:id/events   {shop_id, did, sid, event[, channel]}
+//   POST /api/v3/storefront/popups/:id/events   {shop_id, did, sid, event[, channel], stream}
+//
+// `stream` событий — платформа приложения (`ios`, у мостов — своя), то же, что SDK шлёт в `/push`:
+// по нему отчёт ЛК делит события попапов по платформам (DEV-4945).
 //
 // Промокод — на API-хосте SDK: `GET /promo_codes/fetch?shop_id&did&sid&id=<список>` → `{code}`.
 // Запросы идут тем же транспортом и в той же очереди сессии SDK, что сторис и опросы API v3
@@ -74,9 +77,11 @@ final class PopupsV3API: PopupsV3Backend {
         url(host: host, path: "/api/v3/storefront/popups/\(id)/events", query: [])
     }
 
-    static func eventBody(shopId: String, did: String, sid: String, event: String, channel: String?) -> [String: Any] {
+    static func eventBody(shopId: String, did: String, sid: String, event: String, channel: String?, stream: String? = nil) -> [String: Any] {
         var body: [String: Any] = ["shop_id": shopId, "did": did, "sid": sid, "event": event]
         if let channel { body["channel"] = channel }
+        // Сервер принимает до 64 символов: длиннее — 400, событие лучше записать без платформы.
+        if let stream, !stream.isEmpty, stream.count <= 64 { body["stream"] = stream }
         return body
     }
 
@@ -182,8 +187,9 @@ final class PopupsV3API: PopupsV3Backend {
     private func send(popupId: Int, event: String, channel: String?, attempt: Int) {
         guard let sdk, let url = Self.eventsURL(host: appHost(), id: popupId) else { return }
         // Built on the session queue: the session of the moment, renewed first when it ended.
+        let stream = sdk.requestStream
         let body = { (did: String) in
-            Self.eventBody(shopId: sdk.shopId, did: did, sid: sdk.sessionIdForRequest(), event: event, channel: channel)
+            Self.eventBody(shopId: sdk.shopId, did: did, sid: sdk.sessionIdForRequest(), event: event, channel: channel, stream: stream)
         }
         StoriesApiV3(domain: appHost()).post(sdk: sdk, url: url, body: body) { [weak self] _, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0

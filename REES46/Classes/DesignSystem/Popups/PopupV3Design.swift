@@ -543,3 +543,35 @@ enum PopupV3Links {
         return text
     }
 }
+
+/// Атрибуция заказов попапу (DEV-4945): источник `recommended_by=popup`, `recommended_code=<id попапа>`,
+/// как у прочих витринных инструментов. После тапа по ссылке попапа SDK запоминает источник на 48 ч
+/// (как `tracking.setSource`) — он уходит со следующими `view` / `cart` товара без своего источника, —
+/// и добавляет те же метки в адрес, который получает приложение.
+enum PopupV3Attribution {
+
+    /// `recommended_by` попапов.
+    static let recommender = "popup"
+
+    /// Схемы, у которых нет страницы с параметрами: письмо, звонок, SMS.
+    private static let unmarked: Set<String> = ["mailto", "tel", "sms", "facetime", "facetime-audio"]
+
+    /// Адрес с метками попапа. Без схемы, письмо, звонок и адрес со своим `recommended_by` — как есть.
+    static func mark(_ url: URL, popupId: Int) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(), !unmarked.contains(scheme) else { return url }
+        if components.queryItems?.contains(where: { $0.name == "recommended_by" }) == true { return url }
+        let marks = "recommended_by=\(recommender)&recommended_code=\(popupId)"
+        if let query = components.percentEncodedQuery, !query.isEmpty {
+            components.percentEncodedQuery = query + "&" + marks
+        } else {
+            components.percentEncodedQuery = marks
+        }
+        return components.url ?? url
+    }
+
+    /// Запомнить источник: попап и его id на 48 ч, как `tracking.setSource`.
+    static func remember(popupId: Int, sdk: PersonalizationSDK?) {
+        sdk?.trackingSourceStore.store(type: recommender, code: String(popupId))
+    }
+}

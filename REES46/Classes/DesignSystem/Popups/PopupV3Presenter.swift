@@ -124,7 +124,7 @@ final class PopupV3WindowPresenter: PopupsV3Presenting {
             }
             let actions = PopupV3SDKActions(
                 sdk: self.sdkObject as? PersonalizationSDK, appHost: self.appHost(), linkHandler: self.linkHandler(),
-                productHandler: self.productHandler(), onEvent: presentation.onEvent
+                productHandler: self.productHandler(), popupId: popup.id, onEvent: presentation.onEvent
             )
             let controller = PopupV3ViewController(presentation: presentation, actions: actions, hostStatusBar: host.personalizationTopmost)
             controller.onClosed = { [weak self] in
@@ -160,18 +160,22 @@ final class PopupV3SDKActions: PopupV3Actions {
     private let linkHandler: ((URL) -> Bool)?
     private let productHandler: ((PersonalizationProduct) -> Bool)?
     private let onEvent: (String, String?) -> Void
+    /// Попап, которому приписываются переходы по его ссылкам (`recommended_by=popup`); `nil` — без атрибуции.
+    let popupId: Int?
 
     init(
         sdk: PersonalizationSDK?,
         appHost: String,
         linkHandler: ((URL) -> Bool)?,
         productHandler: ((PersonalizationProduct) -> Bool)? = nil,
+        popupId: Int? = nil,
         onEvent: @escaping (String, String?) -> Void
     ) {
         self.sdkObject = sdk as AnyObject?
         self.appHost = appHost
         self.linkHandler = linkHandler
         self.productHandler = productHandler
+        self.popupId = popupId
         self.onEvent = onEvent
     }
 
@@ -185,12 +189,19 @@ final class PopupV3SDKActions: PopupV3Actions {
     }
 
     /// Ссылка элемента: хост открыл её сам — попап закрывается без `close`, как после перехода;
-    /// иначе она уходит системе, попап остаётся.
+    /// иначе она уходит системе, попап остаётся. Переход приписывается попапу: источник `popup` на
+    /// 48 ч и метки `recommended_by=popup&recommended_code=<id>` в адресе (если своего
+    /// `recommended_by` в нём нет).
     func open(_ link: String) {
-        guard let url = Self.url(link) else {
+        guard let parsed = Self.url(link) else {
             // The link is not logged: it carries what the shop put in it.
             PopupsV3Log.log("a link of the popup is not a URL")
             return
+        }
+        var url = parsed
+        if let popupId {
+            PopupV3Attribution.remember(popupId: popupId, sdk: sdk)
+            url = PopupV3Attribution.mark(parsed, popupId: popupId)
         }
         if linkHandler?(url) == true {
             controller?.close(sendingEvent: false)
@@ -202,6 +213,8 @@ final class PopupV3SDKActions: PopupV3Actions {
     /// Товар ленты: хост открыл его сам — попап закрывается без `close`, как после перехода; иначе
     /// ссылка товара (`deeplink`, потом `url`) обычным путём ссылок.
     func product(_ product: PersonalizationProduct) {
+        // Товар ленты — тоже переход из попапа: хост, открывший его сам, получает источник в `view`.
+        if let popupId { PopupV3Attribution.remember(popupId: popupId, sdk: sdk) }
         if productHandler?(product) == true {
             controller?.close(sendingEvent: false)
             return
