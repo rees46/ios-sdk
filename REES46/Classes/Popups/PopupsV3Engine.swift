@@ -12,7 +12,16 @@ import Foundation
 //                     уход в фон сбрасывает, при возврате отсчёт заново;
 //   track_event     — на событии SDK `trackEvent` с именем `trigger_event`, если экран подходит
 //                     (событийный триггер экрана не ждёт);
-//   manual          — только `show(id:)`: без экранов и частоты, частота не пишется.
+//   manual          — только `show(id:)`: без экранов, частоты и лимитов; частота не пишется, показ
+//                     идёт в счётчики лимитов.
+//
+// Встроенные баннеры (`inline`, DEV-4875) на триггеры не встают: их берёт отрисованная группа
+// (`PersonalizationBannerGroupView`) — `banners(group:)`, с частотой и лимитами на устройстве, без
+// экранов и конкуренции окон.
+//
+// Список живёт `ttl` ответа (300 с, 60 с у ленты с общими лимитами показов): по его истечении на
+// переднем плане — запрос заново. Картинки попапов, которые могут показаться, грузятся заранее, а
+// показ ждёт их не дольше 3 с (`PopupsV3Preload`).
 //
 // Все методы — на главном потоке.
 
@@ -52,6 +61,11 @@ struct PopupV3Presentation {
     let onClose: () -> Void
 }
 
+/// Группа баннеров на экране: список изменился — отрисоваться заново.
+protocol PopupsV3BannerGroupObserver: AnyObject {
+    func bannersChanged()
+}
+
 /// Окна попапов: слоты (одна модалка на процесс, баннер сверху и снизу) и показ.
 protocol PopupsV3Presenting: AnyObject {
     func isOpen(_ id: Int) -> Bool
@@ -85,12 +99,21 @@ final class PopupsV3Engine {
     private let clock: PopupsV3Clock
     private let frequency: PopupsV3Frequency
     private let sid: () -> String
+    private let images: PopupsV3ImageLoading
 
     /// Флаг `popups_v3` из `/init`; `nil` — инициализация ещё не закончилась.
     private(set) var initFlag: Bool?
     private(set) var started = false
-    /// Попапы с триггером (без ручных) в порядке списка.
+    /// Попапы с триггером (без ручных и встроенных) в порядке списка.
     private(set) var popups: [PopupV3] = []
+    /// Встроенные баннеры групп в порядке списка.
+    private(set) var inline: [PopupV3] = []
+    private let groups = NSHashTable<AnyObject>.weakObjects()
+    /// Очередь баннеров с равным приоритетом по коду группы (ротация `priority`).
+    private var rotation: [String: Int] = [:]
+    /// Баннеры, закрытые крестиком, — до конца сеанса.
+    private var dismissed: (sid: String, ids: Set<Int>) = ("", [])
+    private var refreshTimer: PopupsV3Timer?
     private var armed = Set<Int>()
     private(set) var currentScreen: String?
     private var screenOpenedAt: Date?
@@ -104,12 +127,20 @@ final class PopupsV3Engine {
     /// Последние данные смены контекста в этом сеансе: повтор тех же данных список не сбрасывает.
     private var signatures: [String: String] = [:]
 
-    init(backend: PopupsV3Backend, presenter: PopupsV3Presenting, clock: PopupsV3Clock, frequency: PopupsV3Frequency, sid: @escaping () -> String) {
+    init(
+        backend: PopupsV3Backend,
+        presenter: PopupsV3Presenting,
+        clock: PopupsV3Clock,
+        frequency: PopupsV3Frequency,
+        sid: @escaping () -> String,
+        images: PopupsV3ImageLoading = PopupsV3Images.shared
+    ) {
         self.backend = backend
         self.presenter = presenter
         self.clock = clock
         self.frequency = frequency
         self.sid = sid
+        self.images = images
     }
 
     // MARK: - Старт и список
@@ -153,9 +184,11 @@ final class PopupsV3Engine {
                 for item in list.excluded {
                     PopupsV3Log.log("popup \(item.id) excluded by the server: \(item.reason)")
                 }
+                self.scheduleRefresh()
                 self.apply(list.popups)
             case .clientError:
                 self.listCache.store([], ttl: PopupsV3List.defaultTTL, now: self.clock.now, sid: self.sid(), testMode: self.testMode)
+                self.scheduleRefresh()
                 self.apply([])
             case .failure:
                 break
@@ -163,9 +196,26 @@ final class PopupsV3Engine {
         }
     }
 
+    /// Список устареет через `ttl` ответа: тогда, на переднем плане, — запрос заново. Так попап,
+    /// исчерпавший общий лимит (лента с `ttl: 60`), пропадает и у того, кто не уходил с экрана.
+    private func scheduleRefresh() {
+        refreshTimer?.cancel()
+        refreshTimer = nil
+        guard started, isForeground, let expires = listCache.expires else { return }
+        refreshTimer = clock.schedule(after: max(0, expires.timeIntervalSince(clock.now))) { [weak self] in
+            guard let self else { return }
+            self.refreshTimer = nil
+            guard self.isForeground else { return }
+            PopupsV3Log.log("list expired")
+            self.load(force: false)
+        }
+    }
+
     /// Свежий список: исчезнувшие попапы снимаются, новые встают на триггеры. Открытый попап остаётся.
+    /// Группы баннеров перерисовываются; картинки тех, кто может показаться, грузятся заранее.
     private func apply(_ list: [PopupV3]) {
-        let next = list.filter { $0.trigger != .manual }
+        inline = list.filter(\.isInline)
+        let next = list.filter { $0.trigger != .manual && !$0.isInline }
         let ids = Set(next.map(\.id))
         for id in armed where !ids.contains(id) {
             timers.removeValue(forKey: id)?.cancel()
@@ -173,10 +223,20 @@ final class PopupsV3Engine {
         }
         queue.removeAll { !ids.contains($0) }
         popups = next
-        PopupsV3Log.log("\(next.count) popup(s) armed, \(list.count - next.count) manual")
+        PopupsV3Log.log("\(next.count) popup(s) armed, \(list.count - next.count) manual or inline")
+        // Сначала — загрузка заранее: показ, сработавший сразу, лишь поднимет её приоритет.
+        preloadAhead(next + inline)
         for popup in next where !armed.contains(popup.id) {
             armed.insert(popup.id)
             arm(popup)
+        }
+        notifyGroups()
+    }
+
+    /// Картинки попапов, которые могут показаться (частота и лимиты), — заранее, с низким приоритетом.
+    private func preloadAhead(_ list: [PopupV3]) {
+        for popup in list where frequency.canShow(popup, onScreen: false).ok {
+            PopupsV3Preload.ahead(PopupsV3Preload.imageUrls(PopupV3Design(json: popup.design)), images: images)
         }
     }
 
@@ -228,13 +288,15 @@ final class PopupsV3Engine {
     func enteredBackground() {
         isForeground = false
         cancelTimers()
+        refreshTimer?.cancel()
+        refreshTimer = nil
     }
 
     func enteredForeground() {
         guard !isForeground else { return }
         isForeground = true
         guard started else { return }
-        if listCache.valid(now: clock.now, sid: sid(), testMode: testMode) == nil { load(force: false) }
+        if listCache.valid(now: clock.now, sid: sid(), testMode: testMode) == nil { load(force: false) } else { scheduleRefresh() }
         guard let screen = currentScreen else { return }
         for popup in popups where popup.trigger == .timeOnScreen && popup.matches(screen: screen) {
             startTimer(popup, delay: popup.triggerValue)
@@ -333,17 +395,43 @@ final class PopupsV3Engine {
             return
         }
         showing.insert(id)
-        guard popup.needsPromoCode, let list = popup.promoCodeListId else {
-            return present(popup, design: design, runtime: [:], manual: manual)
-        }
-        backend.fetchPromoCode(listId: list) { [weak self] code in
+        prepare(popup, design: design) { [weak self] runtime in
             guard let self else { return }
-            guard let code else {
+            guard let runtime else {
                 self.showing.remove(id)
                 PopupsV3Log.log("popup \(id) skipped: no promo code")
                 return
             }
-            self.present(popup, design: design, runtime: ["promo_code": code], manual: manual)
+            self.present(popup, design: design, runtime: runtime, manual: manual)
+        }
+    }
+
+    /// Перед показом: картинки (не дольше 3 с) и персональный промокод — параллельно, как веб.
+    /// `nil` — промокода нет, попап не показывается. Без промокода и с картинками в памяти — сразу.
+    private func prepare(_ popup: PopupV3, design: PopupV3Design, completion: @escaping ([String: String]?) -> Void) {
+        let promoList = popup.needsPromoCode ? popup.promoCodeListId : nil
+        var runtime: [String: String]? = promoList == nil ? [:] : nil
+        var imagesReady = false
+        var done = false
+        let proceed = {
+            guard !done, imagesReady, let value = runtime else { return }
+            done = true
+            completion(value)
+        }
+        if let promoList {
+            backend.fetchPromoCode(listId: promoList) { code in
+                guard !done else { return }
+                guard let code else {
+                    done = true
+                    return completion(nil)
+                }
+                runtime = ["promo_code": code]
+                proceed()
+            }
+        }
+        PopupsV3Preload.wait(PopupsV3Preload.imageUrls(design), images: images, clock: clock) {
+            imagesReady = true
+            proceed()
         }
     }
 
@@ -374,10 +462,99 @@ final class PopupsV3Engine {
                 PopupsV3Log.log("popup \(id) is not shown: no window scene on screen")
                 return
             }
-            if !manual { self.frequency.record(popup) }
+            if manual { self.frequency.countShow(popup) } else { self.frequency.record(popup) }
             self.sendEvent(id, "show", channel: nil)
             PopupsV3Log.log("popup \(id) shown")
         }
+    }
+
+    // MARK: - Группы баннеров
+
+    func addBannerGroup(_ group: PopupsV3BannerGroupObserver) {
+        groups.add(group)
+    }
+
+    func removeBannerGroup(_ group: PopupsV3BannerGroupObserver) {
+        groups.remove(group)
+    }
+
+    private func notifyGroups() {
+        for case let group as PopupsV3BannerGroupObserver in groups.allObjects {
+            group.bannersChanged()
+        }
+    }
+
+    /// Баннеры группы `code`, которые можно показать: встроенные попапы этой группы, прошедшие
+    /// частоту и лимиты на устройстве и не закрытые в этом сеансе, — по убыванию `priority`, при
+    /// равных — в порядке списка. Пока движок не работает — пусто.
+    func bannerCandidates(group code: String) -> [PopupV3] {
+        guard started else { return [] }
+        if dismissed.sid != sid() { dismissed = (sid(), []) }
+        let candidates = inline.enumerated().filter { item in
+            let popup = item.element
+            guard popup.bannerGroup?.code == code, !dismissed.ids.contains(popup.id) else { return false }
+            let check = frequency.canShow(popup, onScreen: false)
+            if !check.ok { PopupsV3Log.log("banner \(popup.id) of the group \(code) skipped: \(check.reason ?? "")") }
+            return check.ok
+        }
+        return candidates.sorted { lhs, rhs in
+            lhs.element.priority != rhs.element.priority ? lhs.element.priority > rhs.element.priority : lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    /// Кандидаты с наибольшим приоритетом — из них ротация `priority` берёт по одному.
+    func topBanners(group code: String) -> [PopupV3] {
+        let candidates = bannerCandidates(group: code)
+        guard let first = candidates.first else { return [] }
+        return candidates.filter { $0.priority == first.priority }
+    }
+
+    /// Баннеры группы `code` на новую отрисовку: `priority` — один с наибольшим приоритетом, при
+    /// равных — следующий по кругу на каждый вызов; `carousel` — все кандидаты.
+    func banners(group code: String) -> [PopupV3] {
+        let candidates = bannerCandidates(group: code)
+        guard let first = candidates.first, let group = first.bannerGroup else { return [] }
+        switch group.rotation {
+        case .carousel:
+            return candidates
+        case .priority:
+            let top = candidates.filter { $0.priority == first.priority }
+            let turn = rotation[code, default: 0]
+            rotation[code] = turn + 1
+            return [top[turn % top.count]]
+        }
+    }
+
+    /// Картинки и промокоды баннеров перед появлением группы (картинки — не дольше 3 с). Баннер без
+    /// нужного ему промокода выпадает.
+    func prepareBanners(_ banners: [PopupV3], completion: @escaping ([(popup: PopupV3, design: PopupV3Design, runtime: [String: String])]) -> Void) {
+        var results: [Int: (PopupV3Design, [String: String])] = [:]
+        var remaining = banners.count
+        guard remaining > 0 else { return completion([]) }
+        for banner in banners {
+            let design = PopupV3Design(json: banner.design, layout: .inline)
+            prepare(banner, design: design) { runtime in
+                if let runtime { results[banner.id] = (design, runtime) }
+                remaining -= 1
+                guard remaining == 0 else { return }
+                completion(banners.compactMap { banner in results[banner.id].map { (banner, $0.0, $0.1) } })
+            }
+        }
+    }
+
+    /// Баннер группы стал видимым: частота, счётчики лимитов и `show`.
+    func bannerShown(_ popup: PopupV3) {
+        frequency.record(popup)
+        sendEvent(popup.id, "show", channel: nil)
+        PopupsV3Log.log("banner \(popup.id) shown")
+    }
+
+    /// Событие баннера группы (`click`, `close`, `submit`…). `close` убирает его из групп до конца сеанса.
+    func bannerEvent(_ popup: PopupV3, _ event: String, channel: String?) {
+        sendEvent(popup.id, event, channel: channel)
+        guard event == "close" else { return }
+        if dismissed.sid != sid() { dismissed = (sid(), []) }
+        dismissed.ids.insert(popup.id)
     }
 
     /// Событие попапа — на сервер и слушателям событий SDK, как `sendEvent` веба.

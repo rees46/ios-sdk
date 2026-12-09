@@ -151,10 +151,23 @@ final class PopupV3Window: UIWindow {
     }
 }
 
+/// Где показан попап: своё окно над приложением или место в группе встроенных баннеров.
+protocol PopupV3Container: AnyObject {
+    /// Вью для тоста «Скопировано».
+    var toastHost: UIView? { get }
+    /// Закрыть: окно — с анимацией и освобождением слота, баннер — убрать из группы.
+    func close(sendingEvent: Bool)
+    /// Приложение само открыло ссылку попапа: окно закрывается без `close`, как после перехода;
+    /// баннер группы — часть экрана, он остаётся.
+    func linkFollowed()
+    func relayout()
+    func reveal(_ view: UIView)
+}
+
 /// Действия элементов через SDK: подписка, профиль, сегмент, отзыв, ссылки и буфер обмена.
 final class PopupV3SDKActions: PopupV3Actions {
 
-    weak var controller: PopupV3ViewController?
+    weak var controller: PopupV3Container?
     private weak var sdkObject: AnyObject?
     private let appHost: String
     private let linkHandler: ((URL) -> Bool)?
@@ -204,7 +217,7 @@ final class PopupV3SDKActions: PopupV3Actions {
             url = PopupV3Attribution.mark(parsed, popupId: popupId)
         }
         if linkHandler?(url) == true {
-            controller?.close(sendingEvent: false)
+            controller?.linkFollowed()
             return
         }
         openSystem(url)
@@ -216,7 +229,7 @@ final class PopupV3SDKActions: PopupV3Actions {
         // Товар ленты — тоже переход из попапа: хост, открывший его сам, получает источник в `view`.
         if let popupId { PopupV3Attribution.remember(popupId: popupId, sdk: sdk) }
         if productHandler?(product) == true {
-            controller?.close(sendingEvent: false)
+            controller?.linkFollowed()
             return
         }
         if let link = PopupV3Links.usable(product.deeplink) ?? PopupV3Links.usable(product.url) {
@@ -226,7 +239,7 @@ final class PopupV3SDKActions: PopupV3Actions {
 
     func copy(_ text: String, toast: String?) {
         UIPasteboard.general.string = text
-        if let toast { PersonalizationToast.show(toast, in: controller?.view) }
+        if let toast { PersonalizationToast.show(toast, in: controller?.toastHost) }
     }
 
     func event(_ name: String, channel: String?) {
@@ -296,7 +309,7 @@ final class PopupV3SDKActions: PopupV3Actions {
 }
 
 /// Корень окна попапа: затемнение, рамка, анимации, клавиатура, закрытие.
-final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate {
+final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate, PopupV3Container {
 
     let presentation: PopupV3Presentation
     let actions: PopupV3SDKActions
@@ -320,7 +333,7 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
         switch popup.layout {
         case .fullscreen: return false
         case .modal: return style.overlayEnabled ?? true
-        case .banner: return style.overlayEnabled ?? false
+        case .banner, .inline: return style.overlayEnabled ?? false
         }
     }
 
@@ -370,7 +383,7 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
             anchor = frameView.centerYAnchor.constraint(equalTo: view.topAnchor)
         case .banner where popup.placement == .bottom:
             anchor = frameView.bottomAnchor.constraint(equalTo: view.topAnchor)
-        case .banner, .fullscreen:
+        case .banner, .fullscreen, .inline:
             anchor = frameView.topAnchor.constraint(equalTo: view.topAnchor)
         }
         centerX = frameView.centerXAnchor.constraint(equalTo: view.leadingAnchor)
@@ -433,6 +446,12 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
         centerX.constant = geometry.centerX
     }
 
+    var toastHost: UIView? { view }
+
+    func linkFollowed() {
+        close(sendingEvent: false)
+    }
+
     /// Содержимое поменяло высоту.
     func relayout() {
         guard isViewLoaded else { return }
@@ -480,7 +499,7 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
         case .banner:
             let height = frameView.bounds.height + max(0, geometry.anchorY) + 40
             frameView.transform = CGAffineTransform(translationX: 0, y: popup.placement == .bottom ? height : -height)
-        case .modal, .fullscreen:
+        case .modal, .fullscreen, .inline:
             frameView.alpha = 0
             frameView.transform = CGAffineTransform(scaleX: 0.95, y: 0.95)
         }
@@ -503,7 +522,7 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
             switch self.popup.layout {
             case .banner:
                 self.frameView.transform = CGAffineTransform(translationX: 0, y: self.popup.placement == .bottom ? offset : -offset)
-            case .modal, .fullscreen:
+            case .modal, .fullscreen, .inline:
                 self.frameView.alpha = 0
                 self.frameView.transform = CGAffineTransform(scaleX: 0.95, y: 0.95)
             }

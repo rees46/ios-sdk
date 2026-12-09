@@ -1,0 +1,683 @@
+//
+//  PopupsV3LimitsGroupsTests.swift
+//  REES46CoreTests
+//
+//  DEV-4957: show limits on the device (`show_limits`: `user_day` by the local day, `user_total`),
+//  the `ttl` of the list, inline banner groups (`banner_group`, `priority`, rotation `priority` /
+//  `carousel`, `PersonalizationBannerGroupView`) and the image preload of popups (ahead with a low
+//  priority, a show waits for its images at most 3 s).
+//
+
+import XCTest
+import UIKit
+@testable import REES46
+
+// MARK: - Fakes
+
+final class PopupsTestClock: PopupsV3Clock {
+    private final class Item: PopupsV3Timer {
+        let at: Date
+        let order: Int
+        let block: () -> Void
+        var cancelled = false
+        init(at: Date, order: Int, block: @escaping () -> Void) { self.at = at; self.order = order; self.block = block }
+        func cancel() { cancelled = true }
+    }
+
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private(set) var now: Date
+    private var items: [Item] = []
+    private var counter = 0
+
+    init() { now = start }
+
+    func schedule(after delay: TimeInterval, _ block: @escaping () -> Void) -> PopupsV3Timer {
+        counter += 1
+        let item = Item(at: now.addingTimeInterval(max(0, delay)), order: counter, block: block)
+        items.append(item)
+        return item
+    }
+
+    /// Seconds since the start; due timers fire in time order.
+    func advance(to seconds: TimeInterval) {
+        let target = start.addingTimeInterval(seconds)
+        while let next = items.filter({ !$0.cancelled && $0.at <= target }).min(by: { ($0.at, $0.order) < ($1.at, $1.order) }) {
+            items.removeAll { $0 === next }
+            now = next.at
+            next.block()
+        }
+        now = target
+    }
+
+    var pending: Int { items.filter { !$0.cancelled }.count }
+}
+
+final class PopupsTestBackend: PopupsV3Backend {
+    var list: PopupsV3ListResult = .list(PopupsV3List(ttl: 300, popups: []))
+    var popupsById: [Int: PopupV3] = [:]
+    var promoCodes: [String: String] = [:]
+    private(set) var listRequests = 0
+    private(set) var events: [(id: Int, event: String, channel: String?)] = []
+
+    func fetchList(testMode: Bool, debug: Bool, completion: @escaping (PopupsV3ListResult) -> Void) {
+        listRequests += 1
+        completion(list)
+    }
+
+    func fetchPopup(id: Int, testMode: Bool, completion: @escaping (PopupV3?) -> Void) { completion(popupsById[id]) }
+
+    func sendEvent(popupId: Int, event: String, channel: String?) { events.append((popupId, event, channel)) }
+
+    func fetchPromoCode(listId: String, completion: @escaping (String?) -> Void) { completion(promoCodes[listId]) }
+
+    func count(_ id: Int, _ event: String) -> Int { events.filter { $0.id == id && $0.event == event }.count }
+}
+
+final class PopupsTestPresenter: PopupsV3Presenting {
+    private(set) var open: [Int: PopupV3Presentation] = [:]
+    private(set) var shown: [Int] = []
+
+    func isOpen(_ id: Int) -> Bool { open[id] != nil }
+
+    func canOpen(_ popup: PopupV3) -> (ok: Bool, reason: String?) {
+        if open[popup.id] != nil { return (false, "already open") }
+        if popup.isModal, open.values.contains(where: { $0.popup.isModal }) { return (false, "another modal is open") }
+        return (true, nil)
+    }
+
+    func present(_ presentation: PopupV3Presentation, completion: @escaping (Bool) -> Void) {
+        open[presentation.popup.id] = presentation
+        shown.append(presentation.popup.id)
+        completion(true)
+    }
+
+    func close(_ id: Int) {
+        guard let presentation = open.removeValue(forKey: id) else { return }
+        presentation.onEvent("close", nil)
+        presentation.onClose()
+    }
+}
+
+/// Images that load when the test says so.
+final class PopupsTestImages: PopupsV3ImageLoading {
+    private(set) var loaded = Set<String>()
+    private(set) var requests: [(url: String, low: Bool)] = []
+    private var waiting: [String: [() -> Void]] = [:]
+
+    func isLoaded(_ url: String) -> Bool { loaded.contains(url) }
+
+    func load(_ url: String, lowPriority: Bool, completion: @escaping () -> Void) {
+        requests.append((url, lowPriority))
+        waiting[url, default: []].append(completion)
+    }
+
+    /// The image came (or failed — the same for the popup).
+    func finish(_ url: String) {
+        loaded.insert(url)
+        waiting.removeValue(forKey: url)?.forEach { $0() }
+    }
+}
+
+// MARK: - Popups of the tests
+
+enum PopupsTestDesigns {
+    static func text(_ message: String = "Hello", image: String? = nil) -> [String: Any] {
+        var elements: [[String: Any]] = [["id": "t1", "type": "text", "rowId": "r1", "partIndex": 0, "style": ["message": message]]]
+        if let image {
+            elements.append(["id": "i1", "type": "image", "rowId": "r1", "partIndex": 0, "style": ["imageUrl": image]])
+        }
+        return ["rows": [["id": "r1", "columns": [100]]], "elements": elements]
+    }
+
+    static func popup(_ id: Int, _ fields: [String: Any] = [:]) -> PopupV3? {
+        var json: [String: Any] = [
+            "id": id, "layout": "modal", "placement": "center", "trigger_type": "app_start", "frequency": "every_page",
+            "cooldown_minutes": 0, "target_screens": [], "design": text("Popup \(id)")
+        ]
+        fields.forEach { json[$0.key] = $0.value }
+        return PopupV3(json: json)
+    }
+
+    static func banner(_ id: Int, group: String = "home_top", rotation: String = "priority", priority: Int = 0,
+                       interval: Double = 5, _ fields: [String: Any] = [:]) -> PopupV3? {
+        var json: [String: Any] = [
+            "id": id, "layout": "inline", "placement": "slot", "trigger_type": "app_start", "frequency": "every_page",
+            "cooldown_minutes": 0, "target_screens": [], "design": text("Banner \(id)"),
+            "banner_group": ["code": group, "rotation": rotation, "interval_seconds": interval], "priority": priority
+        ]
+        fields.forEach { json[$0.key] = $0.value }
+        return PopupV3(json: json)
+    }
+}
+
+final class PopupsV3LimitsGroupsTests: XCTestCase {
+
+    private var clock: PopupsTestClock!
+    private var backend: PopupsTestBackend!
+    private var presenter: PopupsTestPresenter!
+    private var images: PopupsTestImages!
+    private var defaults: UserDefaults!
+    private var suite = ""
+    private var testMode = false
+    private var calendar = Calendar(identifier: .gregorian)
+    private var engines: [PopupsV3Engine] = []
+    private var window: UIWindow?
+
+    override func setUp() {
+        super.setUp()
+        clock = PopupsTestClock()
+        backend = PopupsTestBackend()
+        presenter = PopupsTestPresenter()
+        images = PopupsTestImages()
+        suite = "popups-v3-limits-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+        testMode = false
+        calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Moscow") ?? .current
+        engines = []
+    }
+
+    override func tearDown() {
+        window?.isHidden = true
+        window = nil
+        engines = []
+        defaults.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    private func frequency() -> PopupsV3Frequency {
+        PopupsV3Frequency(defaults: defaults, now: { [unowned self] in self.clock.now }, sid: { "SID-1" },
+                          testMode: { [unowned self] in self.testMode }, calendar: calendar)
+    }
+
+    @discardableResult
+    private func start(_ popups: [PopupV3?], ttl: TimeInterval = 300) -> PopupsV3Engine {
+        backend.list = .list(PopupsV3List(ttl: ttl, popups: popups.compactMap { $0 }))
+        let engine = PopupsV3Engine(backend: backend, presenter: presenter, clock: clock, frequency: frequency(), sid: { "SID-1" }, images: images)
+        engine.testMode = testMode
+        engine.enabled = true
+        engine.initFinished(flag: true)
+        engines.append(engine)
+        return engine
+    }
+
+    // MARK: - Model
+
+    func test_show_limits_of_the_list() throws {
+        let both = try XCTUnwrap(PopupsTestDesigns.popup(1, ["show_limits": ["user_day": 2, "user_total": NSNull()]]))
+        XCTAssertEqual(both.showLimits, PopupV3.ShowLimits(userDay: 2, userTotal: nil))
+        let strings = try XCTUnwrap(PopupsTestDesigns.popup(2, ["show_limits": ["user_day": "1", "user_total": "3"]]))
+        XCTAssertEqual(strings.showLimits, PopupV3.ShowLimits(userDay: 1, userTotal: 3))
+        XCTAssertNil(try XCTUnwrap(PopupsTestDesigns.popup(3, ["show_limits": ["user_day": NSNull(), "user_total": NSNull()]])).showLimits)
+        XCTAssertNil(try XCTUnwrap(PopupsTestDesigns.popup(4, ["show_limits": ["user_day": 0, "user_total": -1]])).showLimits)
+        XCTAssertNil(try XCTUnwrap(PopupsTestDesigns.popup(5)).showLimits, "an old list without the field")
+    }
+
+    func test_an_inline_banner_of_the_list() throws {
+        let banner = try XCTUnwrap(PopupsTestDesigns.banner(520, rotation: "carousel", priority: 100))
+        XCTAssertEqual(banner.layout, .inline)
+        XCTAssertEqual(banner.placement, .slot)
+        XCTAssertEqual(banner.bannerGroup, PopupV3.BannerGroup(code: "home_top", rotation: .carousel, intervalSeconds: 5))
+        XCTAssertEqual(banner.priority, 100)
+        XCTAssertTrue(banner.isInline)
+        XCTAssertFalse(banner.isModal, "a banner of a group takes no window")
+        let noTrigger = try XCTUnwrap(PopupsTestDesigns.banner(521, ["trigger_type": NSNull(), "priority": 5000]))
+        XCTAssertEqual(noTrigger.priority, 1000, "0–1000")
+        XCTAssertNil(PopupsTestDesigns.banner(522, ["banner_group": NSNull()]), "inline without a group is not shown")
+        let interval = try XCTUnwrap(PopupsTestDesigns.banner(523, interval: 0.2))
+        XCTAssertEqual(interval.bannerGroup?.intervalSeconds, 1, "at least a second")
+        let modal = try XCTUnwrap(PopupsTestDesigns.popup(7, ["banner_group": ["code": "x"], "priority": 9]))
+        XCTAssertNil(modal.bannerGroup, "other layouts have none")
+        XCTAssertEqual(modal.priority, 0)
+    }
+
+    func test_an_inline_frame_has_its_defaults_and_the_width_of_the_group() {
+        let design = PopupV3Design(json: PopupsTestDesigns.text(), layout: .inline)
+        XCTAssertEqual(design.frame.borderRadius, 12)
+        XCTAssertEqual(design.frame.padding, 16)
+        let own = PopupV3Design(json: ["frameStyle": ["borderRadius": 4, "padding": 0, "width": 50]], layout: .inline)
+        XCTAssertEqual(own.frame.borderRadius, 4)
+        XCTAssertEqual(own.frame.padding, 0)
+        let geometry = PopupV3Geometry(layout: .inline, placement: .slot, style: own.frame, bounds: CGSize(width: 343, height: 800), safe: .zero)
+        XCTAssertEqual(geometry.width, 343, "the width of the group, not of the design")
+        XCTAssertNil(geometry.fixedHeight)
+        XCTAssertEqual(PopupV3Design(json: PopupsTestDesigns.text()).frame.borderRadius, 16, "other layouts keep theirs")
+    }
+
+    // MARK: - Limits on the device
+
+    func test_user_total_stops_a_popup_after_its_shows_on_the_device() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["show_limits": ["user_total": 1]]))
+        let store = frequency()
+        XCTAssertTrue(store.canShow(popup).ok)
+        store.record(popup)
+        store.newScreen()
+        let check = store.canShow(popup)
+        XCTAssertFalse(check.ok, "without a profile and before the list is refreshed")
+        XCTAssertEqual(check.reason, "show limit: 1 in total")
+        clock.advance(to: 3 * 24 * 3600)
+        XCTAssertFalse(frequency().canShow(popup).ok, "for ever, also on a new store")
+    }
+
+    func test_user_day_lets_a_popup_again_the_next_local_day() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["show_limits": ["user_day": 1]]))
+        let store = frequency()
+        // 1_800_000_000 is 2027-01-15 11:00 in Moscow.
+        store.record(popup)
+        store.newScreen()
+        XCTAssertEqual(store.canShow(popup).reason, "show limit: 1 per day")
+        clock.advance(to: 12 * 3600 + 59 * 60) // 23:59 of the same day
+        XCTAssertFalse(store.canShow(popup).ok)
+        clock.advance(to: 13 * 3600 + 60) // 00:01 of the next day
+        XCTAssertTrue(store.canShow(popup).ok)
+        XCTAssertEqual(store.showCount(1).total, 1)
+        XCTAssertEqual(store.showCount(1).today, 0)
+    }
+
+    func test_every_show_is_counted_even_before_the_popup_has_a_limit() throws {
+        let store = frequency()
+        let plain = try XCTUnwrap(PopupsTestDesigns.popup(1))
+        store.record(plain)
+        store.record(plain)
+        XCTAssertEqual(store.showCount(1).total, 2)
+        store.newScreen()
+        let limited = try XCTUnwrap(PopupsTestDesigns.popup(1, ["show_limits": ["user_total": 2]]))
+        XCTAssertFalse(store.canShow(limited).ok, "the limit came later, the shows were counted")
+    }
+
+    func test_the_test_mode_does_not_count_shows() throws {
+        testMode = true
+        let store = frequency()
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["show_limits": ["user_total": 1]]))
+        store.record(popup)
+        store.countShow(popup)
+        XCTAssertEqual(store.showCount(1).total, 0)
+        store.newScreen()
+        XCTAssertTrue(store.canShow(popup).ok)
+    }
+
+    func test_the_engine_shows_a_limited_popup_once_and_a_manual_show_skips_the_limits() throws {
+        let limited = try XCTUnwrap(PopupsTestDesigns.popup(1, ["show_limits": ["user_total": 1]]))
+        start([limited])
+        XCTAssertEqual(presenter.shown, [1])
+        presenter.close(1)
+        let engine = try XCTUnwrap(engines.first)
+        engine.screenOpened("home")
+        XCTAssertEqual(presenter.shown, [1], "the limit is reached")
+        backend.popupsById[1] = limited
+        engine.show(id: 1)
+        XCTAssertEqual(presenter.shown, [1, 1], "a manual show does not check the limits")
+        XCTAssertEqual(frequency().showCount(1).total, 2, "but it is a show")
+    }
+
+    // MARK: - ttl
+
+    func test_the_list_is_asked_again_when_its_ttl_is_over() {
+        start([], ttl: 60)
+        XCTAssertEqual(backend.listRequests, 1)
+        clock.advance(to: 59)
+        XCTAssertEqual(backend.listRequests, 1)
+        clock.advance(to: 60)
+        XCTAssertEqual(backend.listRequests, 2, "a list with a common limit lives 60 s")
+        backend.list = .list(PopupsV3List(ttl: 300, popups: []))
+        clock.advance(to: 120)
+        XCTAssertEqual(backend.listRequests, 3)
+        clock.advance(to: 419)
+        XCTAssertEqual(backend.listRequests, 3)
+        clock.advance(to: 420)
+        XCTAssertEqual(backend.listRequests, 4, "the ttl of each answer")
+    }
+
+    func test_the_ttl_comes_from_the_answer() {
+        XCTAssertEqual(PopupsV3List(payload: ["ttl": 60, "popups": []]).ttl, 60)
+        XCTAssertEqual(PopupsV3List(payload: ["ttl": "60", "popups": []]).ttl, 60)
+        XCTAssertEqual(PopupsV3List(payload: ["popups": []]).ttl, 300)
+        XCTAssertEqual(PopupsV3List(payload: ["ttl": 0, "popups": []]).ttl, 300)
+    }
+
+    func test_no_refresh_in_the_background() {
+        let engine = start([], ttl: 60)
+        engine.enteredBackground()
+        clock.advance(to: 200)
+        XCTAssertEqual(backend.listRequests, 1)
+        engine.enteredForeground()
+        XCTAssertEqual(backend.listRequests, 2, "expired: at once on return")
+        clock.advance(to: 259)
+        XCTAssertEqual(backend.listRequests, 2)
+        clock.advance(to: 260)
+        XCTAssertEqual(backend.listRequests, 3)
+    }
+
+    func test_a_popup_gone_from_the_new_list_is_not_shown() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["trigger_type": "screen_open", "target_screens": ["cart"]]))
+        let engine = start([popup], ttl: 60)
+        backend.list = .list(PopupsV3List(ttl: 60, popups: []))
+        clock.advance(to: 60)
+        engine.screenOpened("cart")
+        XCTAssertEqual(presenter.shown, [], "the common limit took it off the list")
+    }
+
+    // MARK: - Preload
+
+    func test_the_images_of_a_design() {
+        var json = PopupsTestDesigns.text(image: "https://cdn.test/a.png")
+        var elements = json["elements"] as? [[String: Any]] ?? []
+        elements.append(["id": "i2", "type": "image", "rowId": "r1", "partIndex": 0, "style": ["imageUrl": "https://cdn.test/hidden.png", "showImage": false]])
+        elements.append(["id": "i3", "type": "image", "rowId": "r1", "partIndex": 0, "style": ["imageUrl": "https://cdn.test/{{name}}.png"]])
+        elements.append(["id": "i4", "type": "image", "rowId": "r1", "partIndex": 0, "style": ["imageUrl": "https://cdn.test/a.png"]])
+        elements.append(["id": "c1", "type": "close", "rowId": "r1", "partIndex": 0, "style": ["closeIconMode": "image", "imageUrl": "https://cdn.test/x.png"]])
+        elements.append(["id": "c2", "type": "close", "rowId": "r1", "partIndex": 0, "style": ["imageUrl": "https://cdn.test/text-mode.png"]])
+        json["elements"] = elements
+        json["rows"] = [["id": "r1", "columns": [100], "bgImageUrl": "https://cdn.test/bg.jpg"]]
+        XCTAssertEqual(PopupsV3Preload.imageUrls(PopupV3Design(json: json)), ["https://cdn.test/bg.jpg", "https://cdn.test/a.png", "https://cdn.test/x.png"])
+    }
+
+    func test_the_images_of_the_popups_that_may_show_load_ahead_with_a_low_priority() throws {
+        let visible = try XCTUnwrap(PopupsTestDesigns.popup(1, ["trigger_type": "screen_open", "target_screens": ["cart"],
+                                                                 "design": PopupsTestDesigns.text(image: "https://cdn.test/1.png")]))
+        let exhausted = try XCTUnwrap(PopupsTestDesigns.popup(2, ["trigger_type": "screen_open", "show_limits": ["user_total": 1],
+                                                                   "design": PopupsTestDesigns.text(image: "https://cdn.test/2.png")]))
+        let banner = try XCTUnwrap(PopupsTestDesigns.banner(3, ["design": PopupsTestDesigns.text(image: "https://cdn.test/3.png")]))
+        frequency().record(exhausted)
+        start([visible, exhausted, banner])
+        XCTAssertEqual(images.requests.map(\.url), ["https://cdn.test/1.png", "https://cdn.test/3.png"], "before the trigger, not of a popup over its limit")
+        XCTAssertTrue(images.requests.allSatisfy(\.low))
+        XCTAssertEqual(presenter.shown, [])
+    }
+
+    func test_a_popup_is_shown_once_its_images_are_loaded() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["design": PopupsTestDesigns.text(image: "https://cdn.test/big.jpg")]))
+        start([popup])
+        XCTAssertEqual(presenter.shown, [], "waits for the image")
+        XCTAssertEqual(images.requests.last?.low, false, "the show asks it with the normal priority")
+        clock.advance(to: 1)
+        images.finish("https://cdn.test/big.jpg")
+        XCTAssertEqual(presenter.shown, [1])
+        XCTAssertEqual(backend.count(1, "show"), 1)
+    }
+
+    func test_a_popup_with_slow_images_is_shown_in_3_seconds_as_is() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["design": PopupsTestDesigns.text(image: "https://cdn.test/slow.jpg")]))
+        start([popup])
+        clock.advance(to: 2.9)
+        XCTAssertEqual(presenter.shown, [])
+        clock.advance(to: 3)
+        XCTAssertEqual(presenter.shown, [1])
+        images.finish("https://cdn.test/slow.jpg")
+        XCTAssertEqual(presenter.shown, [1], "shown once")
+    }
+
+    func test_a_popup_with_loaded_images_or_without_them_is_shown_at_once() throws {
+        images.finish("https://cdn.test/ready.jpg")
+        let ready = try XCTUnwrap(PopupsTestDesigns.popup(1, ["design": PopupsTestDesigns.text(image: "https://cdn.test/ready.jpg")]))
+        let plain = try XCTUnwrap(PopupsTestDesigns.popup(2, ["layout": "banner", "placement": "top"]))
+        start([ready, plain])
+        XCTAssertEqual(presenter.shown, [1, 2])
+    }
+
+    func test_images_and_the_promo_code_are_waited_for_together() throws {
+        var design = PopupsTestDesigns.text("Code {{promo_code}}", image: "https://cdn.test/promo.jpg")
+        design["variables"] = [:]
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["design": design, "promo_code_list_id": 7]))
+        backend.promoCodes["7"] = "ABC"
+        start([popup])
+        XCTAssertEqual(presenter.shown, [])
+        images.finish("https://cdn.test/promo.jpg")
+        XCTAssertEqual(presenter.shown, [1])
+        XCTAssertEqual(presenter.open[1]?.runtime, ["promo_code": "ABC"])
+    }
+
+    // MARK: - Groups in the engine
+
+    func test_priority_shows_the_banner_of_the_highest_priority() throws {
+        let engine = start([
+            PopupsTestDesigns.banner(1, priority: 10), PopupsTestDesigns.banner(2, priority: 100),
+            PopupsTestDesigns.banner(3, group: "other", priority: 500), PopupsTestDesigns.popup(4)
+        ])
+        XCTAssertEqual(engine.banners(group: "home_top").map(\.id), [2])
+        XCTAssertEqual(engine.banners(group: "home_top").map(\.id), [2])
+        XCTAssertEqual(engine.banners(group: "other").map(\.id), [3])
+        XCTAssertEqual(engine.banners(group: "none").map(\.id), [])
+        XCTAssertEqual(presenter.shown, [4], "inline banners are not shown by triggers")
+    }
+
+    func test_banners_of_equal_priority_take_turns_by_each_drawing() {
+        let engine = start([PopupsTestDesigns.banner(1, priority: 50), PopupsTestDesigns.banner(2, priority: 50), PopupsTestDesigns.banner(3, priority: 1)])
+        XCTAssertEqual((0..<5).flatMap { _ in engine.banners(group: "home_top").map(\.id) }, [1, 2, 1, 2, 1])
+    }
+
+    func test_a_carousel_shows_every_banner_by_priority() {
+        let engine = start([
+            PopupsTestDesigns.banner(1, rotation: "carousel", priority: 10), PopupsTestDesigns.banner(2, rotation: "carousel", priority: 100),
+            PopupsTestDesigns.banner(3, rotation: "carousel", priority: 10)
+        ])
+        XCTAssertEqual(engine.banners(group: "home_top").map(\.id), [2, 1, 3])
+    }
+
+    func test_a_banner_over_its_limit_or_closed_drops_out_of_the_group() throws {
+        let limited = try XCTUnwrap(PopupsTestDesigns.banner(1, rotation: "carousel", priority: 10, ["show_limits": ["user_total": 1]]))
+        let engine = start([limited, PopupsTestDesigns.banner(2, rotation: "carousel"), PopupsTestDesigns.banner(3, rotation: "carousel")])
+        engine.bannerShown(limited)
+        XCTAssertEqual(backend.count(1, "show"), 1)
+        XCTAssertEqual(engine.banners(group: "home_top").map(\.id), [2, 3])
+        let closed = try XCTUnwrap(PopupsTestDesigns.banner(2, rotation: "carousel"))
+        engine.bannerEvent(closed, "close", channel: nil)
+        XCTAssertEqual(backend.count(2, "close"), 1)
+        XCTAssertEqual(engine.banners(group: "home_top").map(\.id), [3])
+    }
+
+    func test_no_banners_while_the_engine_does_not_work() throws {
+        let engine = PopupsV3Engine(backend: backend, presenter: presenter, clock: clock, frequency: frequency(), sid: { "S" }, images: images)
+        engines.append(engine)
+        backend.list = .list(PopupsV3List(ttl: 300, popups: [try XCTUnwrap(PopupsTestDesigns.banner(1))]))
+        XCTAssertEqual(engine.banners(group: "home_top").map(\.id), [])
+    }
+
+    // MARK: - The group view
+
+    private func mount(_ engine: PopupsV3Engine, code: String = "home_top", width: CGFloat = 375) -> (PersonalizationBannerGroupView, PopupsTestClock) {
+        let timers = PopupsTestClock()
+        let group = PersonalizationBannerGroupView(code: code)
+        group.schedule = { timers.schedule(after: $0, $1) }
+        group.animates = false
+        group.attach(engine: engine) { popup, onEvent in
+            PopupV3SDKActions(sdk: nil, appHost: "app.test", linkHandler: { _ in true }, popupId: popup.id, onEvent: onEvent)
+        }
+        let screen = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 800))
+        let root = UIViewController()
+        screen.rootViewController = root
+        screen.isHidden = false
+        window = screen
+        group.translatesAutoresizingMaskIntoConstraints = false
+        root.view.addSubview(group)
+        NSLayoutConstraint.activate([
+            group.topAnchor.constraint(equalTo: root.view.topAnchor, constant: 100),
+            group.leadingAnchor.constraint(equalTo: root.view.leadingAnchor),
+            group.trailingAnchor.constraint(equalTo: root.view.trailingAnchor)
+        ])
+        settle(group)
+        return (group, timers)
+    }
+
+    /// The host lays the screen out (twice: the frames of the banners get the width of the group).
+    private func settle(_ group: UIView) {
+        group.superview?.layoutIfNeeded()
+        group.superview?.layoutIfNeeded()
+        (group as? PersonalizationBannerGroupView)?.checkVisibility()
+    }
+
+    func test_an_empty_group_takes_no_space() {
+        let engine = start([PopupsTestDesigns.banner(1, group: "other")])
+        let (group, _) = mount(engine)
+        XCTAssertTrue(group.isEmpty)
+        XCTAssertTrue(group.isHidden)
+        XCTAssertEqual(group.bounds.height, 0)
+        XCTAssertEqual(backend.events.count, 0)
+    }
+
+    func test_a_priority_group_draws_one_banner_of_its_width_and_sends_show_when_visible() throws {
+        let engine = start([PopupsTestDesigns.banner(1, priority: 1), PopupsTestDesigns.banner(2, priority: 9)])
+        let (group, _) = mount(engine)
+        XCTAssertEqual(group.bannerIds, [2])
+        XCTAssertFalse(group.isHidden)
+        XCTAssertGreaterThan(group.bounds.height, 0, "the height of the design")
+        let page = try XCTUnwrap(group.pages.first)
+        XCTAssertEqual(page.frameView.bounds.width, 375, accuracy: 0.5, "the width of the group")
+        XCTAssertEqual(page.frameView.layer.cornerRadius, 12)
+        XCTAssertEqual(backend.count(2, "show"), 1)
+        settle(group)
+        XCTAssertEqual(backend.count(2, "show"), 1, "once per drawing")
+        XCTAssertEqual(frequency().showCount(2).total, 1, "the show is counted")
+    }
+
+    func test_a_hidden_group_sends_no_show_until_it_is_visible() {
+        let engine = start([PopupsTestDesigns.banner(1)])
+        let (group, _) = mount(engine)
+        group.reload()
+        settle(group)
+        XCTAssertEqual(backend.count(1, "show"), 2, "a new drawing — a new show")
+        group.alpha = 0
+        group.reload()
+        settle(group)
+        XCTAssertEqual(backend.count(1, "show"), 2)
+        group.alpha = 1
+        group.checkVisibility()
+        XCTAssertEqual(backend.count(1, "show"), 3)
+    }
+
+    func test_a_new_drawing_of_a_priority_group_takes_the_next_banner_of_equal_priority() {
+        let engine = start([PopupsTestDesigns.banner(1, priority: 5), PopupsTestDesigns.banner(2, priority: 5)])
+        let (group, _) = mount(engine)
+        XCTAssertEqual(group.bannerIds, [1])
+        group.reload()
+        XCTAssertEqual(group.bannerIds, [2])
+        group.reload()
+        XCTAssertEqual(group.bannerIds, [1])
+    }
+
+    func test_a_carousel_changes_banners_by_its_interval_and_shows_each_one() {
+        let engine = start([
+            PopupsTestDesigns.banner(1, rotation: "carousel", priority: 1, interval: 4),
+            PopupsTestDesigns.banner(2, rotation: "carousel", priority: 2, interval: 4)
+        ])
+        let (group, timers) = mount(engine)
+        XCTAssertEqual(group.bannerIds, [2, 1])
+        XCTAssertEqual(group.pageControl.numberOfPages, 2, "an indicator")
+        XCTAssertEqual(group.currentIndex, 0)
+        XCTAssertEqual(backend.count(2, "show"), 1)
+        XCTAssertEqual(backend.count(1, "show"), 0, "not seen yet")
+        timers.advance(to: 3.9)
+        XCTAssertEqual(group.currentIndex, 0)
+        timers.advance(to: 4)
+        XCTAssertEqual(group.currentIndex, 1)
+        XCTAssertEqual(backend.count(1, "show"), 1)
+        timers.advance(to: 8)
+        XCTAssertEqual(group.currentIndex, 0, "round")
+        XCTAssertEqual(backend.count(2, "show"), 1, "once per drawing")
+    }
+
+    func test_a_swipe_of_the_carousel_shows_the_next_banner_and_restarts_the_interval() {
+        let engine = start([
+            PopupsTestDesigns.banner(1, rotation: "carousel", interval: 5), PopupsTestDesigns.banner(2, rotation: "carousel", interval: 5)
+        ])
+        let (group, timers) = mount(engine)
+        timers.advance(to: 3)
+        group.scrollViewWillBeginDragging(group.scrollView)
+        group.scrollView.contentOffset = CGPoint(x: 375, y: 0)
+        group.settle()
+        XCTAssertEqual(group.currentIndex, 1)
+        XCTAssertEqual(backend.count(2, "show"), 1)
+        timers.advance(to: 7.9)
+        XCTAssertEqual(group.currentIndex, 1, "the interval starts again after the swipe")
+        timers.advance(to: 8)
+        XCTAssertEqual(group.currentIndex, 0)
+    }
+
+    func test_the_close_button_removes_the_banner_from_the_group() throws {
+        let engine = start([PopupsTestDesigns.banner(1, rotation: "carousel"), PopupsTestDesigns.banner(2, rotation: "carousel")])
+        var changes = 0
+        let (group, _) = mount(engine)
+        group.onChange = { _ in changes += 1 }
+        try XCTUnwrap(group.pages.first).actions.close()
+        XCTAssertEqual(backend.count(1, "close"), 1)
+        XCTAssertEqual(group.bannerIds, [2])
+        XCTAssertEqual(backend.count(2, "show"), 1, "the next banner is on the screen now")
+        XCTAssertEqual(changes, 1)
+        try XCTUnwrap(group.pages.first).actions.close()
+        XCTAssertTrue(group.isEmpty)
+        XCTAssertTrue(group.isHidden)
+        group.reload()
+        XCTAssertTrue(group.isEmpty, "closed till the end of the session")
+    }
+
+    func test_a_link_of_a_banner_keeps_it_in_the_group() throws {
+        let engine = start([PopupsTestDesigns.banner(1)])
+        let (group, _) = mount(engine)
+        let actions = try XCTUnwrap(group.pages.first).actions
+        actions.event("click", channel: nil)
+        actions.open("https://shop.test/sale")
+        XCTAssertEqual(group.bannerIds, [1])
+        XCTAssertEqual(backend.count(1, "click"), 1)
+        XCTAssertEqual(backend.count(1, "close"), 0)
+    }
+
+    func test_a_new_list_rebuilds_the_group_only_when_its_banners_change() {
+        let engine = start([PopupsTestDesigns.banner(1, rotation: "carousel"), PopupsTestDesigns.banner(2, rotation: "carousel")], ttl: 60)
+        let (group, _) = mount(engine)
+        XCTAssertEqual(backend.count(1, "show"), 1)
+        clock.advance(to: 60)
+        XCTAssertEqual(backend.listRequests, 2)
+        XCTAssertEqual(group.bannerIds, [1, 2])
+        XCTAssertEqual(backend.count(1, "show"), 1, "the same banners: the drawing stays")
+        backend.list = .list(PopupsV3List(ttl: 60, popups: [PopupsTestDesigns.banner(2, rotation: "carousel")].compactMap { $0 }))
+        clock.advance(to: 120)
+        settle(group)
+        XCTAssertEqual(group.bannerIds, [2], "a banner left by a limit or a segment")
+        XCTAssertEqual(backend.count(2, "show"), 1)
+        backend.list = .list(PopupsV3List(ttl: 60, popups: []))
+        clock.advance(to: 180)
+        XCTAssertTrue(group.isHidden)
+    }
+
+    func test_the_group_appears_after_its_images() {
+        let engine = start([PopupsTestDesigns.banner(1, ["design": PopupsTestDesigns.text(image: "https://cdn.test/banner.jpg")])])
+        let (group, _) = mount(engine)
+        XCTAssertTrue(group.isEmpty, "the image is loading")
+        images.finish("https://cdn.test/banner.jpg")
+        settle(group)
+        XCTAssertEqual(group.bannerIds, [1])
+        XCTAssertEqual(backend.count(1, "show"), 1)
+    }
+
+    func test_the_group_appears_in_3_seconds_with_slow_images() {
+        let engine = start([PopupsTestDesigns.banner(1, ["design": PopupsTestDesigns.text(image: "https://cdn.test/slow.jpg")])])
+        let (group, _) = mount(engine)
+        clock.advance(to: 3)
+        XCTAssertEqual(group.bannerIds, [1])
+    }
+
+    func test_two_segments_see_their_own_banners_in_the_same_group() {
+        // The server gives each visitor the banners of his segments: the group draws what the list has.
+        let first = start([PopupsTestDesigns.banner(1)])
+        let (groupA, _) = mount(first)
+        XCTAssertEqual(groupA.bannerIds, [1])
+        let second = start([PopupsTestDesigns.banner(2)])
+        let (groupB, _) = mount(second)
+        XCTAssertEqual(groupB.bannerIds, [2])
+    }
+
+    func test_a_banner_does_not_take_the_slot_of_a_modal() throws {
+        let engine = start([PopupsTestDesigns.banner(1), PopupsTestDesigns.popup(2)])
+        let (group, _) = mount(engine)
+        XCTAssertEqual(group.bannerIds, [1])
+        XCTAssertEqual(presenter.shown, [2])
+        _ = engine
+    }
+
+    func test_the_public_names_of_the_group() {
+        let group: BannerGroupView = PersonalizationBannerGroupView(code: "home_top")
+        XCTAssertEqual(group.code, "home_top")
+        XCTAssertTrue(group.isEmpty)
+        XCTAssertEqual(group.accessibilityIdentifier, "bannerGroup.home_top")
+    }
+}

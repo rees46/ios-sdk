@@ -7,6 +7,9 @@ struct PopupV3 {
 
     enum Layout: String {
         case banner, modal, fullscreen
+        /// Встроенный баннер группы на экране приложения (`placement: slot`, DEV-4875): рисует его
+        /// `PersonalizationBannerGroupView`, триггер и экраны у него не действуют.
+        case inline
     }
 
     enum Trigger: String {
@@ -28,6 +31,63 @@ struct PopupV3 {
 
     enum Placement: String {
         case top, bottom, center
+        /// Место в группе баннеров (`inline`).
+        case slot
+    }
+
+    /// Лимиты показов одному посетителю (`show_limits`): за локальные сутки и всего; `nil` — без лимита.
+    struct ShowLimits: Equatable {
+        let userDay: Int?
+        let userTotal: Int?
+
+        init(userDay: Int?, userTotal: Int?) {
+            self.userDay = userDay
+            self.userTotal = userTotal
+        }
+
+        /// Только целые ≥ 1; `null`, 0 и мусор — без лимита. Нет ни одного лимита — `nil`.
+        init?(json: Any?) {
+            guard let object = json as? [String: Any] else { return nil }
+            func limit(_ value: Any?) -> Int? {
+                guard let number = PopupV3Value.number(value), number >= 1, number.isFinite else { return nil }
+                return Int(number.rounded(.down))
+            }
+            userDay = limit(object["user_day"])
+            userTotal = limit(object["user_total"])
+            if userDay == nil && userTotal == nil { return nil }
+        }
+    }
+
+    /// Группа встроенного баннера (`banner_group`): код места на экране, ротация и интервал карусели.
+    struct BannerGroup: Equatable {
+        enum Rotation: String {
+            /// Один баннер с наибольшим `priority`; при равных — следующий по кругу на каждую отрисовку.
+            case priority
+            /// Все баннеры по убыванию `priority`, смена через `interval_seconds` и свайпом.
+            case carousel
+        }
+
+        /// Интервал карусели по умолчанию и нижняя граница, с.
+        static let defaultInterval: TimeInterval = 5
+        static let minInterval: TimeInterval = 1
+
+        let code: String
+        let rotation: Rotation
+        let intervalSeconds: TimeInterval
+
+        init(code: String, rotation: Rotation, intervalSeconds: TimeInterval = BannerGroup.defaultInterval) {
+            self.code = code
+            self.rotation = rotation
+            self.intervalSeconds = intervalSeconds
+        }
+
+        init?(json: Any?) {
+            guard let object = json as? [String: Any], let code = PopupV3Value.string(object["code"]) else { return nil }
+            self.code = code
+            rotation = (object["rotation"] as? String).flatMap(Rotation.init(rawValue:)) ?? .priority
+            let interval = PopupV3Value.num(object["interval_seconds"], Self.defaultInterval)
+            intervalSeconds = interval.isFinite && interval > 0 ? max(Self.minInterval, interval) : Self.defaultInterval
+        }
     }
 
     let id: Int
@@ -44,6 +104,12 @@ struct PopupV3 {
     /// Экраны показа; пусто — любой.
     let targetScreens: [String]
     let design: [String: Any]
+    /// Лимиты показов на устройстве; `nil` — без лимитов.
+    let showLimits: ShowLimits?
+    /// Группа баннеров — только у `inline`.
+    let bannerGroup: BannerGroup?
+    /// Приоритет баннера в группе, 0–1000: больше — раньше.
+    let priority: Int
 
     init?(json: [String: Any]) {
         guard let id = PopupV3Value.number(json["id"]).flatMap({ $0 == $0.rounded() ? Int(exactly: $0) : nil }) else {
@@ -54,8 +120,15 @@ struct PopupV3 {
             PopupsV3Log.log("popup \(id) skipped: layout \(json["layout"] ?? "nil") is not for mobile")
             return nil
         }
-        guard let trigger = (json["trigger_type"] as? String).flatMap(Trigger.init(rawValue:)) else {
+        // У встроенного баннера триггера нет: его показывает отрисованная группа.
+        let parsedTrigger = (json["trigger_type"] as? String).flatMap(Trigger.init(rawValue:))
+        guard let trigger = layout == .inline ? parsedTrigger ?? .manual : parsedTrigger else {
             PopupsV3Log.log("popup \(id) skipped: trigger \(json["trigger_type"] ?? "nil") is not for mobile")
+            return nil
+        }
+        let group = BannerGroup(json: json["banner_group"])
+        if layout == .inline && group == nil {
+            PopupsV3Log.log("popup \(id) skipped: an inline banner without a banner group")
             return nil
         }
         self.id = id
@@ -63,6 +136,7 @@ struct PopupV3 {
         switch layout {
         case .banner: placement = (json["placement"] as? String) == "bottom" ? .bottom : .top
         case .modal, .fullscreen: placement = .center
+        case .inline: placement = .slot
         }
         self.trigger = trigger
         triggerValue = max(0, PopupV3Value.num(json["trigger_value"], 0))
@@ -72,10 +146,17 @@ struct PopupV3 {
         promoCodeListId = PopupV3Value.string(json["promo_code_list_id"])
         targetScreens = (json["target_screens"] as? [Any] ?? []).compactMap { PopupV3Value.string($0) }
         design = json["design"] as? [String: Any] ?? [:]
+        showLimits = ShowLimits(json: json["show_limits"])
+        bannerGroup = layout == .inline ? group : nil
+        priority = layout == .inline ? Int(max(0, min(1000, PopupV3Value.num(json["priority"], 0))).rounded(.down)) : 0
     }
 
-    /// Модалка и фуллскрин — одно окно на процесс; баннер — свой слот сверху или снизу.
-    var isModal: Bool { layout != .banner }
+    /// Модалка и фуллскрин — одно окно на процесс; баннер — свой слот сверху или снизу; встроенный
+    /// баннер окон не занимает.
+    var isModal: Bool { layout == .modal || layout == .fullscreen }
+
+    /// Встроенный баннер группы.
+    var isInline: Bool { layout == .inline }
 
     /// Экран подходит: список пуст или экран в нём.
     func matches(screen: String?) -> Bool {

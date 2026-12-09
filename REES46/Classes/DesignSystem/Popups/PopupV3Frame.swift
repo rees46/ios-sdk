@@ -31,7 +31,7 @@ struct PopupV3Geometry: Equatable {
         let style = raw.resolved(screenWidth: Double(bounds.width))
         let bottomInset = max(safe.bottom, keyboard)
         let freeWidth = max(0, bounds.width - safe.left - safe.right)
-        centerX = safe.left + freeWidth / 2
+        centerX = layout == .inline ? bounds.width / 2 : safe.left + freeWidth / 2
         switch layout {
         case .fullscreen:
             width = freeWidth
@@ -64,6 +64,17 @@ struct PopupV3Geometry: Equatable {
             borderWidth = CGFloat(style.borderWidth)
             radius = CGFloat(style.borderRadius)
             anchorY = placement == .bottom ? bounds.height - bottomInset - offsetY : safe.top + offsetY
+        case .inline:
+            // Встроенный баннер: `bounds` — ширина группы и высота экрана (для vh); высота по
+            // содержимому или из дизайна, без прокрутки внутри.
+            width = bounds.width
+            maxHeight = 10000
+            minHeight = style.minimumHeight(screenHeight: Double(bounds.height)).map { CGFloat($0) }
+            fixedHeight = style.fixedHeight(screenHeight: Double(bounds.height)).map { CGFloat($0) }
+            padding = CGFloat(style.padding)
+            borderWidth = CGFloat(style.borderWidth)
+            radius = CGFloat(style.borderRadius)
+            anchorY = 0
         }
     }
 }

@@ -59,10 +59,11 @@ struct PopupV3Design {
     }
 
     /// `known` — типы, которые умеет рисовать рендер; прочие пропускаются с записью в лог.
-    init(json: [String: Any], known: Set<String> = PopupV3Elements.types) {
+    /// `layout` — макет попапа: у встроенного баннера свои умолчания рамки.
+    init(json: [String: Any], known: Set<String> = PopupV3Elements.types, layout: PopupV3.Layout? = nil) {
         let variables = PopupV3Variables.statics(json["variables"])
         self.variables = variables
-        self.frame = PopupV3FrameStyle(json: json["frameStyle"] as? [String: Any] ?? [:])
+        self.frame = PopupV3FrameStyle(json: json["frameStyle"] as? [String: Any] ?? [:], inline: layout == .inline)
 
         var rawRows = (json["rows"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
         var rawElements = (json["elements"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
@@ -161,7 +162,9 @@ struct PopupV3FrameStyle {
     var breakpoints: [Breakpoint]
 
     /// Пустой дизайн нового попапа (`EMPTY_DESIGN`): 92 %, до 480, белый, рамка 1 #e5e7eb, радиус 16, отступы 20.
-    init(json: [String: Any]) {
+    /// Встроенный баннер (`inline`): ширина контейнера (ширина и предел рамки не действуют), радиус 12,
+    /// отступы 16 — если в дизайне их нет.
+    init(json: [String: Any], inline: Bool = false) {
         width = PopupV3Value.num(json["width"], 92)
         widthMode = Self.widthMode(json["widthMode"]) ?? .percent
         height = PopupV3Value.number(json["height"])
@@ -173,8 +176,8 @@ struct PopupV3FrameStyle {
         background = CSSColor.parse(json["bgColor"]) ?? .white
         borderWidth = PopupV3Value.num(json["borderWidth"], 1)
         borderColor = CSSColor.parse(json["borderColor"]) ?? CSSColor(red: 0xe5, green: 0xe7, blue: 0xeb, alpha: 255)
-        borderRadius = PopupV3Value.num(json["borderRadius"], 16)
-        padding = PopupV3Value.num(json["padding"], 20)
+        borderRadius = PopupV3Value.num(json["borderRadius"], inline ? 12 : 16)
+        padding = PopupV3Value.num(json["padding"], inline ? 16 : 20)
         overlayEnabled = PopupV3Value.bool(json["overlayEnabled"])
         overlayColor = CSSColor.parse(json["overlayColor"]) ?? .black
         overlayOpacity = max(0, min(1, PopupV3Value.num(json["overlayOpacity"], 0.5)))

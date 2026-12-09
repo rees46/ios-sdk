@@ -102,7 +102,7 @@ public final class PersonalizationPopups {
     private var observers: [NSObjectProtocol] = []
 
     /// Создаётся на главном потоке при первом обращении.
-    private lazy var engine: PopupsV3Engine = makeEngine()
+    private(set) lazy var engine: PopupsV3Engine = makeEngine()
 
     init(sdk: (PersonalizationSDK & AnyObject)?) {
         self.sdkObject = sdk
@@ -172,6 +172,15 @@ public final class PersonalizationPopups {
             guard let self else { return }
             body(self)
         }
+    }
+
+    /// Действия элементов встроенного баннера группы: те же ссылки, товары и SDK, что у окна попапа.
+    func bannerActions(_ popup: PopupV3, onEvent: @escaping (String, String?) -> Void) -> PopupV3SDKActions {
+        let state = self.state
+        return PopupV3SDKActions(
+            sdk: sdk, appHost: state.appHost, linkHandler: state.linkHandler,
+            productHandler: state.productHandler, popupId: popup.id, onEvent: onEvent
+        )
     }
 
     /// `/init` закончился: флаг `popups_v3` ответа.
