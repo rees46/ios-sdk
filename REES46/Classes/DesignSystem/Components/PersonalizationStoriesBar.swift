@@ -9,6 +9,10 @@ import UIKit
 /// Пока `isLoading`, вместо превью стоят `skeletonCount` заглушек (в макете четыре).
 /// Картинки грузит хост через `imageLoader`. Смена `items` с теми же id обновляет
 /// превью на месте — состояние кольца и сегменты — без перезагрузки картинок.
+///
+/// Превью с `videoUrl` играет ролик без звука и по кругу поверх картинки-постера, пока превью
+/// видно на экране и приложение не в фоне; на медленной сети, в Low Data Mode и при «Уменьшении
+/// движения» — только картинка (`avatar_video.md`).
 public final class PersonalizationStoriesBar: UIView {
 
     /// Превью в ленте.
@@ -26,6 +30,8 @@ public final class PersonalizationStoriesBar: UIView {
         /// `imageLoader` для такого превью не зовётся.
         public var icon: UIImage?
         public var iconColor: UIColor?
+        /// Видео-превью (`avatar_video`): mp4 без звука и по кругу, `imageUrl` — его постер.
+        public var videoUrl: String?
 
         public init(
             id: String,
@@ -35,7 +41,8 @@ public final class PersonalizationStoriesBar: UIView {
             segments: Int = 0,
             seen: Set<Int> = [],
             icon: UIImage? = nil,
-            iconColor: UIColor? = nil
+            iconColor: UIColor? = nil,
+            videoUrl: String? = nil
         ) {
             self.id = id
             self.title = title
@@ -45,6 +52,7 @@ public final class PersonalizationStoriesBar: UIView {
             self.seen = seen
             self.icon = icon
             self.iconColor = iconColor
+            self.videoUrl = videoUrl
         }
     }
 
@@ -93,6 +101,11 @@ public final class PersonalizationStoriesBar: UIView {
     private let stack = UIStackView()
     private var previews: [PersonalizationStoryPreview] = []
     private var insetConstraints: [NSLayoutConstraint] = []
+    /// Прокрутки, от которых зависит, видно ли превью: своя и прокрутки хоста над лентой.
+    private var scrollObservations: [NSKeyValueObservation] = []
+    private var notificationTokens: [NSObjectProtocol] = []
+    private var isInBackground = false
+    private var videosUpdateScheduled = false
 
     public init() {
         super.init(frame: .zero)
@@ -123,6 +136,11 @@ public final class PersonalizationStoriesBar: UIView {
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
         applyInsets()
+        observeVideoConditions()
+    }
+
+    deinit {
+        notificationTokens.forEach(NotificationCenter.default.removeObserver)
     }
 
     private func applyInsets() {
@@ -151,9 +169,93 @@ public final class PersonalizationStoriesBar: UIView {
         )
     }
 
+    // MARK: - Видео-превью
+
+    public override func layoutSubviews() {
+        super.layoutSubviews()
+        scheduleVideosUpdate()
+    }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        observeScrolls()
+        // Плеер на весь экран (`fullScreen`) убирает ленту из окна — видео встают.
+        updateVideos()
+    }
+
+    private func observeVideoConditions() {
+        let center = NotificationCenter.default
+        let names: [(Notification.Name, Bool?)] = [
+            (UIApplication.didEnterBackgroundNotification, true),
+            (UIApplication.willEnterForegroundNotification, false),
+            (UIAccessibility.reduceMotionStatusDidChangeNotification, nil),
+            (PersonalizationStoryNetwork.didChange, nil)
+        ]
+        notificationTokens = names.map { name, background in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                if let background { self.isInBackground = background }
+                self.updateVideos()
+            }
+        }
+    }
+
+    /// Следить за прокруткой своей ленты и всех прокруток над ней (лента в таблице хоста).
+    private func observeScrolls() {
+        scrollObservations = []
+        guard window != nil else { return }
+        var view: UIView? = scrollView
+        while let current = view {
+            if let scroll = current as? UIScrollView {
+                scrollObservations.append(scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+                    self?.scheduleVideosUpdate()
+                })
+            }
+            view = current.superview
+        }
+    }
+
+    private func scheduleVideosUpdate() {
+        guard !videosUpdateScheduled else { return }
+        videosUpdateScheduled = true
+        // После раскладки: рамки превью в стеке ставятся позже раскладки ленты.
+        DispatchQueue.main.async { [weak self] in
+            self?.videosUpdateScheduled = false
+            self?.updateVideos()
+        }
+    }
+
+    /// Видео играют только у превью на экране; остальные освобождают плееры.
+    func updateVideos() {
+        let active = !isLoading && !isInBackground && window != nil
+        for preview in previews {
+            let video = preview.cover.avatarVideo
+            video.isOnScreen = active && video.url != nil && Self.isVisible(preview.cover)
+            // Сеть или Reduce Motion могли смениться при той же видимости.
+            video.update()
+        }
+    }
+
+    /// Хоть часть вида видна в окне: не скрыта и не обрезана прокрутками и обрезающими предками.
+    static func isVisible(_ view: UIView) -> Bool {
+        guard let window = view.window, !view.isHidden, view.alpha > 0.01 else { return false }
+        var rect = view.convert(view.bounds, to: window)
+        var ancestor = view.superview
+        while let current = ancestor, current !== window {
+            if current.isHidden || current.alpha <= 0.01 { return false }
+            if current.clipsToBounds || current is UIScrollView {
+                rect = rect.intersection(current.convert(current.bounds, to: window))
+            }
+            ancestor = current.superview
+        }
+        rect = rect.intersection(window.bounds)
+        return !rect.isNull && rect.width > 0 && rect.height > 0
+    }
+
     /// Те же сторис в том же порядке — обновить превью на месте, иначе собрать заново.
     private func render(previous: [Item]) {
         guard !isLoading else { return }
+        defer { scheduleVideosUpdate() }
         let sameStories = previous.map(\.id) == items.map(\.id) && previews.count == items.count
         guard sameStories else {
             rebuild()
@@ -170,7 +272,10 @@ public final class PersonalizationStoriesBar: UIView {
     }
 
     private func rebuild() {
-        previews.forEach { $0.removeFromSuperview() }
+        previews.forEach {
+            $0.cover.avatarVideo.url = nil
+            $0.removeFromSuperview()
+        }
         previews = []
         if isLoading {
             for _ in 0..<max(0, skeletonCount) {
@@ -191,6 +296,7 @@ public final class PersonalizationStoriesBar: UIView {
             previews.append(preview)
             loadImage(item, into: preview)
         }
+        scheduleVideosUpdate()
     }
 
     private func reloadImages() {
@@ -218,5 +324,7 @@ public final class PersonalizationStoriesBar: UIView {
         preview.state = item.state
         preview.cover.segments = item.segments
         preview.cover.seen = item.seen
+        // У иконки (папка «Сохраненные») видео нет.
+        preview.cover.avatarVideo.url = item.icon == nil ? item.videoUrl : nil
     }
 }

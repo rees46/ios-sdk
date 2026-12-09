@@ -52,6 +52,10 @@ public final class PersonalizationStoryCover: UIView {
     /// Сюда хост загружает аватар сторис.
     public let imageView = UIImageView()
 
+    /// Видео-превью кампании (`avatar_video`) поверх аватара: та же форма, аватар — его постер.
+    /// Ссылку и видимость ставит лента (`PersonalizationStoriesBar`).
+    let avatarVideo = PersonalizationStoryAvatarVideo()
+
     private let ring = CALayer()
     private var arcs: [CAShapeLayer] = []
     private let badge = PersonalizationPinnedBadge()
@@ -78,6 +82,11 @@ public final class PersonalizationStoryCover: UIView {
         imageView.backgroundColor = PersonalizationColor.neutral50
         imageView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(imageView)
+
+        // Внутри картинки: круг, обрезка и скрытие у заглушки — её.
+        avatarVideo.frame = imageView.bounds
+        avatarVideo.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        imageView.addSubview(avatarVideo)
 
         // Заглушка покрывает всю обложку, форму ей даёт маска: кольцо плюс круг картинки.
         shimmerMask.fillRule = .evenOdd

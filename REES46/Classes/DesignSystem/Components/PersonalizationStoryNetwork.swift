@@ -18,12 +18,30 @@ final class PersonalizationStoryNetwork {
     /// Медленная ли сеть сейчас; подменяется в тестах.
     static var isKnownSlow: () -> Bool = { shared.isSlow }
 
+    /// Медленная ли сеть для видео-превью ленты (`avatar_video.md`): ещё и 3G, как
+    /// `effectiveType: 3g` веба. Подменяется в тестах.
+    static var isSlowForPreview: () -> Bool = { shared.isSlowForPreview }
+
+    /// Сменился путь сети (на главной очереди): видео-превью ленты проверяют, можно ли играть.
+    static let didChange = Notification.Name("PersonalizationStoryNetworkDidChange")
+
     /// Радиосети 2G (`CTRadioAccessTechnology…`).
     static let slowRadios: Set<String> = [
         "CTRadioAccessTechnologyGPRS",
         "CTRadioAccessTechnologyEdge",
         "CTRadioAccessTechnologyCDMA1x"
     ]
+
+    /// Радиосети 2G и 3G (UMTS/HSPA, CDMA EV-DO): на них видео-превью ленты не играют.
+    static let previewSlowRadios: Set<String> = slowRadios.union([
+        "CTRadioAccessTechnologyWCDMA",
+        "CTRadioAccessTechnologyHSDPA",
+        "CTRadioAccessTechnologyHSUPA",
+        "CTRadioAccessTechnologyCDMAEVDORev0",
+        "CTRadioAccessTechnologyCDMAEVDORevA",
+        "CTRadioAccessTechnologyCDMAEVDORevB",
+        "CTRadioAccessTechnologyeHRPD"
+    ])
 
     private let monitor = NWPathMonitor()
     private let lock = NSLock()
@@ -39,20 +57,28 @@ final class PersonalizationStoryNetwork {
             self.cellularOnly = path.usesInterfaceType(.cellular) && !path.usesInterfaceType(.wifi)
                 && !path.usesInterfaceType(.wiredEthernet)
             self.lock.unlock()
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Self.didChange, object: nil)
+            }
         }
         monitor.start(queue: DispatchQueue(label: "com.rees46.sdk.stories-network", qos: .utility))
     }
 
-    var isSlow: Bool {
+    var isSlow: Bool { isSlow(radios: Self.slowRadios) }
+
+    var isSlowForPreview: Bool { isSlow(radios: Self.previewSlowRadios) }
+
+    private func isSlow(radios: Set<String>) -> Bool {
         lock.lock()
         let constrained = constrained, cellular = cellularOnly
         lock.unlock()
-        return Self.isSlow(constrained: constrained, cellular: cellular, radio: cellular ? Self.dataRadio() : nil)
+        return Self.isSlow(constrained: constrained, cellular: cellular, radio: cellular ? Self.dataRadio() : nil, radios: radios)
     }
 
-    /// Экономия трафика или 2G сотовой сети, по которой идут данные.
-    static func isSlow(constrained: Bool, cellular: Bool, radio: String?) -> Bool {
-        constrained || (cellular && radio.map(slowRadios.contains) == true)
+    /// Экономия трафика или медленная радиосеть (`radios`, по умолчанию 2G) сотовой сети, по
+    /// которой идут данные.
+    static func isSlow(constrained: Bool, cellular: Bool, radio: String?, radios: Set<String> = slowRadios) -> Bool {
+        constrained || (cellular && radio.map(radios.contains) == true)
     }
 
     /// Радиосеть SIM-карты, через которую идут данные.

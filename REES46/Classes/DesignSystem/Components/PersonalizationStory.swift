@@ -9,6 +9,10 @@ public struct PersonalizationStory {
     public let id: String
     public let name: String
     public let avatarUrl: String?
+    /// Видео-превью кампании в ленте (`avatar_video` ленты v3): http(s)-ссылка на mp4, без звука
+    /// и по кругу вместо `avatarUrl`, который остаётся постером. Плеер, папка «Сохраненные» и
+    /// соседние кампании показывают `avatarUrl`. Нет видео — `nil`.
+    public internal(set) var avatarVideoUrl: String?
     /// Закреплена в ленте правилами блока (`pinned`): кольцо Semantic/Warning и метка «Закреплена»
     /// (`PersonalizationPinnedBadge`) — и после просмотра тоже. Не путать с `favorite` («Сохранить»).
     public let pinned: Bool

@@ -97,6 +97,7 @@ extension PersonalizationStory {
         // Состояние посетителя ленты v3: реакция и избранное.
         reaction = StoriesJSON.string(json["reaction"]).flatMap(Reaction.init(rawValue:))
         favorite = StoriesJSON.bool(json["favorite"]) ?? false
+        avatarVideoUrl = Self.avatarVideo(json["avatar_video"])
         type = StoriesJSON.string(json["type"]).flatMap(CampaignType.init(rawValue:)) ?? .default
         // Кампания-ссылка: диплинк iOS, без него — ссылка сайта; пустая строка — ссылки нет.
         if isLink { link = StoriesJSON.string(json["link_ios"]) ?? StoriesJSON.string(json["link"]) }
@@ -104,6 +105,13 @@ extension PersonalizationStory {
 }
 
 extension PersonalizationStory {
+
+    /// Видео-превью (`avatar_video`): только http(s)-ссылка, как `avatarVideo` веба.
+    static func avatarVideo(_ value: Any?) -> String? {
+        guard let link = StoriesJSON.string(value) else { return nil }
+        let lowercased = link.lowercased()
+        return lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://") ? link : nil
+    }
 
     /// Есть ли у слайда элемент `product` — как `elements.find(x => x.type === 'product')` веба.
     static func hasProduct(_ slide: [String: Any]) -> Bool {
@@ -487,7 +495,8 @@ final class StoriesFeedProgress {
             imageUrl: story.avatarUrl,
             state: state,
             segments: viewed ? 0 : story.slides.count,
-            seen: []
+            seen: [],
+            videoUrl: story.avatarVideoUrl
         )
     }
 }
