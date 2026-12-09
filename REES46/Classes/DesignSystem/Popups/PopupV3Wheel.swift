@@ -16,8 +16,10 @@ import UIKit
 //               заблокированной; затем событие `prize`;
 //   ошибки    — 409 `no_prizes` «Призы закончились», прочие — общий текст, кнопка активна.
 //
-// «Сначала форма» (`wheelRequireForm`): пока в этом показе не ушло событие `submit` / `subscribe`,
-// колесо не крутится и просит заполнить форму.
+// «Сначала форма» (`wheelRequireForm`, DEV-4972): пока в этом показе не ушло событие `submit` /
+// `subscribe`, колесо не крутится и просит заполнить форму; попытка ждёт ответа на событие формы не
+// дольше 3 с (`FORM_WAIT_TIMEOUT` JS SDK), упавшее событие её не держит. На 409 `form_required` —
+// общий текст ошибки, отметка «форма отправлена» остаётся, кнопку можно нажать снова.
 
 /// Сектор колеса: только то, что сервер отдаёт в дизайне (без весов, лимитов и призов).
 struct PopupV3WheelSector: Equatable {
@@ -169,6 +171,8 @@ struct PopupV3WheelSpin: Equatable {
 enum PopupV3WheelFailure: String {
     /// 409: призы закончились.
     case noPrizes = "no_prizes"
+    /// 409: «Сначала форма», а событие формы до сервера не дошло (DEV-4972).
+    case formRequired = "form_required"
     /// 429, 404, 400, сеть, неожиданный ответ.
     case error
 }
@@ -282,6 +286,8 @@ final class PopupV3WheelController {
             waitTimer?.cancel()
             waitTimer = nil
             PopupsV3Log.log("wheel spin failed: \(reason.rawValue)")
+            // form_required (DEV-4972): событие формы ещё не дошло до сервера — общий текст, кнопка
+            // активна, отметка «форма отправлена» остаётся.
             var next = state
             next.phase = .idle
             next.message = Message(kind: .error, text: reason == .noPrizes ? spec.noPrizesText : spec.errorText)
@@ -337,14 +343,23 @@ final class PopupV3WheelController {
     }
 }
 
-/// Колёса одного показа попапа: попытка на сервере, отметка «форма отправлена» и колёса элементов
-/// (одно на элемент). Создаёт движок, закрытие попапа снимает. Все методы — на главном потоке.
+/// Колёса одного показа попапа: попытка на сервере после события формы этого показа, отметка
+/// «форма отправлена» и колёса элементов (одно на элемент). Создаёт движок, закрытие попапа снимает.
+/// Все методы — на главном потоке.
 final class PopupV3WheelSession {
+
+    /// Попытка ждёт ответа на событие формы не дольше (`FORM_WAIT_TIMEOUT` JS SDK).
+    static let formWait: TimeInterval = 3
 
     let clock: PopupsV3Clock
     private let request: (_ elementId: String, _ completion: @escaping (PopupV3WheelAnswer) -> Void) -> Void
-    /// В этом показе ушло событие `submit` / `subscribe` (форма, подписка, опрос).
+    /// В этом показе ушло событие `submit` / `subscribe` (форма, подписка, опрос). На 409
+    /// `form_required` не сбрасывается.
     private(set) var formSubmitted = false
+    /// Последнее событие формы ждёт ответа.
+    private var formInFlight: Int?
+    private var formSequence = 0
+    private var waiters: [() -> Void] = []
     private var controllers: [String: PopupV3WheelController] = [:]
     private(set) var isDisposed = false
 
@@ -353,15 +368,44 @@ final class PopupV3WheelSession {
         self.request = request
     }
 
-    /// Событие попапа уходит на сервер: `submit` / `subscribe` — отметка формы.
-    func formEvent(_ name: String) {
-        if name == "submit" || name == "subscribe" { formSubmitted = true }
+    /// Событие попапа уходит на сервер. У `submit` / `subscribe` — отметка формы и замыкание «ответ
+    /// пришёл» (успех или нет) для запроса; у прочих — `nil`.
+    func formEvent(_ name: String) -> (() -> Void)? {
+        guard name == "submit" || name == "subscribe" else { return nil }
+        formSubmitted = true
+        formSequence += 1
+        let sequence = formSequence
+        formInFlight = sequence
+        return { [weak self] in
+            guard let self, self.formInFlight == sequence else { return }
+            self.formInFlight = nil
+            let ready = self.waiters
+            self.waiters = []
+            ready.forEach { $0() }
+        }
     }
 
-    /// Попытка колеса `elementId`.
+    /// Попытка колеса `elementId`: после ответа на последнее событие формы, но не дольше 3 с.
     func spin(_ elementId: String, completion: @escaping (PopupV3WheelAnswer) -> Void) {
         guard !isDisposed else { return }
-        request(elementId) { answer in completion(answer) }
+        let send = { [weak self] in
+            guard let self, !self.isDisposed else { return }
+            self.request(elementId) { answer in completion(answer) }
+        }
+        guard formInFlight != nil else { return send() }
+        var sent = false
+        var timer: PopupsV3Timer?
+        let proceed = {
+            guard !sent else { return }
+            sent = true
+            timer?.cancel()
+            send()
+        }
+        waiters.append(proceed)
+        timer = clock.schedule(after: Self.formWait) {
+            PopupsV3Log.log("wheel spin: no answer to the form event in 3 s")
+            proceed()
+        }
     }
 
     /// Колесо элемента: одно на показ.
@@ -377,6 +421,7 @@ final class PopupV3WheelSession {
         isDisposed = true
         controllers.values.forEach { $0.dispose() }
         controllers.removeAll()
+        waiters.removeAll()
     }
 }
 

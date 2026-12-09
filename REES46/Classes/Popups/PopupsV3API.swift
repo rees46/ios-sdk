@@ -28,12 +28,20 @@ protocol PopupsV3Backend: AnyObject {
     func fetchList(testMode: Bool, debug: Bool, completion: @escaping (PopupsV3ListResult) -> Void)
     func fetchPopup(id: Int, testMode: Bool, completion: @escaping (PopupV3?) -> Void)
     func sendEvent(popupId: Int, event: String, channel: String?)
+    /// Событие с ответом: `completion` — запрос закончился (успех, ошибка или пропуск), на главной
+    /// очереди. По нему попытка колеса ждёт событие формы (DEV-4972).
+    func sendEvent(popupId: Int, event: String, channel: String?, completion: @escaping () -> Void)
     func fetchPromoCode(listId: String, completion: @escaping (String?) -> Void)
     /// Попытка колеса фортуны (DEV-4955); ответ — на главной очереди.
     func spinWheel(popupId: Int, elementId: String, testMode: Bool, completion: @escaping (PopupV3WheelAnswer) -> Void)
 }
 
 extension PopupsV3Backend {
+    func sendEvent(popupId: Int, event: String, channel: String?, completion: @escaping () -> Void) {
+        sendEvent(popupId: popupId, event: event, channel: channel)
+        completion()
+    }
+
     func spinWheel(popupId: Int, elementId: String, testMode: Bool, completion: @escaping (PopupV3WheelAnswer) -> Void) {
         completion(.failure(.error))
     }
@@ -150,8 +158,8 @@ final class PopupsV3API: PopupsV3Backend {
         return cleaned.isEmpty ? nil : cleaned
     }
 
-    /// Ответ попытки: `payload` успеха; 409 `no_prizes` — своя причина; 429, 404, 400, сеть и
-    /// прочее — общая ошибка.
+    /// Ответ попытки: `payload` успеха; 409 `no_prizes` / `form_required` — свои причины; 429, 404,
+    /// 400, сеть и прочее — общая ошибка.
     static func wheelResult(status: Int, json: [String: Any]?, error: Error?) -> PopupV3WheelAnswer {
         if error == nil, (200..<300).contains(status), json?["status"] as? String == "success",
            let payload = json?["payload"] as? [String: Any] {
@@ -211,15 +219,19 @@ final class PopupsV3API: PopupsV3Backend {
     /// Событие «выстрелил и забыл»: один повтор при сети или 5xx, 4xx не повторяется, после 429 —
     /// минута тишины.
     func sendEvent(popupId: Int, event: String, channel: String?) {
-        if let paused = eventsPausedUntil, paused > now() {
-            PopupsV3Log.log("popup \(popupId) event \(event) dropped: too many requests")
-            return
-        }
-        send(popupId: popupId, event: event, channel: channel, attempt: 1)
+        sendEvent(popupId: popupId, event: event, channel: channel) {}
     }
 
-    private func send(popupId: Int, event: String, channel: String?, attempt: Int) {
-        guard let sdk, let url = Self.eventsURL(host: appHost(), id: popupId) else { return }
+    func sendEvent(popupId: Int, event: String, channel: String?, completion: @escaping () -> Void) {
+        if let paused = eventsPausedUntil, paused > now() {
+            PopupsV3Log.log("popup \(popupId) event \(event) dropped: too many requests")
+            return completion()
+        }
+        send(popupId: popupId, event: event, channel: channel, attempt: 1, completion: completion)
+    }
+
+    private func send(popupId: Int, event: String, channel: String?, attempt: Int, completion: @escaping () -> Void) {
+        guard let sdk, let url = Self.eventsURL(host: appHost(), id: popupId) else { return completion() }
         // Built on the session queue: the session of the moment, renewed first when it ended.
         let stream = sdk.requestStream
         let body = { (did: String) in
@@ -228,17 +240,18 @@ final class PopupsV3API: PopupsV3Backend {
         StoriesApiV3(domain: appHost()).post(sdk: sdk, url: url, body: body) { [weak self] _, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             MainThread.run {
-                guard let self else { return }
+                guard let self else { return completion() }
                 if (200..<300).contains(status) {
                     PopupsV3Log.log("popup \(popupId) event \(event)\(channel.map { " (\($0))" } ?? "") sent")
                 } else if status == 429 {
                     self.eventsPausedUntil = self.now().addingTimeInterval(Self.rateLimitPause)
                     PopupsV3Log.log("popup \(popupId) event \(event): HTTP 429, events paused")
                 } else if (error != nil || status == 0 || status >= 500) && attempt == 1 {
-                    self.send(popupId: popupId, event: event, channel: channel, attempt: 2)
+                    return self.send(popupId: popupId, event: event, channel: channel, attempt: 2, completion: completion)
                 } else {
                     PopupsV3Log.log("popup \(popupId) event \(event) failed: \(Self.reason(status: status, error: error))")
                 }
+                completion()
             }
         }
     }

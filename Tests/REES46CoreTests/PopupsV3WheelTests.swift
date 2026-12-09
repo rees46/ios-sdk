@@ -18,10 +18,18 @@ final class PopupsWheelBackend: PopupsV3Backend {
     private(set) var events: [(id: Int, event: String, channel: String?)] = []
     private(set) var spins: [(popupId: Int, elementId: String, testMode: Bool)] = []
     private var answers: [(PopupV3WheelAnswer) -> Void] = []
+    /// Events whose request is still in flight (with a completion).
+    private(set) var pendingEvents: [(event: String, done: () -> Void)] = []
+    /// Events are answered at once unless this is off.
+    var answersEvents = true
 
     func fetchList(testMode: Bool, debug: Bool, completion: @escaping (PopupsV3ListResult) -> Void) { completion(list) }
     func fetchPopup(id: Int, testMode: Bool, completion: @escaping (PopupV3?) -> Void) { completion(nil) }
     func sendEvent(popupId: Int, event: String, channel: String?) { events.append((popupId, event, channel)) }
+    func sendEvent(popupId: Int, event: String, channel: String?, completion: @escaping () -> Void) {
+        events.append((popupId, event, channel))
+        if answersEvents { completion() } else { pendingEvents.append((event, completion)) }
+    }
     func fetchPromoCode(listId: String, completion: @escaping (String?) -> Void) { completion(nil) }
     func spinWheel(popupId: Int, elementId: String, testMode: Bool, completion: @escaping (PopupV3WheelAnswer) -> Void) {
         spins.append((popupId, elementId, testMode))
@@ -32,6 +40,12 @@ final class PopupsWheelBackend: PopupsV3Backend {
     func answer(_ answer: PopupV3WheelAnswer) {
         guard !answers.isEmpty else { return XCTFail("no spin waits") }
         answers.removeFirst()(answer)
+    }
+
+    func finishEvents() {
+        let pending = pendingEvents
+        pendingEvents = []
+        pending.forEach { $0.done() }
     }
 
     func names(_ id: Int) -> [String] { events.filter { $0.id == id }.map(\.event) }
@@ -492,7 +506,7 @@ final class PopupsV3WheelTests: XCTestCase {
         XCTAssertEqual(view.result.text, "Fill in the form first")
         XCTAssertTrue(view.button.isEnabled)
         XCTAssertTrue(requests.isEmpty)
-        session.formEvent("submit")
+        session.formEvent("submit")?()
         view.tap()
         XCTAssertEqual(requests.count, 1, "the form of this show is sent")
     }

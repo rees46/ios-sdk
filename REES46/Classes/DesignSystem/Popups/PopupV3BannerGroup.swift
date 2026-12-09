@@ -222,8 +222,7 @@ public final class PersonalizationBannerGroupView: UIView, PopupsV3BannerGroupOb
         // Колёса баннера — на эту отрисовку: закрытие снимает их.
         let wheels = engine?.wheelSession(popupId: popup.id)
         let onEvent: (String, String?) -> Void = { event, channel in
-            wheels?.formEvent(event)
-            engine?.bannerEvent(popup, event, channel: channel)
+            engine?.bannerEvent(popup, event, channel: channel, sent: wheels?.formEvent(event))
             if event == "close" { wheels?.dispose() }
         }
         let actions = makeActions?(popup, onEvent)

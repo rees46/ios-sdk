@@ -62,7 +62,7 @@ struct PopupV3Presentation {
     let onEvent: (String, String?) -> Void
     /// Попап закрыт (уже без события): слот свободен.
     let onClose: () -> Void
-    /// Колёса фортуны показа: попытка на сервере и отметка «форма отправлена» (DEV-4955).
+    /// Колёса фортуны показа: попытка на сервере после события формы (DEV-4955, DEV-4972).
     var wheels: PopupV3WheelSession?
 }
 
@@ -465,10 +465,7 @@ final class PopupsV3Engine {
             popup: popup,
             design: design,
             runtime: runtime,
-            onEvent: { [weak self] event, channel in
-                wheels.formEvent(event)
-                self?.sendEvent(id, event, channel: channel)
-            },
+            onEvent: { [weak self] event, channel in self?.sendEvent(id, event, channel: channel, sent: wheels.formEvent(event)) },
             onClose: { [weak self] in
                 wheels.dispose()
                 PopupsV3Log.log("popup \(id) closed")
@@ -582,17 +579,22 @@ final class PopupsV3Engine {
         }
     }
 
-    /// Событие баннера группы (`click`, `close`, `submit`…). `close` убирает его из групп до конца сеанса.
-    func bannerEvent(_ popup: PopupV3, _ event: String, channel: String?) {
-        sendEvent(popup.id, event, channel: channel)
+    /// Событие баннера группы (`click`, `close`, `submit`…). `close` убирает его из групп до конца
+    /// сеанса. `sent` — запрос события закончился (событие формы перед попыткой колеса).
+    func bannerEvent(_ popup: PopupV3, _ event: String, channel: String?, sent: (() -> Void)? = nil) {
+        sendEvent(popup.id, event, channel: channel, sent: sent)
         guard event == "close" else { return }
         if dismissed.sid != sid() { dismissed = (sid(), []) }
         dismissed.ids.insert(popup.id)
     }
 
     /// Событие попапа — на сервер и слушателям событий SDK, как `sendEvent` веба.
-    private func sendEvent(_ id: Int, _ event: String, channel: String?) {
-        backend.sendEvent(popupId: id, event: event, channel: channel)
+    private func sendEvent(_ id: Int, _ event: String, channel: String?, sent: (() -> Void)? = nil) {
+        if let sent {
+            backend.sendEvent(popupId: id, event: event, channel: channel, completion: sent)
+        } else {
+            backend.sendEvent(popupId: id, event: event, channel: channel)
+        }
         onEvent(id, event, channel)
     }
 
