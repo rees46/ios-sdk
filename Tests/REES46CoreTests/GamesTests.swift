@@ -17,7 +17,8 @@ final class GamesTests: XCTestCase {
     private var sdk: StoriesFakeSDK!
     private var stub: StoriesV3Stub!
     private var presented: [(game: PersonalizationGameViewController, presenter: UIViewController?)] = []
-    private var savedPresent: ((PersonalizationGameViewController, UIViewController?) -> Void)!
+    private var savedPresent: ((PersonalizationGameViewController, UIViewController, @escaping (Bool) -> Void) -> Void)!
+    private var savedAwaitPresenter: ((UIViewController?, @escaping (UIViewController?) -> Void) -> Void)!
 
     override func setUp() {
         super.setUp()
@@ -25,16 +26,20 @@ final class GamesTests: XCTestCase {
         sdk = StoriesFakeSDK(shopId: "games-\(UUID().uuidString)")
         presented = []
         savedPresent = PersonalizationGames.present
-        PersonalizationGames.present = { [unowned self] game, presenter in
+        savedAwaitPresenter = PersonalizationGames.awaitPresenter
+        PersonalizationGames.awaitPresenter = { presenter, completion in completion(presenter ?? UIViewController()) }
+        PersonalizationGames.present = { [unowned self] game, presenter, completion in
             game.dismissAction = { _ in }
             self.presented.append((game, presenter))
+            completion(true)
         }
         PersonalizationGames.apiHost = "app.rees46.ru"
         PersonalizationGames.cdnHost = nil
     }
 
     override func tearDown() {
-        PersonalizationGames.current?.close()
+        PersonalizationGames.close()
+        PersonalizationGames.awaitPresenter = savedAwaitPresenter
         PersonalizationGames.present = savedPresent
         PersonalizationGames.apiHost = nil
         PersonalizationGames.cdnHost = nil
@@ -189,7 +194,14 @@ final class GamesTests: XCTestCase {
         bridge.receive(message("vibrate", ["ms": 200]))
         bridge.receive(message("vibrate", ["ms": 5000]))
         bridge.receive(message("vibrate", ["ms": 0]))
-        XCTAssertEqual(vibrations, [200, 1000], "at most a second")
+        bridge.receive(message("vibrate", ["ms": Double.greatestFiniteMagnitude]))
+        bridge.receive(message("vibrate", ["ms": -Double.greatestFiniteMagnitude]))
+        bridge.receive(message("vibrate", ["ms": "1e100"]))
+        bridge.receive(message("vibrate", ["ms": Double.nan]))
+        bridge.receive(message("vibrate", ["ms": Double.infinity]))
+        bridge.receive(message("vibrate", ["ms": "not a number"]))
+        bridge.receive(message("vibrate", ["ms": "1e999"]))
+        XCTAssertEqual(vibrations, [200, 1000, 1000, 1000], "at most a second")
         bridge.receive(message("share", ["text": "I won!", "url": "https://shop.test/game"]))
         bridge.receive(message("share", ["text": "No link", "url": "javascript:alert(1)"]))
         XCTAssertEqual(shared.map(\.0), ["I won!", "No link"])
@@ -202,7 +214,7 @@ final class GamesTests: XCTestCase {
         XCTAssertEqual(closed, 1)
         bridge.canVibrate = false
         bridge.receive(message("vibrate", ["ms": 200]))
-        XCTAssertEqual(vibrations.count, 2, "no vibration without the capability")
+        XCTAssertEqual(vibrations.count, 4, "no vibration without the capability")
     }
 
     func test_motion_is_sent_once_subscribed_and_stops_with_the_game() {
@@ -237,6 +249,7 @@ final class GamesTests: XCTestCase {
         var dismissed = 0, closed = 0
         game.dismissAction = { _ in dismissed += 1 }
         game.onClosed = { closed += 1 }
+        game.didPresent()
         game.loadViewIfNeeded()
         XCTAssertEqual(game.modalPresentationStyle, .overFullScreen, "the player stays under the game")
         XCTAssertNotNil(game.webView)
@@ -247,7 +260,7 @@ final class GamesTests: XCTestCase {
         game.close()
         XCTAssertEqual(dismissed, 1)
         XCTAssertEqual(closed, 1)
-        XCTAssertEqual(events, ["game_close"])
+        XCTAssertEqual(events, ["game_open", "game_close"])
     }
 
     // MARK: - Games.open
@@ -297,6 +310,119 @@ final class GamesTests: XCTestCase {
         XCTAssertFalse(try XCTUnwrap(presented.last?.game).isClosed)
         Games.close()
         XCTAssertTrue(try XCTUnwrap(presented.last?.game).isClosed)
+    }
+
+    /// Drain the identity stage and its main-thread completions.
+    private func drainIdentityQueue() {
+        let drained = expectation(description: "identity queue drained")
+        let queue = sdk.sessionQueue
+        DispatchQueue.global().async {
+            queue.waitUntilAllOperationsAreFinished()
+            DispatchQueue.main.async { drained.fulfill() }
+        }
+        wait(for: [drained], timeout: 5)
+    }
+
+    func test_close_and_replacement_cancel_pending_identity_requests() {
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .game)
+        var closed: [String] = []
+        sdk.sessionQueue.queue.isSuspended = true
+        Games.open("cancelled", sdk: sdk) { closed.append("cancelled") }
+        Games.close()
+        Games.open("replaced", sdk: sdk) { closed.append("replaced") }
+        Games.open("latest", sdk: sdk) { closed.append("latest") }
+        XCTAssertEqual(closed, ["cancelled", "replaced"])
+        sdk.sessionQueue.queue.isSuspended = false
+        drainIdentityQueue()
+        XCTAssertEqual(presented.map { $0.game.bridge.code }, ["latest"])
+        XCTAssertEqual(recorder.types, ["game_open"])
+        Games.close()
+        XCTAssertEqual(closed, ["cancelled", "replaced", "latest"])
+    }
+
+    func test_close_and_replacement_cancel_pending_presenters() {
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .game)
+        var completions: [(UIViewController?) -> Void] = []
+        PersonalizationGames.awaitPresenter = { _, completion in completions.append(completion) }
+        var closed: [String] = []
+        Games.open("cancelled", sdk: sdk) { closed.append("cancelled") }
+        drainIdentityQueue()
+        Games.close()
+        Games.open("replaced", sdk: sdk) { closed.append("replaced") }
+        drainIdentityQueue()
+        Games.open("latest", sdk: sdk) { closed.append("latest") }
+        drainIdentityQueue()
+        XCTAssertEqual(completions.count, 3)
+        XCTAssertEqual(closed, ["cancelled", "replaced"])
+        XCTAssertTrue(recorder.types.isEmpty)
+        completions.first?(UIViewController())
+        completions.dropFirst().first?(nil)
+        completions.last?(UIViewController())
+        XCTAssertEqual(presented.map { $0.game.bridge.code }, ["latest"])
+        XCTAssertEqual(recorder.types, ["game_open"])
+        Games.close()
+        XCTAssertEqual(closed, ["cancelled", "replaced", "latest"])
+    }
+
+    func test_missing_presenter_resumes_story_without_game_events() throws {
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .game)
+        var completion: ((UIViewController?) -> Void)?
+        PersonalizationGames.awaitPresenter = { _, reply in completion = reply }
+        let slide = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel"]])
+        let story = PersonalizationStory(id: "40", name: "Spring", slides: [slide])
+        let session = StoriesSession(sdk: sdk, code: "block", v3Domain: "app.test")
+        let viewer = session.makeViewer(stories: [story], startIndex: 0)
+        session.buttonTapped(story, slide, try XCTUnwrap(slide.buttons.first), in: viewer)
+        drainIdentityQueue()
+        XCTAssertTrue(viewer.state.pauses.contains(.game))
+        XCTAssertTrue(recorder.types.isEmpty)
+        try XCTUnwrap(completion)(nil)
+        XCTAssertFalse(viewer.state.pauses.contains(.game))
+        XCTAssertFalse(Games.isOpen)
+        XCTAssertTrue(presented.isEmpty)
+        XCTAssertTrue(recorder.types.isEmpty)
+    }
+
+    func test_open_event_waits_for_successful_presentation() {
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .game)
+        var completion: ((Bool) -> Void)?
+        PersonalizationGames.present = { [unowned self] game, presenter, reply in
+            game.dismissAction = { _ in }
+            self.presented.append((game, presenter))
+            completion = reply
+        }
+        var closed = 0
+        Games.open("pending", sdk: sdk) { closed += 1 }
+        drainIdentityQueue()
+        XCTAssertTrue(recorder.types.isEmpty)
+        Games.close()
+        completion?(true)
+        XCTAssertEqual(closed, 1)
+        XCTAssertTrue(recorder.types.isEmpty)
+        Games.open("shown", sdk: sdk)
+        drainIdentityQueue()
+        XCTAssertTrue(recorder.types.isEmpty)
+        completion?(true)
+        XCTAssertEqual(recorder.types, ["game_open"])
+        Games.close()
+        XCTAssertEqual(recorder.types, ["game_open", "game_close"])
+    }
+
+    func test_rejected_presentation_closes_once_without_game_events() {
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .game)
+        PersonalizationGames.present = { _, _, completion in completion(false) }
+        var closed = 0
+        Games.open("rejected", sdk: sdk) { closed += 1 }
+        drainIdentityQueue()
+        Games.close()
+        XCTAssertEqual(closed, 1)
+        XCTAssertFalse(Games.isOpen)
+        XCTAssertTrue(recorder.types.isEmpty)
     }
 
     // MARK: - The "Game" button of a story slide

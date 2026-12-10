@@ -108,7 +108,8 @@ final class GameBridge {
         case "close":
             onClose()
         case "vibrate":
-            let ms = min(max(Int(PopupV3Value.num(payload["ms"], 0)), 0), Self.maxVibrate)
+            let value = PopupV3Value.num(payload["ms"], 0)
+            let ms = Int(min(max(value, 0), Double(Self.maxVibrate)))
             if ms > 0, canVibrate { vibrate(ms) }
         case "share":
             let text = payload["text"] as? String ?? ""
@@ -156,6 +157,7 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
     /// Игра закрыта — плеер сторис продолжает.
     var onClosed: (() -> Void)?
     private(set) var isClosed = false
+    private var isPresented = false
     /// Закрытие экрана; в тестах — подмена.
     var dismissAction: (PersonalizationGameViewController) -> Void = { game in
         game.presentingViewController?.dismiss(animated: true)
@@ -221,11 +223,19 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
             closeButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
             closeButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -8)
         ])
-        web.load(URLRequest(url: url))
+        if isPresented, !isClosed { web.load(URLRequest(url: url)) }
     }
 
     @objc private func closeTapped() {
         close()
+    }
+
+    func didPresent() {
+        guard !isClosed, !isPresented else { return }
+        isPresented = true
+        bridge.emit("game_open", [:])
+        // Страница не должна прислать started раньше game_open.
+        if !isClosed { webView?.load(URLRequest(url: url)) }
     }
 
     /// Закрыть игру: акселерометр, мост, экран; `game_close` и `onClosed` — один раз.
@@ -237,7 +247,7 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
         webView?.stopLoading()
         if PersonalizationGames.current === self { PersonalizationGames.current = nil }
         dismissAction(self)
-        bridge.emit("game_close", [:])
+        if isPresented { bridge.emit("game_close", [:]) }
         onClosed?()
         onClosed = nil
     }

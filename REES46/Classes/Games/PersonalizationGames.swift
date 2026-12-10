@@ -66,25 +66,54 @@ public enum PersonalizationGames {
         return open(code, sdk: resolved, source: .sdk, sourceId: nil, apiHost: nil, from: presenter, onClose: onClose)
     }
 
-    /// Закрыть открытую игру (событие `game_close`, `onClose`).
+    /// Закрыть открытую игру или отменить ожидающее открытие.
     public static func close() {
-        MainThread.run { current?.close() }
+        MainThread.run {
+            let request = pending
+            pending = nil
+            current?.close()
+            request?.finish()
+        }
     }
 
     // MARK: - Внутреннее
 
     /// Открытая игра.
     static weak var current: PersonalizationGameViewController?
-    /// Показ контейнера; в тестах — подмена.
-    static var present: (PersonalizationGameViewController, UIViewController?) -> Void = { game, presenter in
-        let deadline = Date().addingTimeInterval(PersonalizationStories.loadTimeout)
-        PersonalizationStories.awaitPresenter(presenter, until: deadline) { host in
-            guard let host else {
-                SdkLogger.area(.ui, .warning, "Games: nothing to present the game from")
-                return
-            }
-            host.personalizationTopmost.present(game, animated: true)
+    /// Ожидающее открытие (личность посетителя или presenter); только на главном потоке.
+    private final class OpenRequest {
+        var onClose: (() -> Void)?
+
+        init(_ onClose: (() -> Void)?) { self.onClose = onClose }
+
+        func finish() {
+            let callback = onClose
+            onClose = nil
+            callback?()
         }
+    }
+
+    private static var pending: OpenRequest?
+
+    /// Ожидание экрана и показ контейнера; в тестах — подмена.
+    static var awaitPresenter: (UIViewController?, @escaping (UIViewController?) -> Void) -> Void = { presenter, completion in
+        let deadline = Date().addingTimeInterval(PersonalizationStories.loadTimeout)
+        PersonalizationStories.awaitPresenter(presenter, until: deadline, completion)
+    }
+    static var present: (PersonalizationGameViewController, UIViewController, @escaping (Bool) -> Void) -> Void = { game, host, completion in
+        let top = host.personalizationTopmost
+        guard top.viewIfLoaded?.window != nil else { return completion(false) }
+        top.present(game, animated: true) {
+            completion(game.presentingViewController != nil)
+        }
+        // UIKit не вызывает completion, если отказался показывать контроллер.
+        if game.presentingViewController == nil { completion(false) }
+    }
+
+    private static func fail(_ request: OpenRequest) {
+        guard pending === request else { return }
+        pending = nil
+        request.finish()
     }
 
     /// Игра из сторис, попапа или кода: страница с личностью посетителя после `did`.
@@ -104,27 +133,50 @@ public enum PersonalizationGames {
         let cdn = cdnHost ?? Self.cdn(apiBase: (sdk as? SimplePersonalizationSDK)?.baseURL)
         let testMode = sdk.popups.testMode
         let events = sdk.sdkEvents
-        sdk.sessionQueue.addOperation {
-            let did = StoriesApiV3.awaitDeviceId(sdk) ?? ""
-            let sid = sdk.sessionIdForRequest()
-            MainThread.run {
-                guard let url = GamePage.url(
-                    cdn: cdn, shopId: sdk.shopId, did: did, sid: sid, code: code, api: api,
-                    source: source, sourceId: sourceId, testMode: testMode, lang: GamePage.language
-                ) else {
-                    SdkLogger.area(.ui, .warning, "Games: bad CDN or API host")
-                    onClose?()
-                    return
+        MainThread.run {
+            let request = OpenRequest(onClose)
+            let previous = pending
+            pending = request
+            current?.close()
+            previous?.finish()
+            guard pending === request else { return }
+            sdk.sessionQueue.addOperation {
+                let did = StoriesApiV3.awaitDeviceId(sdk) ?? ""
+                let sid = sdk.sessionIdForRequest()
+                MainThread.run {
+                    guard pending === request else { return }
+                    guard let url = GamePage.url(
+                        cdn: cdn, shopId: sdk.shopId, did: did, sid: sid, code: code, api: api,
+                        source: source, sourceId: sourceId, testMode: testMode, lang: GamePage.language
+                    ) else {
+                        SdkLogger.area(.ui, .warning, "Games: bad CDN or API host")
+                        fail(request)
+                        return
+                    }
+                    awaitPresenter(presenter) { host in
+                        guard pending === request else { return }
+                        guard let host else {
+                            SdkLogger.area(.ui, .warning, "Games: nothing to present the game from")
+                            fail(request)
+                            return
+                        }
+                        let bridge = GameBridge(code: code, source: source, sourceId: sourceId) { type, params in
+                            events.emit(PersonalizationEvent(source: .game, type: type, campaignId: code, params: params))
+                        }
+                        let game = PersonalizationGameViewController(url: url, bridge: bridge)
+                        game.onClosed = { request.finish() }
+                        pending = nil
+                        current = game
+                        present(game, host) { shown in
+                            guard current === game, !game.isClosed else { return }
+                            if shown {
+                                game.didPresent()
+                            } else {
+                                game.close()
+                            }
+                        }
+                    }
                 }
-                let bridge = GameBridge(code: code, source: source, sourceId: sourceId) { type, params in
-                    events.emit(PersonalizationEvent(source: .game, type: type, campaignId: code, params: params))
-                }
-                current?.close()
-                let game = PersonalizationGameViewController(url: url, bridge: bridge)
-                game.onClosed = onClose
-                current = game
-                present(game, presenter)
-                bridge.emit("game_open", [:])
             }
         }
         return true
