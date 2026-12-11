@@ -974,14 +974,14 @@ final class StoriesSession {
         _ button: PersonalizationStorySlide.Button,
         in viewer: PersonalizationStoriesViewController?
     ) {
+        // Один `click` на нажатие: и когда игра открылась, и когда кнопка сработала как ссылка.
+        trackClick(story, slide, url: slide.link(of: button))
         if button.action == .game, let code = button.gameCode, let sdk {
             viewer?.setPaused(.game, true)
-            trackClick(story, slide, url: slide.link(of: button))
             let opened = openGame(code, sdk, story.id, v3?.domain, viewer) { [weak viewer] in viewer?.setPaused(.game, false) }
             if opened { return }
             viewer?.setPaused(.game, false)
         }
-        trackClick(story, slide, url: slide.link(of: button))
         let element = button.element ?? slide.offer.flatMap { offer -> StoriesElement? in
             if case .product(let element)? = offer.source { return element }
             return nil

@@ -475,12 +475,16 @@ final class GamesTests: XCTestCase {
     func test_a_game_button_that_opens_no_game_works_as_its_link() throws {
         let slide = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel", "link": "https://shop.test/game"]])
         let story = PersonalizationStory(id: "40", name: "Spring", slides: [slide])
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .stories)
         let session = StoriesSession(sdk: sdk, code: "block", v3Domain: "app.test")
         var opened: [URL] = []
         session.openURL = { opened.append($0) }
         session.openGame = { _, _, _, _, _, _ in false }
         session.buttonTapped(story, slide, try XCTUnwrap(slide.buttons.first), in: nil)
         XCTAssertEqual(opened.map(\.absoluteString), ["https://shop.test/game"])
+        XCTAssertEqual(recorder.types, ["click"], "one click for one tap")
+        XCTAssertEqual(stub.sentEvents(), ["click"])
     }
 
     // MARK: - The "Game" button of a popup
