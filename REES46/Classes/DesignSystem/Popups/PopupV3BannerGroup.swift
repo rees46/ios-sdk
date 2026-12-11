@@ -22,8 +22,16 @@ import UIKit
 ///     stack.addArrangedSubview(group)
 public final class PersonalizationBannerGroupView: UIView, PopupsV3BannerGroupObserver, UIScrollViewDelegate {
 
-    /// Код группы в ЛК (Витрина → Попапы → Группы баннеров).
-    public let code: String
+    /// Код группы в ЛК (Витрина → Попапы → Группы баннеров). Группа из storyboard или xib получает
+    /// его в инспекторе атрибутов (`Code`), как группа Android — атрибутом `app:code`. Новый код —
+    /// группа рисуется заново.
+    @IBInspectable public var code: String {
+        didSet {
+            guard code != oldValue else { return }
+            accessibilityIdentifier = "bannerGroup.\(code)"
+            if window != nil { draw() }
+        }
+    }
     /// Магазин; `nil` — единственный зарегистрированный.
     public let shopId: String?
     /// Состав или высота группы изменились: баннеры появились, сменились, пропали. Для хоста,
@@ -156,16 +164,25 @@ public final class PersonalizationBannerGroupView: UIView, PopupsV3BannerGroupOb
             stopTimers()
             return
         }
-        if engine == nil, instanceHandle == nil { resolveSDK() }
+        guard engine != nil else {
+            // Группа без явного инстанса: `attach` сам рисует её в окне — сразу или когда инстанс
+            // появится. Второй отрисовки здесь нет: она сдвинула бы ротацию и запросила бы персональный
+            // промокод ещё раз.
+            if instanceHandle == nil { instanceHandle = connect(self) }
+            return
+        }
         draw()
     }
 
-    private func resolveSDK() {
+    /// Инстанс SDK по `shopId` группе без явного: `attach` — сразу или когда инстанс появится
+    /// (ожидание — в возвращённом `Cancellable`). В тестах — подмена.
+    var connect: (PersonalizationBannerGroupView) -> Cancellable? = { group in
         do {
-            attach(try Rees46.instance(for: shopId))
+            group.attach(try Rees46.instance(for: group.shopId))
+            return nil
         } catch {
-            instanceHandle = Rees46.awaitInstance(for: shopId) { [weak self] resolved in
-                MainThread.run { self?.attach(resolved) }
+            return Rees46.awaitInstance(for: group.shopId) { [weak group] resolved in
+                MainThread.run { group?.attach(resolved) }
             }
         }
     }
@@ -173,14 +190,16 @@ public final class PersonalizationBannerGroupView: UIView, PopupsV3BannerGroupOb
     // MARK: - Отрисовка
 
     /// Лента изменилась: группа перерисовывается, если её состав другой. Тот же состав остаётся на
-    /// месте — без нового круга ротации и повторных `show`.
+    /// месте — без нового круга ротации и повторных `show`. Баннер, уже показанный в этой отрисовке,
+    /// своим показом записан в частоту и лимиты: при сравнении они его не отсеивают, иначе он пропал бы
+    /// с экрана на глазах у посетителя.
     func bannersChanged() {
         guard window != nil, let engine else { return }
-        let candidates = engine.bannerCandidates(group: code).map(\.id)
+        let candidates = engine.bannerCandidates(group: code, shown: shown).map(\.id)
         let same: Bool
         switch rotation {
         case .carousel: same = !bannerIds.isEmpty && candidates == bannerIds
-        case .priority: same = bannerIds.count == 1 && engine.topBanners(group: code).map(\.id).contains(bannerIds[0])
+        case .priority: same = bannerIds.count == 1 && engine.topBanners(group: code, shown: shown).map(\.id).contains(bannerIds[0])
         }
         if !same { draw() }
     }

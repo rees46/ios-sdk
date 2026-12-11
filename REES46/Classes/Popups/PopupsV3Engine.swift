@@ -524,8 +524,9 @@ final class PopupsV3Engine {
 
     /// Баннеры группы `code`, которые можно показать: встроенные попапы этой группы, прошедшие
     /// частоту и лимиты на устройстве и не закрытые в этом сеансе, — по убыванию `priority`, при
-    /// равных — в порядке списка. Пока движок не работает — пусто.
-    func bannerCandidates(group code: String) -> [PopupV3] {
+    /// равных — в порядке списка. Пока движок не работает — пусто. `shown` — баннеры, уже показанные
+    /// в отрисовке группы: их показ сам записан в частоту и лимиты, и они ими не отсеиваются.
+    func bannerCandidates(group code: String, shown: Set<Int> = []) -> [PopupV3] {
         guard started else { return [] }
         if dismissed.sid != sid() { dismissed = (sid(), []) }
         let candidates = inline.enumerated().filter { item in
@@ -535,6 +536,7 @@ final class PopupsV3Engine {
                 PopupsV3Log.log("banner \(popup.id) of the group \(code) skipped: its countdown is over")
                 return false
             }
+            if shown.contains(popup.id) { return true }
             let check = frequency.canShow(popup, onScreen: false)
             if !check.ok { PopupsV3Log.log("banner \(popup.id) of the group \(code) skipped: \(check.reason ?? "")") }
             return check.ok
@@ -545,8 +547,8 @@ final class PopupsV3Engine {
     }
 
     /// Кандидаты с наибольшим приоритетом — из них ротация `priority` берёт по одному.
-    func topBanners(group code: String) -> [PopupV3] {
-        let candidates = bannerCandidates(group: code)
+    func topBanners(group code: String, shown: Set<Int> = []) -> [PopupV3] {
+        let candidates = bannerCandidates(group: code, shown: shown)
         guard let first = candidates.first else { return [] }
         return candidates.filter { $0.priority == first.priority }
     }
