@@ -458,6 +458,20 @@ final class PopupsV3Engine {
             PopupsV3Log.log("popup \(id) skipped: its countdown is over")
             return
         }
+        // Подготовка идёт до 3 с: приложение могло уйти в фон или на экран, которого нет в целевых.
+        // Попап по триггеру тогда не показывается — его триггер сработает снова на своём экране.
+        if !manual {
+            guard isForeground else {
+                showing.remove(id)
+                PopupsV3Log.log("popup \(id) skipped: the app went to the background while it was prepared")
+                return
+            }
+            guard popup.matches(screen: currentScreen) else {
+                showing.remove(id)
+                PopupsV3Log.log("popup \(id) skipped: screen \(currentScreen ?? "nil") is not in its target screens")
+                return
+            }
+        }
         // Пока ждали промокод, могла открыться другая модалка.
         let slot = presenter.canOpen(popup)
         guard slot.ok else {

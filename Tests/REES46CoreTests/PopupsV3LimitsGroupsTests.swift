@@ -434,6 +434,46 @@ final class PopupsV3LimitsGroupsTests: XCTestCase {
         XCTAssertEqual(backend.count(1, "show"), 1)
     }
 
+    func test_a_popup_prepared_while_the_app_left_its_screen_is_not_shown_on_another_one() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, [
+            "trigger_type": "screen_open", "target_screens": ["home"], "design": PopupsTestDesigns.text(image: "https://cdn.test/big.jpg")
+        ]))
+        let engine = start([popup])
+        engine.screenOpened("home")
+        engine.screenOpened("cart")
+        images.finish("https://cdn.test/big.jpg")
+        XCTAssertEqual(presenter.shown, [], "not on the cart")
+        XCTAssertEqual(backend.count(1, "show"), 0)
+        XCTAssertEqual(frequency().showCount(1).total, 0, "nothing is counted")
+        engine.screenOpened("home")
+        XCTAssertEqual(presenter.shown, [1], "its own screen shows it, the image is there")
+    }
+
+    func test_a_popup_prepared_while_the_app_went_to_the_background_is_not_shown() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, [
+            "trigger_type": "time_on_screen", "trigger_value": 1, "design": PopupsTestDesigns.text(image: "https://cdn.test/big.jpg")
+        ]))
+        let engine = start([popup])
+        engine.screenOpened("home")
+        clock.advance(to: 1)
+        engine.enteredBackground()
+        images.finish("https://cdn.test/big.jpg")
+        XCTAssertEqual(presenter.shown, [])
+        engine.enteredForeground()
+        clock.advance(to: 2)
+        XCTAssertEqual(presenter.shown, [1], "back in the foreground its timer runs again")
+    }
+
+    func test_a_manual_show_waits_for_its_images_on_any_screen() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["target_screens": ["home"], "design": PopupsTestDesigns.text(image: "https://cdn.test/big.jpg")]))
+        let engine = start([])
+        backend.popupsById[1] = popup
+        engine.show(id: 1)
+        engine.screenOpened("cart")
+        images.finish("https://cdn.test/big.jpg")
+        XCTAssertEqual(presenter.shown, [1], "a manual show has no screens")
+    }
+
     func test_a_popup_with_slow_images_is_shown_in_3_seconds_as_is() throws {
         let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["design": PopupsTestDesigns.text(image: "https://cdn.test/slow.jpg")]))
         start([popup])
