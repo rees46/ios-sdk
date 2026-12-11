@@ -31,7 +31,7 @@ final class SdkEventsTests: XCTestCase {
 
     override func tearDown() {
         // The events sent by the test reach the stub, not the network.
-        _ = StoriesApiV3.eventsInFlight.wait(timeout: .now() + 2)
+        StoriesApiV3.waitForEvents(timeout: 2)
         StoriesApiV3.transport = savedTransport
         sdk = nil
         super.tearDown()

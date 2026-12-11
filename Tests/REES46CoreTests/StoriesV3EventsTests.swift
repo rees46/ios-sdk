@@ -44,7 +44,7 @@ final class StoriesV3EventsTests: XCTestCase {
     }
 
     override func tearDown() {
-        _ = StoriesApiV3.eventsInFlight.wait(timeout: .now() + 2)
+        StoriesApiV3.waitForEvents(timeout: 2)
         StoriesApiV3.transport = savedTransport
         window?.isHidden = true
         window = nil
@@ -54,7 +54,7 @@ final class StoriesV3EventsTests: XCTestCase {
 
     /// What reached the server, once the events in flight are answered.
     private func sent() -> [[String: Any]] {
-        _ = StoriesApiV3.eventsInFlight.wait(timeout: .now() + 2)
+        StoriesApiV3.waitForEvents(timeout: 2)
         lock.lock()
         defer { lock.unlock() }
         return posted

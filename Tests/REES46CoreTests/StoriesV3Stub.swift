@@ -38,13 +38,13 @@ final class StoriesV3Stub {
     }
 
     func restore() {
-        _ = StoriesApiV3.eventsInFlight.wait(timeout: .now() + 2)
+        StoriesApiV3.waitForEvents(timeout: 2)
         StoriesApiV3.transport = saved
     }
 
     /// Event bodies, once the events in flight are answered.
     func sent() -> [[String: Any]] {
-        _ = StoriesApiV3.eventsInFlight.wait(timeout: .now() + 2)
+        StoriesApiV3.waitForEvents(timeout: 2)
         lock.lock()
         defer { lock.unlock() }
         return posted

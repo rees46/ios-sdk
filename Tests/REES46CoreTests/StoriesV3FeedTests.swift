@@ -26,7 +26,7 @@ final class StoriesV3FeedTests: XCTestCase {
 
     override func tearDown() {
         // The events sent by the test reach the stub, not the network.
-        _ = StoriesApiV3.eventsInFlight.wait(timeout: .now() + 2)
+        StoriesApiV3.waitForEvents(timeout: 2)
         StoriesApiV3.transport = savedTransport
         StoriesApiV3.eventsWait = savedWait
         window?.isHidden = true
@@ -132,6 +132,26 @@ final class StoriesV3FeedTests: XCTestCase {
         let loaded = expectation(description: "feed")
         StoriesBlockLoader.load(sdk: sdk, code: "b", v3Domain: "app.test") { _ in loaded.fulfill() }
         wait(for: [loaded], timeout: 5)
+        server.release()
+    }
+
+    func test_events_of_another_block_or_shop_do_not_hold_the_feed() {
+        let server = Server()
+        let ok = response(200)
+        StoriesApiV3.transport = { request, completion in server.handle(request, completion, feed: Self.emptyFeed, ok: ok) }
+        StoriesApiV3.eventsWait = 10
+        let shop = "feed-\(UUID().uuidString)"
+        let sdk = StoriesFakeSDK(shopId: shop)
+        let slide = PersonalizationStorySlide(id: "11", kind: .image)
+        let story = PersonalizationStory(id: "5", name: "S", slides: [slide])
+        // Unanswered: a view of another block of the shop and a view of the same block of another shop.
+        StoriesSession(sdk: sdk, code: "other", v3Domain: "app.test").slideShown(story, slide)
+        StoriesSession(sdk: StoriesFakeSDK(shopId: shop + "-other"), code: "onboarding", v3Domain: "app.test").slideShown(story, slide)
+        let started = Date()
+        let loaded = expectation(description: "feed")
+        StoriesBlockLoader.load(sdk: sdk, code: "onboarding", v3Domain: "app.test") { _ in loaded.fulfill() }
+        wait(for: [loaded], timeout: 5)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3, "no wait for the events of others: they are held for good")
         server.release()
     }
 }
