@@ -29,7 +29,7 @@ final class GamesTests: XCTestCase {
         savedAwaitPresenter = PersonalizationGames.awaitPresenter
         PersonalizationGames.awaitPresenter = { presenter, completion in completion(presenter ?? UIViewController()) }
         PersonalizationGames.present = { [unowned self] game, presenter, completion in
-            game.dismissAction = { _ in }
+            game.dismissAction = { _, done in done() }
             self.presented.append((game, presenter))
             completion(true)
         }
@@ -247,7 +247,7 @@ final class GamesTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://cdn.rees46.ru/games/index.html#code=spring_wheel"))
         let game = PersonalizationGameViewController(url: url, bridge: bridge)
         var dismissed = 0, closed = 0
-        game.dismissAction = { _ in dismissed += 1 }
+        game.dismissAction = { _, done in dismissed += 1; done() }
         game.onClosed = { closed += 1 }
         game.didPresent()
         game.loadViewIfNeeded()
@@ -391,7 +391,7 @@ final class GamesTests: XCTestCase {
         sdk.addEventListener(recorder, source: .game)
         var completion: ((Bool) -> Void)?
         PersonalizationGames.present = { [unowned self] game, presenter, reply in
-            game.dismissAction = { _ in }
+            game.dismissAction = { _, done in done() }
             self.presented.append((game, presenter))
             completion = reply
         }
@@ -410,6 +410,50 @@ final class GamesTests: XCTestCase {
         XCTAssertEqual(recorder.types, ["game_open"])
         Games.close()
         XCTAssertEqual(recorder.types, ["game_open", "game_close"])
+    }
+
+    func test_a_new_game_is_shown_once_the_closed_one_has_left_the_screen() {
+        var leaving: [() -> Void] = []
+        PersonalizationGames.present = { [unowned self] game, presenter, completion in
+            game.dismissAction = { _, done in leaving.append(done) }
+            self.presented.append((game, presenter))
+            completion(true)
+        }
+        var closed: [String] = []
+        Games.open("first", sdk: sdk) { closed.append("first") }
+        waitPresented(1)
+        Games.open("second", sdk: sdk) { closed.append("second") }
+        drainIdentityQueue()
+        XCTAssertEqual(closed, ["first"])
+        XCTAssertEqual(presented.map { $0.game.bridge.code }, ["first"], "not over the game that is leaving: UIKit would refuse")
+        XCTAssertEqual(leaving.count, 1)
+        leaving.first?()
+        XCTAssertEqual(presented.map { $0.game.bridge.code }, ["first", "second"])
+        XCTAssertTrue(Games.isOpen)
+        XCTAssertTrue(PersonalizationGames.current === presented.last?.game)
+        Games.close()
+        leaving.forEach { $0() }
+        XCTAssertEqual(closed, ["first", "second"])
+        XCTAssertNil(PersonalizationGames.leaving)
+    }
+
+    func test_a_game_closed_while_the_previous_one_leaves_is_not_shown() {
+        var leaving: [() -> Void] = []
+        PersonalizationGames.present = { [unowned self] game, presenter, completion in
+            game.dismissAction = { _, done in leaving.append(done) }
+            self.presented.append((game, presenter))
+            completion(true)
+        }
+        var closed: [String] = []
+        Games.open("first", sdk: sdk) { closed.append("first") }
+        waitPresented(1)
+        Games.open("second", sdk: sdk) { closed.append("second") }
+        drainIdentityQueue()
+        Games.close()
+        XCTAssertEqual(closed, ["first", "second"])
+        leaving.forEach { $0() }
+        XCTAssertEqual(presented.map { $0.game.bridge.code }, ["first"])
+        XCTAssertFalse(Games.isOpen)
     }
 
     func test_rejected_presentation_closes_once_without_game_events() {

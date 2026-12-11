@@ -80,6 +80,8 @@ public enum PersonalizationGames {
 
     /// Открытая игра.
     static weak var current: PersonalizationGameViewController?
+    /// Закрытая игра, которая ещё уходит с экрана: новую показываем после неё.
+    static weak var leaving: PersonalizationGameViewController?
     /// Ожидающее открытие (личность посетителя или presenter); только на главном потоке.
     private final class OpenRequest {
         var onClose: (() -> Void)?
@@ -108,6 +110,12 @@ public enum PersonalizationGames {
         }
         // UIKit не вызывает completion, если отказался показывать контроллер.
         if game.presentingViewController == nil { completion(false) }
+    }
+
+    /// `block` — когда закрытая игра ушла с экрана; сразу, если уходящей нет.
+    private static func afterLeaving(_ block: @escaping () -> Void) {
+        guard let game = leaving else { return block() }
+        game.whenDismissed(block)
     }
 
     private static func fail(_ request: OpenRequest) {
@@ -160,19 +168,24 @@ public enum PersonalizationGames {
                             fail(request)
                             return
                         }
-                        let bridge = GameBridge(code: code, source: source, sourceId: sourceId) { type, params in
-                            events.emit(PersonalizationEvent(source: .game, type: type, campaignId: code, params: params))
-                        }
-                        let game = PersonalizationGameViewController(url: url, bridge: bridge)
-                        game.onClosed = { request.finish() }
-                        pending = nil
-                        current = game
-                        present(game, host) { shown in
-                            guard current === game, !game.isClosed else { return }
-                            if shown {
-                                game.didPresent()
-                            } else {
-                                game.close()
+                        // Прежняя игра ещё уходит с экрана: показ поверх уходящего контроллера UIKit
+                        // отклонит, и новая игра сразу закрылась бы. Показываем, когда она ушла.
+                        afterLeaving {
+                            guard pending === request else { return }
+                            let bridge = GameBridge(code: code, source: source, sourceId: sourceId) { type, params in
+                                events.emit(PersonalizationEvent(source: .game, type: type, campaignId: code, params: params))
+                            }
+                            let game = PersonalizationGameViewController(url: url, bridge: bridge)
+                            game.onClosed = { request.finish() }
+                            pending = nil
+                            current = game
+                            present(game, host) { shown in
+                                guard current === game, !game.isClosed else { return }
+                                if shown {
+                                    game.didPresent()
+                                } else {
+                                    game.close()
+                                }
                             }
                         }
                     }

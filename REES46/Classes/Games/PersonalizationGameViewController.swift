@@ -158,10 +158,16 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
     var onClosed: (() -> Void)?
     private(set) var isClosed = false
     private var isPresented = false
-    /// Закрытие экрана; в тестах — подмена.
-    var dismissAction: (PersonalizationGameViewController) -> Void = { game in
-        game.presentingViewController?.dismiss(animated: true)
+    /// Закрытие экрана; `done` — экран ушёл (сразу, если его не показывали). В тестах — подмена.
+    var dismissAction: (PersonalizationGameViewController, @escaping () -> Void) -> Void = { game, done in
+        guard let presenting = game.presentingViewController else { return done() }
+        presenting.dismiss(animated: true, completion: done)
     }
+    /// Закрытая игра ещё уходит с экрана.
+    private(set) var isDismissing = false
+    private var afterDismissal: [() -> Void] = []
+    /// Дольше ухода с экрана не ждём: UIKit не зовёт `completion`, если отказался закрывать.
+    static var dismissalWait: TimeInterval = 2
 
     init(url: URL, bridge: GameBridge) {
         self.url = url
@@ -246,10 +252,29 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: GameBridge.handlerName)
         webView?.stopLoading()
         if PersonalizationGames.current === self { PersonalizationGames.current = nil }
-        dismissAction(self)
+        isDismissing = true
+        PersonalizationGames.leaving = self
+        dismissAction(self) { self.dismissed() }
+        if isDismissing {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.dismissalWait) { self.dismissed() }
+        }
         if isPresented { bridge.emit("game_close", [:]) }
         onClosed?()
         onClosed = nil
+    }
+
+    /// `block` — когда закрытая игра ушла с экрана; сразу, если не уходит. На главном потоке.
+    func whenDismissed(_ block: @escaping () -> Void) {
+        if isDismissing { afterDismissal.append(block) } else { block() }
+    }
+
+    private func dismissed() {
+        guard isDismissing else { return }
+        isDismissing = false
+        if PersonalizationGames.leaving === self { PersonalizationGames.leaving = nil }
+        let blocks = afterDismissal
+        afterDismissal = []
+        blocks.forEach { $0() }
     }
 
     private func share(text: String, url: URL?) {
