@@ -103,6 +103,24 @@ final class StoriesV3FontsTests: XCTestCase {
         XCTAssertEqual(warnings, ["Tele2 Sans", "Other Font"])
     }
 
+    func test_a_font_the_app_registers_later_is_found_on_the_next_draw() {
+        let saved = PersonalizationStoryFonts.lookup
+        defer { PersonalizationStoryFonts.lookup = saved }
+        var registered = false
+        var lookups = 0
+        PersonalizationStoryFonts.lookup = { name, bold, italic in
+            lookups += 1
+            return registered ? PersonalizationStoryFonts.face(named: "Georgia", bold: bold, italic: italic) : nil
+        }
+        XCTAssertEqual(font("Brand Sans", size: 20), font(nil, size: 20), "not yet in the app: font_type")
+        XCTAssertEqual(font("Brand Sans", size: 20), font(nil, size: 20))
+        registered = true
+        XCTAssertEqual(font("Brand Sans", size: 20).fontName, "Georgia", "the miss is not remembered")
+        XCTAssertEqual(font("Brand Sans", size: 30).fontName, "Georgia")
+        XCTAssertEqual(lookups, 3, "a found face is remembered")
+        XCTAssertEqual(warnings, ["Brand Sans"], "one warning per name")
+    }
+
     func test_the_text_block_draws_the_font_of_the_project() throws {
         let view = PersonalizationStoryTextBlock()
         view.apply(try XCTUnwrap(block(["font_family": "Georgia", "font_size": "40", "bold": true])))

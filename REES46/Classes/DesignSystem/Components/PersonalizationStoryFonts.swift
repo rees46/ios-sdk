@@ -13,9 +13,13 @@ enum PersonalizationStoryFonts {
         SdkLogger.area(.storiesV3, .warning, "the font \"\(name)\" is not in the app: the text block uses its font_type")
     }
 
+    /// Поиск начертания (`face(named:bold:italic:)`); подменяется в тестах.
+    static var lookup: (String, Bool, Bool) -> String? = { name, bold, italic in face(named: name, bold: bold, italic: italic) }
+
     private static let lock = NSLock()
-    /// Найденные начертания: ключ — имя, жирный, курсив; значение — PostScript-имя или `nil` (нет).
-    private static var resolved: [String: String?] = [:]
+    /// Найденные начертания: ключ — имя, жирный, курсив; значение — PostScript-имя. Промах не
+    /// запоминается: шрифт, который приложение зарегистрирует позже, находится при следующей отрисовке.
+    private static var resolved: [String: String] = [:]
     private static var logged = Set<String>()
 
     /// Шрифт проекта кеглем `size` или `nil`, если в приложении его нет.
@@ -28,10 +32,12 @@ enum PersonalizationStoryFonts {
         if let cached {
             postScript = cached
         } else {
-            postScript = face(named: name, bold: bold, italic: italic)
-            lock.lock()
-            resolved[key] = .some(postScript)
-            lock.unlock()
+            postScript = lookup(name, bold, italic)
+            if let postScript {
+                lock.lock()
+                resolved[key] = postScript
+                lock.unlock()
+            }
         }
         guard let postScript, let font = UIFont(name: postScript, size: size) else {
             warnOnce(name)
