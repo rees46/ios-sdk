@@ -407,4 +407,31 @@ final class StoriesV3WidgetsTests: XCTestCase {
         let controller = try XCTUnwrap(other.makeWidgetViews(story: other.stories[0], slide: other.stories[0].slides[1]).first?.view.controller)
         XCTAssertEqual(controller.mode, .answered, "the answer is kept for the feed")
     }
+
+    func test_the_callbacks_of_a_slide_get_the_campaign_as_it_is_now() throws {
+        let session = StoriesSession(sdk: sdk, code: "block", v3Domain: "app.test")
+        session.widgetTransport = transport
+        let viewer = session.makeViewer(stories: [try story()], startIndex: 0)
+        viewer.startSlide = { _ in 1 }
+        viewer.schedule = clock.schedule
+        let page = try showViewer(viewer, keep: &window)
+        var answered: [PersonalizationStory] = []
+        var copied: [PersonalizationStory] = []
+        viewer.onWidgetAnswer = { story, _, _, _ in answered.append(story) }
+        viewer.onPromoCopied = { story, _, _ in copied.append(story) }
+        // Liked and saved after the slide was shown.
+        viewer.updateStory("5") { story in
+            story.reaction = .like
+            story.favorite = true
+        }
+        try XCTUnwrap(page.slideView?.widgetViews.first).controller.answer(optionIds: ["b"])
+        transport.complete(.success(reply(["b"], widgetScore: 4)))
+        XCTAssertEqual(answered.map(\.reaction), [.like])
+        XCTAssertEqual(answered.map(\.favorite), [true])
+        XCTAssertEqual(answered.map(\.widgetScore), [4], "with the score of this answer")
+        page.slideView?.onPromoCopied?("SALE")
+        XCTAssertEqual(copied.map(\.reaction), [.like])
+        XCTAssertEqual(copied.map(\.favorite), [true])
+        XCTAssertEqual(copied.map(\.widgetScore), [4])
+    }
 }

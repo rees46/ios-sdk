@@ -1084,7 +1084,9 @@ extension PersonalizationStoriesViewController {
         on page: PersonalizationStoryPageViewController
     ) {
         if let score = reply.widgetScore { updateStory(story.id) { $0.widgetScore = score } }
-        if isNew { onWidgetAnswer?(story, slide, widget, reply) }
+        // Кампания — с новой оценкой и с тем, что изменилось после показа слайда (лайк, избранное).
+        let current = stories.first { $0.id == story.id } ?? story
+        if isNew { onWidgetAnswer?(current, slide, widget, reply) }
         guard let target = widget.gotoSlide(after: reply), page === activePage, page.currentSlide?.id == slide.id,
               !state.isClosing else { return }
         let shown = shownSlides
@@ -1433,11 +1435,25 @@ extension PersonalizationStoryPageViewController {
             guard let self else { return }
             self.viewer?.posterShown(on: self, noData: noData)
         }
+        // Нажатия отдают кампанию на момент нажатия (`self.story`): лайк, избранное и оценка меняют её
+        // после показа слайда, а копия в замыкании осталась бы прежней. Опросам и виджетам нужен id.
         let story = self.story
-        next.onButton = { [weak self] button in self?.viewer?.buttonTapped(story, slide, button) }
-        next.onProduct = { [weak self] offer in self?.viewer?.productTapped(story, slide, offer) }
-        next.onHeader = { [weak self] header in self?.viewer?.headerTapped(story, slide, header) }
-        next.onPromoCopied = { [weak self] code in self?.viewer?.promoCopied(story, slide, code) }
+        next.onButton = { [weak self] button in
+            guard let self else { return }
+            self.viewer?.buttonTapped(self.story, slide, button)
+        }
+        next.onProduct = { [weak self] offer in
+            guard let self else { return }
+            self.viewer?.productTapped(self.story, slide, offer)
+        }
+        next.onHeader = { [weak self] header in
+            guard let self else { return }
+            self.viewer?.headerTapped(self.story, slide, header)
+        }
+        next.onPromoCopied = { [weak self] code in
+            guard let self else { return }
+            self.viewer?.promoCopied(self.story, slide, code)
+        }
         next.onProductsToggle = { [weak self] expanded in
             guard let self else { return }
             self.viewer?.productsToggled(expanded, on: self)
@@ -1489,7 +1505,7 @@ extension PersonalizationStoryPageViewController {
             let widget = card.controller.widget
             card.controller.onAnswer = { [weak self] reply, isNew in
                 guard let self else { return }
-                self.viewer?.widgetAnswered(reply, isNew: isNew, widget: widget, story: story, slide: slide, on: self)
+                self.viewer?.widgetAnswered(reply, isNew: isNew, widget: widget, story: self.story, slide: slide, on: self)
             }
             card.onPress = { [weak self] in
                 guard let self else { return }
