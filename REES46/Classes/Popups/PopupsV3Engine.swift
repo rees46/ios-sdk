@@ -349,6 +349,8 @@ final class PopupsV3Engine {
     // MARK: - Показ
 
     /// Ручной показ: попап по id с сервера, без экранов, частоты и лимитов; в них не учитывается.
+    /// Встроенный баннер так не показывается: его рисует группа на экране приложения, а в своём окне
+    /// его прозрачная подложка глотала бы все касания и не закрывалась бы.
     func show(id: Int) {
         guard enabled else {
             PopupsV3Log.log("popup \(id) is not shown: popups are not enabled")
@@ -356,6 +358,10 @@ final class PopupsV3Engine {
         }
         backend.fetchPopup(id: id, testMode: testMode) { [weak self] popup in
             guard let popup else { return }
+            guard !popup.isInline else {
+                PopupsV3Log.log("popup \(id) skipped: an inline banner is shown by its banner group")
+                return
+            }
             self?.show(popup, manual: true)
         }
     }
@@ -376,7 +382,7 @@ final class PopupsV3Engine {
 
     private func show(_ popup: PopupV3, manual: Bool) {
         let id = popup.id
-        guard !showing.contains(id), !presenter.isOpen(id) else { return }
+        guard !popup.isInline, !showing.contains(id), !presenter.isOpen(id) else { return }
         if !manual {
             let check = frequency.canShow(popup)
             guard check.ok else {

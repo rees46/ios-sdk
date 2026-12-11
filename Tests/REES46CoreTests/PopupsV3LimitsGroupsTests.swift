@@ -336,6 +336,18 @@ final class PopupsV3LimitsGroupsTests: XCTestCase {
         XCTAssertTrue(store.canShow(limited).ok, "an automatic show is still allowed")
     }
 
+    func test_a_manual_show_of_an_inline_banner_opens_no_window() throws {
+        start([])
+        let engine = try XCTUnwrap(engines.first)
+        backend.popupsById[7] = try XCTUnwrap(PopupsTestDesigns.banner(7))
+        backend.popupsById[8] = try XCTUnwrap(PopupsTestDesigns.popup(8))
+        engine.show(id: 7)
+        XCTAssertEqual(presenter.shown, [], "its transparent backdrop would take every touch of the app")
+        XCTAssertEqual(backend.count(7, "show"), 0)
+        engine.show(id: 8)
+        XCTAssertEqual(presenter.shown, [8], "other popups are shown by id as before")
+    }
+
     // MARK: - ttl
 
     func test_the_list_is_asked_again_when_its_ttl_is_over() {
