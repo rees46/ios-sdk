@@ -159,14 +159,14 @@ struct SearchAPIImpl: SearchAPI {
     /// The longest message the server takes.
     static let agentMessageLimit = 500
 
-    /// `GET api/v3/storefront/search/agent` on `appDomain`, the dialog in `payload`. The server always sends
-    /// a body; an answer without one is read, defensively, as a dialog without sessions.
+    /// `GET api/v3/storefront/search/agent` on `appDomain`, the dialog in `payload`. An answer without a body
+    /// has no `payload`: it is `decoding`, as `agent`'s, on Android and in the web SDK.
     static func agentDialogRequest(sessionId: Int?, locations: [String]?) -> ApiRequest<Rees46.AgentDialogResponse> {
         var fields = CatalogQuery()
         fields.set("session_id", int: sessionId)
         fields.set("location", list: locations)
         var request = ApiRequest(method: .get, path: agentPath, query: fields.fields) { body in
-            body.isEmpty ? .empty : try Readable<Rees46.AgentDialogResponse>.read(body)
+            try Readable<Rees46.AgentDialogResponse>.read(body)
         }
         request.host = .app
         return request

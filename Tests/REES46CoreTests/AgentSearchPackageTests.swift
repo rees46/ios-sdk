@@ -48,12 +48,50 @@ final class AgentSearchPackageTests: XCTestCase {
         XCTAssertEqual(try request.decode(Data(#"{"status":"success","payload":{"session":{"id":13},"message":{"id":"3000000012"}}}"#.utf8)).message.id, 3_000_000_012)
     }
 
+    /// Why `read` refused the answer: the description of its `DecodingError.dataCorrupted`, another error as
+    /// it is, `nil` when the answer was read.
+    private func refusal<Value>(_ read: () throws -> Value) -> String? {
+        do {
+            _ = try read()
+            return nil
+        } catch DecodingError.dataCorrupted(let context) {
+            return context.debugDescription
+        } catch {
+            return "\(error)"
+        }
+    }
+
     func test_the_answers_are_read_from_payload() throws {
         let request = try SearchAPIImpl.agentRequest(message: "hi", sessionId: nil, locations: nil)
-        XCTAssertThrowsError(try request.decode(Data(#"{"session":{"id":13},"message":{"id":1}}"#.utf8)), "no payload")
         let dialog = SearchAPIImpl.agentDialogRequest(sessionId: nil, locations: nil)
-        XCTAssertThrowsError(try dialog.decode(Data(#"{"sessions":[],"session":null}"#.utf8)), "no payload")
-        XCTAssertEqual(try dialog.decode(Data()), Rees46.AgentDialogResponse(sessions: [], session: nil), "no body, no session")
+        XCTAssertEqual(refusal { try request.decode(Data(#"{"status":"success","session":{"id":13},"message":{"id":1}}"#.utf8)) }, "no payload")
+        XCTAssertEqual(refusal { try dialog.decode(Data(#"{"status":"success","sessions":[],"session":null}"#.utf8)) }, "no payload")
+        XCTAssertEqual(refusal { try dialog.decode(Data(#"{"status":"success","payload":[]}"#.utf8)) }, "no payload", "a payload that is not an object")
+        // The old answer, the fields at the top without status or payload, is not read.
+        XCTAssertEqual(refusal { try request.decode(Data(#"{"session":{"id":13},"message":{"id":1}}"#.utf8)) }, "status is not success")
+        XCTAssertEqual(refusal { try dialog.decode(Data(#"{"sessions":[],"session":null}"#.utf8)) }, "status is not success")
+    }
+
+    func test_an_answer_whose_status_is_not_success_is_not_the_agents() throws {
+        let request = try SearchAPIImpl.agentRequest(message: "hi", sessionId: nil, locations: nil)
+        let dialog = SearchAPIImpl.agentDialogRequest(sessionId: nil, locations: nil)
+        let payload = #"{"sessions":[],"session":{"id":13},"message":{"id":1,"role":"assistant","content":"Hi"}}"#
+        XCTAssertEqual(try request.decode(Data(#"{"status":"success","payload":\#(payload)}"#.utf8)).message.content, "Hi")
+        // A fail with a 2xx code, the payload along with it or not.
+        for status in [#""fail""#, #""error""#, #""Success""#, #""""#, "null", "true", "1"] {
+            let answer = Data(#"{"status":\#(status),"message":"agent is unavailable","payload":\#(payload)}"#.utf8)
+            XCTAssertEqual(refusal { try request.decode(answer) }, "status is not success", status)
+            XCTAssertEqual(refusal { try dialog.decode(answer) }, "status is not success", status)
+        }
+        XCTAssertEqual(refusal { try request.decode(Data(#"{"payload":\#(payload)}"#.utf8)) }, "status is not success", "no status")
+        XCTAssertEqual(refusal { try dialog.decode(Data(#"{"status":"fail","message":"no"}"#.utf8)) }, "status is not success")
+    }
+
+    func test_an_answer_without_a_body_is_decoding_as_on_android() throws {
+        let request = try SearchAPIImpl.agentRequest(message: "hi", sessionId: nil, locations: nil)
+        let dialog = SearchAPIImpl.agentDialogRequest(sessionId: nil, locations: nil)
+        XCTAssertThrowsError(try dialog.decode(Data())) { XCTAssertTrue($0 is DecodingError, "\($0)") }
+        XCTAssertThrowsError(try request.decode(Data())) { XCTAssertTrue($0 is DecodingError, "\($0)") }
     }
 
     func test_the_switch_of_the_agent_follows_blank_mode() {

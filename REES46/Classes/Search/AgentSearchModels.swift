@@ -89,9 +89,13 @@ extension Rees46 {
 
 // MARK: - Answers
 
-/// The agent's answers are `{"status": "success", "payload": {…}}`: the fields are read from `payload`, and
-/// an answer without it is not the agent's (`decoding`).
+/// The agent's answers are `{"status": "success", "payload": {…}}`: the fields are read from `payload`. An
+/// answer whose `status` is not `success` — a `fail` that came with a 2xx code — or that has no `payload` is
+/// not the agent's (`decoding`), as on Android and in the web SDK.
 private func agentPayload(_ answer: KeyedDecodingContainer<AnswerKey>) throws -> KeyedDecodingContainer<AnswerKey> {
+    guard answer.lenientString("status") == "success" else {
+        throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: answer.codingPath, debugDescription: "status is not success"))
+    }
     guard let payload = try? answer.nestedContainer(keyedBy: AnswerKey.self, forKey: "payload") else {
         throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: answer.codingPath, debugDescription: "no payload"))
     }
@@ -99,9 +103,6 @@ private func agentPayload(_ answer: KeyedDecodingContainer<AnswerKey>) throws ->
 }
 
 extension Rees46.AgentDialogResponse: AnswerReadable {
-
-    /// The dialog without sessions, for an answer without a body (defensive: the server always sends one).
-    static let empty = Rees46.AgentDialogResponse(sessions: [], session: nil)
 
     init(answer: KeyedDecodingContainer<AnswerKey>) throws {
         let payload = try agentPayload(answer)
