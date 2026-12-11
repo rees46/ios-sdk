@@ -304,7 +304,7 @@ final class PersonalizationStoriesShareTests: XCTestCase {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { sdk.deviceId = "late-did" }
         wait(for: [loaded], timeout: 5)
         XCTAssertEqual(requests().first?.url?.absoluteString,
-                       "https://app.test/api/v3/storefront/stories/block?shop_id=shop&did=late-did&sid=fake-seance&segment=A&stream=ios")
+                       "https://app.test/api/v3/storefront/stories/block?shop_id=shop&did=late-did&sid=fake-seance&segment=A&stream=ios&campaign_types=link")
         XCTAssertEqual(requests().first?.httpMethod, "GET")
     }
 

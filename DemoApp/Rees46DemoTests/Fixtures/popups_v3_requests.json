@@ -43,7 +43,8 @@
       "did": "DID123",
       "sid": "SID123",
       "event": "subscribe",
-      "channel": "email"
+      "channel": "email",
+      "stream": "ios"
     }
   },
   "init_testmode": {
