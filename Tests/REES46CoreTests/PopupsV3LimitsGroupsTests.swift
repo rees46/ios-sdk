@@ -213,6 +213,18 @@ final class PopupsV3LimitsGroupsTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(PopupsTestDesigns.popup(5)).showLimits, "an old list without the field")
     }
 
+    func test_a_limit_too_big_for_an_int_is_the_largest_one_and_no_crash() throws {
+        let huge = try XCTUnwrap(PopupsTestDesigns.popup(1, ["show_limits": ["user_day": 1e300, "user_total": 1e19]]))
+        XCTAssertEqual(huge.showLimits, PopupV3.ShowLimits(userDay: .max, userTotal: .max))
+        let strings = try XCTUnwrap(PopupsTestDesigns.popup(2, ["show_limits": ["user_day": "9223372036854775808", "user_total": "9223372036854774784"]]))
+        XCTAssertEqual(strings.showLimits, PopupV3.ShowLimits(userDay: .max, userTotal: 9_223_372_036_854_774_784), "2^63 and the double below it")
+        // A cached list with such a limit is read on every launch: its popup is counted and shown as any other.
+        let engine = start([PopupsTestDesigns.popup(3, ["show_limits": ["user_total": 1e19]])])
+        XCTAssertEqual(presenter.shown, [3])
+        XCTAssertEqual(frequency().showCount(3).total, 1)
+        _ = engine
+    }
+
     func test_an_inline_banner_of_the_list() throws {
         let banner = try XCTUnwrap(PopupsTestDesigns.banner(520, rotation: "carousel", priority: 100))
         XCTAssertEqual(banner.layout, .inline)

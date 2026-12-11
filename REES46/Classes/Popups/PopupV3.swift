@@ -49,12 +49,14 @@ struct PopupV3 {
             self.userTotal = userTotal
         }
 
-        /// Только целые ≥ 1; `null`, 0 и мусор — без лимита. Нет ни одного лимита — `nil`.
+        /// Только целые ≥ 1; `null`, 0 и мусор — без лимита. Нет ни одного лимита — `nil`. Число, не
+        /// влезающее в `Int` (`1e19`), — `Int.max`: преобразование не падает.
         init?(json: Any?) {
             guard let object = json as? [String: Any] else { return nil }
             func limit(_ value: Any?) -> Int? {
                 guard let number = PopupV3Value.number(value), number >= 1, number.isFinite else { return nil }
-                return Int(number.rounded(.down))
+                // `Double(Int.max)` — это 2^63, уже за пределом `Int`: всё меньше него преобразуется.
+                return number < Double(Int.max) ? Int(number.rounded(.down)) : Int.max
             }
             userDay = limit(object["user_day"])
             userTotal = limit(object["user_total"])
