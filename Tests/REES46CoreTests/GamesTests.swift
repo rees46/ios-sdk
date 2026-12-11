@@ -239,6 +239,18 @@ final class GamesTests: XCTestCase {
         XCTAssertEqual(off.starts, 0, "not without an accelerometer")
     }
 
+    func test_only_the_main_frame_of_the_game_page_talks_to_the_bridge() throws {
+        let page = try XCTUnwrap(URL(string: "https://cdn.rees46.ru/games/index.html#code=spring_wheel"))
+        XCTAssertTrue(GameBridge.isGamePage(isMainFrame: true, scheme: "https", host: "cdn.rees46.ru", page: page))
+        XCTAssertTrue(GameBridge.isGamePage(isMainFrame: true, scheme: "HTTPS", host: "CDN.rees46.ru", page: page), "the case does not matter")
+        XCTAssertFalse(GameBridge.isGamePage(isMainFrame: false, scheme: "https", host: "cdn.rees46.ru", page: page), "an iframe of the page")
+        XCTAssertFalse(GameBridge.isGamePage(isMainFrame: true, scheme: "https", host: "app.rees46.ru", page: page), "another host")
+        XCTAssertFalse(GameBridge.isGamePage(isMainFrame: true, scheme: "https", host: "cdn.rees46.ru.evil.test", page: page))
+        XCTAssertFalse(GameBridge.isGamePage(isMainFrame: true, scheme: "http", host: "cdn.rees46.ru", page: page), "only https")
+        XCTAssertFalse(GameBridge.isGamePage(isMainFrame: true, scheme: "https", host: "", page: page))
+        XCTAssertFalse(GameBridge.isGamePage(isMainFrame: true, scheme: nil, host: nil, page: page))
+    }
+
     // MARK: - The container
 
     func test_the_container_closes_once_by_the_page_and_hides_its_close_button_on_ready() throws {

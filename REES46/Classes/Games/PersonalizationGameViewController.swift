@@ -138,6 +138,13 @@ final class GameBridge {
         isMotionOn = false
     }
 
+    /// Сообщение пришло от страницы игры: главный фрейм, https и хост страницы (CDN игры). Встроенные
+    /// фреймы (чужие iframe, реклама) и документ с другого адреса мостом не пользуются.
+    static func isGamePage(isMainFrame: Bool, scheme: String?, host: String?, page: URL) -> Bool {
+        guard isMainFrame, scheme?.lowercased() == "https", let host, !host.isEmpty, let pageHost = page.host else { return false }
+        return host.caseInsensitiveCompare(pageHost) == .orderedSame
+    }
+
     /// Только http(s).
     static func safeLink(_ value: Any?) -> URL? {
         guard let text = value as? String, let url = URL(string: text), let scheme = url.scheme?.lowercased(),
@@ -294,6 +301,13 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == GameBridge.handlerName, !isClosed else { return }
+        let frame = message.frameInfo
+        guard GameBridge.isGamePage(
+            isMainFrame: frame.isMainFrame, scheme: frame.securityOrigin.protocol, host: frame.securityOrigin.host, page: url
+        ) else {
+            SdkLogger.area(.ui, .warning, "Games: a message not from the game page is ignored")
+            return
+        }
         bridge.receive(message.body)
     }
 
