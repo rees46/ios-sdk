@@ -1,7 +1,8 @@
 import XCTest
 
 /// The demo's links (`DemoLinks`, compiled into this target as well): which links open the game,
-/// which page the game screen loads, and that a stories link stays a stories link.
+/// which page the game screen loads, that a stories link stays a stories link, and the popups of
+/// triggers switched off while the game is on the screen.
 final class DemoLinksTests: XCTestCase {
 
     private func kind(_ link: String) -> DemoLinks.Kind {
@@ -93,6 +94,43 @@ final class DemoLinksTests: XCTestCase {
             return XCTFail("not a game link")
         }
         XCTAssertEqual(DemoGamePage.address(page: page, builtIn: builtIn, dark: false).fragment, "light")
+    }
+
+    // MARK: - Popups while the game is on the screen
+
+    func testTheGameTurnsTheAutomaticPopupsOffBeforeItsWindowAndBackAfterTheLastOne() {
+        var automatic: Bool? = true
+        var writes: [Bool] = []
+        let popups = DemoGamePopups(read: { automatic }, write: { automatic = $0; writes.append($0) })
+        popups.gameShown()
+        XCTAssertEqual(automatic, false)
+        // A game link while the game slides away: the new window comes before the old one is hidden.
+        popups.gameShown()
+        popups.gameHidden()
+        XCTAssertEqual(automatic, false, "a game is still on the screen")
+        popups.gameHidden()
+        XCTAssertEqual(automatic, true)
+        XCTAssertEqual(writes, [false, true])
+        popups.gameHidden()
+        XCTAssertEqual(writes, [false, true], "nothing to put back")
+    }
+
+    func testTheGamePutsBackWhatTheAppHad() {
+        var automatic: Bool? = false
+        var writes: [Bool] = []
+        let popups = DemoGamePopups(read: { automatic }, write: { automatic = $0; writes.append($0) })
+        popups.gameShown()
+        popups.gameHidden()
+        XCTAssertEqual(automatic, false)
+        XCTAssertEqual(writes, [false, false])
+    }
+
+    func testWithoutAnSdkNothingIsTurnedOff() {
+        var writes: [Bool] = []
+        let popups = DemoGamePopups(read: { nil }, write: { writes.append($0) })
+        popups.gameShown()
+        popups.gameHidden()
+        XCTAssertTrue(writes.isEmpty)
     }
 
     /// The page ships with the app the tests run in.
