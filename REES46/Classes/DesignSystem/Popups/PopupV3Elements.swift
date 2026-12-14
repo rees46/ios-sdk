@@ -1,7 +1,7 @@
 import UIKit
 
 // Элементы попапа v3: реестр «тип → вью» и простые элементы — text, box, button, close, image,
-// recommendation. Формы, промокод и опрос — в `PopupV3Forms.swift`. Неизвестный тип не роняет
+// recommendation. Формы, промокод и опрос — в `PopupV3Forms.swift`, карусель — в `PopupV3Slide.swift`, отсчёт — в `PopupV3Countdown.swift`. Неизвестный тип не роняет
 // рендер: дизайн пропускает его при разборе с записью в лог; новый тип — одна запись в реестре.
 
 /// Профиль из формы попапа: стандартные поля и свойства клиента (`custom`).
@@ -24,6 +24,9 @@ protocol PopupV3Actions: AnyObject {
     func open(_ link: String)
     /// Товар ленты рекомендаций: сначала хук хоста (открыл сам — попап закрывается), иначе ссылка товара.
     func product(_ product: PersonalizationProduct)
+    /// Кнопка «Игра»: открыть игру `code` (`source=popup`); `false` — открыть нечем, работает
+    /// запасная ссылка кнопки.
+    func openGame(_ code: String) -> Bool
     /// В буфер обмена и тост `toast`.
     func copy(_ text: String, toast: String?)
     /// Событие попапа: `click`, `submit`, `subscribe` (с каналом).
@@ -44,25 +47,57 @@ protocol PopupV3Actions: AnyObject {
 
 extension PopupV3Actions {
     func reveal(_ view: UIView) {}
+    func openGame(_ code: String) -> Bool { false }
 }
 
 /// Общие данные для элементов одного показа. Элементы держат его сильно, а он действия — слабо:
 /// действия принадлежат окну попапа.
 final class PopupV3RenderContext {
-    let runtime: [String: String]
+    /// Витринные переменные; после показа их меняет приз колеса (`setRuntime`).
+    private(set) var runtime: [String: String]
     let texts: PopupV3Texts
     /// Экран — для высоты картинок в vh и %.
     let screenSize: CGSize
     /// Фон рамки из дизайна — для темы компонентов кита внутри попапа.
     let background: CSSColor
+    /// Часы таймеров элементов (автопрокрутка карусели, обратный отсчёт); в тестах — виртуальные.
+    let clock: PopupsV3Clock
+    /// Колёса фортуны этого показа и попытка на сервере; `nil` — колесо не рисуется.
+    let wheels: PopupV3WheelSession?
     weak var actions: PopupV3Actions?
+    private var runtimeObservers: [(Set<String>) -> Void] = []
 
-    init(runtime: [String: String], texts: PopupV3Texts, screenSize: CGSize, background: CSSColor = .white, actions: PopupV3Actions?) {
+    init(
+        runtime: [String: String],
+        texts: PopupV3Texts,
+        screenSize: CGSize,
+        background: CSSColor = .white,
+        clock: PopupsV3Clock = PopupsV3SystemClock(),
+        wheels: PopupV3WheelSession? = nil,
+        actions: PopupV3Actions?
+    ) {
         self.runtime = runtime
         self.texts = texts
         self.screenSize = screenSize
         self.background = background
+        self.clock = clock
+        self.wheels = wheels
         self.actions = actions
+    }
+
+    /// Ячейки, которые перерисовывают элементы с изменившимися переменными.
+    func observeRuntime(_ observer: @escaping (_ changed: Set<String>) -> Void) {
+        runtimeObservers.append(observer)
+    }
+
+    /// Новые значения витринных переменных во всём попапе (приз колеса: `wheel_prize`,
+    /// `promo_code`): элементы, где они встречаются, перерисовываются, рамка — по новой высоте.
+    func setRuntime(_ values: [String: String]) {
+        let changed = Set(values.filter { runtime[$0.key] != $0.value }.keys)
+        guard !changed.isEmpty else { return }
+        runtime.merge(values) { _, new in new }
+        runtimeObservers.forEach { $0(changed) }
+        actions?.relayout()
     }
 }
 
@@ -78,6 +113,9 @@ enum PopupV3Elements {
         "close": close,
         "image": image,
         "recommendation": recommendation,
+        "slide": { PopupV3SlideView.make($0, context: $1) },
+        "countdown": { PopupV3CountdownView.make($0, context: $1) },
+        "wheel": { PopupV3WheelView.make($0, context: $1) },
         "emailCollector": { PopupV3EmailView(element: $0, context: $1) },
         "form": { PopupV3FormView(element: $0, context: $1) },
         "promoCode": { PopupV3PromoView(element: $0, context: $1) },
@@ -85,6 +123,21 @@ enum PopupV3Elements {
     ]
 
     static var types: Set<String> { Set(registry.keys) }
+
+    /// Элементы со своим состоянием (введённое, экран успеха, слайд, колесо) после показа не
+    /// перерисовываются.
+    static let statefulTypes: Set<String> = ["wheel", "emailCollector", "form", "survey", "slide"]
+
+    /// Перерисовать ли элемент, когда поменялись витринные переменные `changed`: в его стиле есть
+    /// `{{key}}` или это персональный промокод, а поменялся `promo_code`.
+    static func dependsOnRuntime(_ element: PopupV3Element, changed: Set<String>) -> Bool {
+        guard !statefulTypes.contains(element.type), !changed.isEmpty else { return false }
+        if element.type == "promoCode", changed.contains("promo_code"), element.string("promoSource") != "static" { return true }
+        guard JSONSerialization.isValidJSONObject(element.style),
+              let data = try? JSONSerialization.data(withJSONObject: element.style),
+              let text = String(data: data, encoding: .utf8) else { return false }
+        return changed.contains { PopupV3Variables.contains($0, in: text) }
+    }
 
     static func make(_ element: PopupV3Element, context: PopupV3RenderContext) -> UIView? {
         guard let builder = registry[element.type] else {
@@ -154,6 +207,11 @@ enum PopupV3Elements {
                 actions.copy(spec.copyText ?? "", toast: context.texts.copied)
             case .close:
                 actions.close()
+            case .game:
+                // Как веб: `click`, игра открылась — попап закрывается; нет — запасная ссылка.
+                actions.event("click", channel: nil)
+                if let code = spec.gameCode, actions.openGame(code) { return }
+                if let href = spec.href { actions.open(href) }
             }
         }
         return view

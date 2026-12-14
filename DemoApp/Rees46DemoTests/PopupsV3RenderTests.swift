@@ -1,6 +1,6 @@
 import XCTest
 import UIKit
-@_spi(PersonalizationV3) @testable import REES46
+@testable import REES46
 
 /// Popups v3, the native render: the grid laid out at a fixed width, the element registry (unknown
 /// and hidden elements are skipped), the frame that scrolls, the window rules of the layouts, the
@@ -133,7 +133,7 @@ final class PopupsV3RenderTests: XCTestCase {
         XCTAssertNil(make("element-image", "el-img-hidden"))
         XCTAssertNotNil(make("element-image", "el-img-auto"))
         XCTAssertNil(make("element-recommendation", "el-rec-empty"))
-        XCTAssertNil(PopupV3Elements.make(PopupV3Element(id: "w", type: "wheel", style: [:]), context: context))
+        XCTAssertNil(PopupV3Elements.make(PopupV3Element(id: "q", type: "quiz", style: [:]), context: context))
     }
 
     func testAnImageWithARatioIsAsTallAsItsWidthAllows() {

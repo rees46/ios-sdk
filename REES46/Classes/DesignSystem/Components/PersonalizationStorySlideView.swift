@@ -8,7 +8,9 @@ import AVFoundation
 /// шапку (прогресс и крестик) кладёт поверх он же.
 ///
 /// Фото и видео вписаны в экран целиком, без обрезки; поля вокруг — `background_color`
-/// слайда, без него чёрные. Слайд без медиа — всегда Background/Card. Поверх — затемнения
+/// слайда, без него чёрные. Затемнение фона (`overlay` ленты v3) — над медиа и полями, под
+/// затемнениями кита и элементами. Текстовые блоки, кнопки и опросы с `animation` появляются,
+/// пока слайд играет (`PersonalizationStoryAppearanceAnimator`). Слайд без медиа — всегда Background/Card. Поверх — затемнения
 /// сверху и снизу: чёрный 50% у голого медиа (без товара и текстов), иначе 30%, до нуля
 /// на 21% и от 86% высоты.
 ///
@@ -77,6 +79,14 @@ final class PersonalizationStorySlideView: UIView {
     /// Ролик встал сам, хотя просмотрщик велел играть: звук забрала система (наушники,
     /// прерывание). Сообщается раз, пока ролик снова не пойдёт.
     var onSystemStop: (() -> Void)?
+    /// Видео заменено постером (`showPoster`): `noData` — данные ролика так и не пришли.
+    var onPoster: ((_ noData: Bool) -> Void)?
+
+    /// Видео-слайд показан постером (`preview`): медиа — картинка, таймер — по `duration`, без
+    /// кнопки звука (`slow_network_video`).
+    private(set) var isPoster = false
+    /// Наблюдение за стартом ролика (`watchVideoStart`).
+    private var startWatch: StoriesVideoStartWatch?
 
     /// Медиа готово: у слайда без медиа — сразу.
     private(set) var isMediaReady = false
@@ -86,6 +96,10 @@ final class PersonalizationStorySlideView: UIView {
     let mediaImage = UIImageView()
     let videoView = PersonalizationStoryVideoView()
     let scrim = PersonalizationStoryScrimView()
+    /// Затемнение фона слайда (`overlay`): над медиа и подложкой, под элементами; касаний не берёт.
+    private(set) var overlayView: UIView?
+    /// Появление текстовых блоков, кнопок и опросов: идёт, пока слайд играет.
+    let appearance = PersonalizationStoryAppearanceAnimator()
     let retryButton: PersonalizationButton
     var player: AVPlayer?
     /// Проигрыватель GIF фона.
@@ -127,14 +141,26 @@ final class PersonalizationStorySlideView: UIView {
     /// Верх содержимого: под шапкой слайда, без неё — верх области содержимого.
     var contentTop: NSLayoutYAxisAnchor { headerBottom?.anchor ?? contentGuide.topAnchor }
     private var headerBottom: (anchor: NSLayoutYAxisAnchor, guide: UILayoutGuide)?
+    /// Холст свободной раскладки (`layout: 2`): элементы с рамкой, вписан в слайд по центру.
+    private(set) var canvas: PersonalizationStoryCanvasView?
+    /// Картинки холста (элемент `image`).
+    private(set) var imageViews: [PersonalizationStoryImageLayer] = []
+    /// Карточки виджетов слайда — на холсте, см. `attachWidget`.
+    private(set) var widgetViews: [PersonalizationStoryWidgetView] = []
+    /// Переключатель товаров на холсте; лист с каруселью при этом внизу, как раньше.
+    private(set) var canvasProducts: PersonalizationButton?
+    /// Низ листа товаров при переключателе на холсте.
+    private var sheetBottom: NSLayoutConstraint?
 
     init(
         slide: PersonalizationStorySlide,
         texts: Texts,
         isMuted: Bool,
-        imageLoader: ((UIImageView, String) -> Void)?
+        imageLoader: ((UIImageView, String) -> Void)?,
+        poster: Bool = false
     ) {
         self.slide = slide
+        self.isPoster = poster && slide.preview != nil
         self.texts = texts
         self.imageLoader = imageLoader
         self.retryButton = PersonalizationButton(text: texts.retry, size: .md, view: .primary)
@@ -160,9 +186,16 @@ final class PersonalizationStorySlideView: UIView {
         videoView.isUserInteractionEnabled = false
         videoView.playerLayer.videoGravity = .resizeAspect
         scrim.strength = slide.scrimStrength
-        for view in [mediaImage, videoView, scrim] {
-            pinEdges(view)
+        pinEdges(mediaImage)
+        pinEdges(videoView)
+        if let color = slide.overlay {
+            let overlay = UIView()
+            overlay.backgroundColor = color
+            overlay.isUserInteractionEnabled = false
+            pinEdges(overlay)
+            overlayView = overlay
         }
+        pinEdges(scrim)
 
         addLayoutGuide(contentGuide)
         let leading = contentGuide.leadingAnchor.constraint(equalTo: leadingAnchor)
@@ -176,7 +209,7 @@ final class PersonalizationStorySlideView: UIView {
         guideBottom = bottom
         guideTop = top
 
-        if case .video = slide.media {
+        if case .video = shownMedia {
             let button = PersonalizationStorySoundButton(isMuted: isMuted)
             button.soundOnLabel = texts.soundOn
             button.soundOffLabel = texts.soundOff
@@ -192,6 +225,7 @@ final class PersonalizationStorySlideView: UIView {
             buildProduct(offer)
         } else {
             buildOverlay()
+            buildCanvas()
         }
         buildBottomRow()
         applySafeInsets()
@@ -229,6 +263,7 @@ final class PersonalizationStorySlideView: UIView {
         guideLeading?.constant = safeInsets.left + side
         guideTrailing?.constant = -(safeInsets.right + side)
         bottomRowBottom?.constant = -safeInsets.bottom
+        sheetBottom?.constant = -safeInsets.bottom
         productGroupBottom?.constant = -(safeInsets.bottom + productGroupInset)
         for bottom in offsetBottoms {
             bottom.constant = -(safeInsets.bottom + productGroupInset)
@@ -252,13 +287,13 @@ final class PersonalizationStorySlideView: UIView {
 
     /// Внизу виден ряд: переключатель товаров или кнопка звука. Спрятанная кнопка места не держит.
     var hasBottomRow: Bool {
-        slide.products != nil || soundButton.map { !$0.isHidden } ?? false
+        (slide.products != nil && canvasProducts == nil) || soundButton.map { !$0.isHidden } ?? false
     }
 
     /// Ряд появился или пропал (кнопка звука после дорожек ролика): всё, что стоит над ним, —
     /// на новое место.
     func updateBottomRow() {
-        if usedProducts == nil { bottomRow?.isHidden = !hasBottomRow }
+        if bottomRow !== usedProducts { bottomRow?.isHidden = !hasBottomRow }
         applySafeInsets()
         setNeedsLayout()
     }
@@ -266,15 +301,27 @@ final class PersonalizationStorySlideView: UIView {
     @objc private func retryTapped() {
         onRetry?()
     }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // Холст 9:16 вписан в окно слайда и стоит по центру; фон и затемнения — на всё окно.
+        canvas?.fit(in: bounds.size)
+    }
 }
 
 // MARK: - Медиа
 
 extension PersonalizationStorySlideView {
 
-    /// Слайд с роликом.
+    /// Что показывается: медиа слайда, а у видео-слайда постером — его `preview` картинкой.
+    var shownMedia: PersonalizationStorySlide.Media? {
+        if isPoster, let preview = slide.preview { return .image(preview) }
+        return slide.media
+    }
+
+    /// Слайд с роликом (не постером).
     var isVideo: Bool {
-        if case .video = slide.media { return true }
+        if case .video = shownMedia { return true }
         return false
     }
 
@@ -294,7 +341,7 @@ extension PersonalizationStorySlideView {
     /// Загрузить медиа (и заново — по «Повторить»).
     func loadMedia() {
         isMediaReady = false
-        switch slide.media {
+        switch shownMedia {
         case .none:
             markReady()
         case .image(let url):
@@ -319,7 +366,7 @@ extension PersonalizationStorySlideView {
             return
         }
         PersonalizationStoryImages.shared.load(url) { [weak self] picture in
-            guard let self, self.slide.media == .image(url) else { return }
+            guard let self, self.shownMedia == .image(url) else { return }
             switch picture {
             case .image(let image)?:
                 self.mediaImage.image = image
@@ -364,7 +411,7 @@ extension PersonalizationStorySlideView {
 
     /// Готовность картинки загрузчика хоста: просмотрщик спрашивает на каждом кадре.
     func pollReadiness() {
-        guard !isMediaReady, imageLoader != nil, case .image = slide.media, mediaImage.image != nil else { return }
+        guard !isMediaReady, imageLoader != nil, case .image = shownMedia, mediaImage.image != nil else { return }
         markReady()
     }
 
@@ -388,6 +435,8 @@ extension PersonalizationStorySlideView {
                 guard let self, self.player?.currentItem === item else { return }
                 switch status {
                 case .readyToPlay:
+                    // Ролик готов играть — наблюдение за стартом кончено.
+                    self.startWatch?.stop()
                     self.updateSoundButton(item)
                     self.markReady()
                 case .failed: self.markFailed()
@@ -414,6 +463,41 @@ extension PersonalizationStorySlideView {
                 self?.markFailed()
             }
         ]
+    }
+
+    /// Наблюдать за стартом ролика на экране (`StoriesVideoStartWatch`): данные — байты загрузки
+    /// и буфер плеера; не дождались — постер. Уже готовый ролик и постер не наблюдаются.
+    func watchVideoStart(schedule: @escaping StoriesVideoStartWatch.Schedule = StoriesVideoStartWatch.mainQueue) {
+        guard isVideo, !isPoster, slide.preview != nil, let item = player?.currentItem,
+              item.status != .readyToPlay, startWatch?.isWatching != true else { return }
+        let watch = StoriesVideoStartWatch(schedule: schedule) { [weak self] noData in self?.showPoster(noData: noData) }
+        startWatch = watch
+        videoLoader?.onData = { [weak watch] in watch?.data() }
+        videoObservations.append(item.observe(\.loadedTimeRanges, options: [.new]) { [weak watch] _, _ in
+            MainThread.run { watch?.data() }
+        })
+        watch.start()
+    }
+
+    /// Перестать наблюдать: слайд ушёл с экрана.
+    func stopWatchingVideoStart() {
+        startWatch?.stop()
+    }
+
+    /// Видео — постером: загрузка ролика прерывается, кнопка звука уходит, таймер — по `duration`.
+    func showPoster(noData: Bool) {
+        guard !isPoster, slide.preview != nil else { return }
+        startWatch?.stop()
+        stopVideo()
+        isPoster = true
+        if let soundButton {
+            soundButton.isHidden = true
+            updateBottomRow()
+        }
+        isMediaReady = false
+        // Сначала просмотрщик: он снова ждёт медиа, потом картинка может прийти сразу из кэша.
+        onPoster?(noData)
+        loadMedia()
     }
 
     private func markReady() {
@@ -494,24 +578,30 @@ extension PersonalizationStorySlideView {
         retryButton.isHidden = !visible
     }
 
+    /// Слайд играет (медиа готово, паузы нет): ролик, GIF и появление элементов — отсчёт задержек
+    /// появления идёт от старта слайда, то есть после загрузки фона.
     func play() {
         guard isMediaReady else { return }
         wantsPlayback = true
         player?.play()
         gifPlayer?.resume()
+        appearance.resume()
     }
 
-    /// GIF встаёт на текущем кадре, `play()` продолжит с него.
+    /// GIF встаёт на текущем кадре, `play()` продолжит с него; появление элементов тоже стоит.
     func pause() {
         wantsPlayback = false
         player?.pause()
         gifPlayer?.pause()
+        appearance.pause()
     }
 
-    /// Тот же слайд с начала: ролик — с нулевой секунды, GIF — с первого кадра без перезагрузки.
+    /// Тот же слайд с начала: ролик — с нулевой секунды, GIF — с первого кадра без перезагрузки,
+    /// элементы появляются заново.
     func restart() {
         player?.seek(to: .zero)
         gifPlayer?.restart()
+        appearance.reset()
     }
 
     /// Слайд ушёл с экрана, но остаётся на странице: GIF встаёт на первый кадр и отпускает
@@ -528,6 +618,8 @@ extension PersonalizationStorySlideView {
 
     /// Слайд уходит с экрана: плеер и загрузка ролика, кадры GIF больше не нужны.
     func stop() {
+        appearance.stop()
+        startWatch?.stop()
         stopVideo()
         stopGif()
     }
@@ -675,7 +767,9 @@ extension PersonalizationStorySlideView {
 extension PersonalizationStorySlideView {
 
     fileprivate func buildOverlay() {
-        let blocks = slide.visibleTextBlocks.map { block -> (view: UIView, yOffset: CGFloat) in
+        // Элементы с рамкой свободной раскладки — на холсте (`buildCanvas`), остальные — как раньше.
+        let models = slide.visibleTextBlocks.filter { !isOnCanvas($0.frame) }
+        let blocks = models.map { block -> (view: UIView, yOffset: CGFloat) in
             let view = textBlockView(block)
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -683,7 +777,8 @@ extension PersonalizationStorySlideView {
         }
         // Кнопки лежат над блоками, а блоки стоят над кнопками: место блокам — после кнопок.
         buildButtons()
-        for block in blocks {
+        for (block, model) in zip(blocks, models) {
+            appearance.add(block.view, model.animation)
             place(block.view, yOffset: block.yOffset)
             NSLayoutConstraint.activate([
                 block.view.leadingAnchor.constraint(equalTo: contentGuide.leadingAnchor),
@@ -693,8 +788,9 @@ extension PersonalizationStorySlideView {
     }
 
     private func buildButtons() {
-        guard !slide.buttons.isEmpty else { return }
-        let buttons = UIStackView(arrangedSubviews: slideButtons())
+        let views = slideButtons()
+        guard !views.isEmpty else { return }
+        let buttons = UIStackView(arrangedSubviews: views)
         buttons.axis = .vertical
         buttons.alignment = .fill
         buttons.spacing = PersonalizationSpacing.xl  // 16
@@ -739,7 +835,7 @@ extension PersonalizationStorySlideView {
     }
 
     /// Текстовый блок; с промокодом нажатие копирует код и показывает тост сверху.
-    private func textBlockView(_ block: PersonalizationStorySlide.TextBlock) -> PersonalizationStoryTextBlock {
+    func textBlockView(_ block: PersonalizationStorySlide.TextBlock) -> PersonalizationStoryTextBlock {
         let view = PersonalizationStoryTextBlock()
         view.apply(block)
         view.copiedText = texts.promoCopied
@@ -747,14 +843,25 @@ extension PersonalizationStorySlideView {
         return view
     }
 
-    /// Кнопки слайда — Primary LG, по порядку из админки.
+    /// Кнопки слайда — Primary LG, по порядку из админки; у кнопки ленты v3 — своё скругление,
+    /// рамка внутри кнопки (высота — кита) и анимация появления.
+    /// Кнопки с рамкой свободной раскладки — на холсте, их здесь нет.
     func slideButtons() -> [UIView] {
-        slide.buttons.enumerated().map { index, item in
-            let button = PersonalizationButton(text: item.title, size: .lg, view: .primary)
-            button.tag = index
-            button.addTarget(self, action: #selector(slideButtonTapped(_:)), for: .touchUpInside)
-            return button
+        slide.buttons.indices.filter { !isOnCanvas(slide.buttons[$0].frame) }.map(slideButton(at:))
+    }
+
+    func slideButton(at index: Int) -> PersonalizationButton {
+        let item = slide.buttons[index]
+        let button = PersonalizationButton(text: item.title, size: .lg, view: .primary)
+        button.tag = index
+        button.addTarget(self, action: #selector(slideButtonTapped(_:)), for: .touchUpInside)
+        button.customCornerRadius = item.cornerRadius
+        if item.borderWidth > 0, let color = item.borderColor {
+            button.layer.borderWidth = item.borderWidth
+            button.layer.borderColor = color.cgColor
         }
+        appearance.add(button, item.animation)
+        return button
     }
 
     @objc private func slideButtonTapped(_ sender: UIControl) {
@@ -762,39 +869,69 @@ extension PersonalizationStorySlideView {
         onButton?(slide.buttons[sender.tag])
     }
 
-    /// Ряд внизу: товары слайда и кнопка звука у видео — на любом виде слайда.
+    /// Ряд внизу: товары слайда и кнопка звука у видео — на любом виде слайда. Переключатель
+    /// товаров на холсте свободной раскладки — тогда внизу только лист с каруселью, свёрнутый скрыт,
+    /// а кнопка звука — своим рядом.
     fileprivate func buildBottomRow() {
-        let row: UIView
         if let products = slide.products {
-            let used = PersonalizationStoryUsedProducts()
-            used.showText = products.showLabel ?? texts.showProducts
-            used.hideText = products.hideLabel ?? texts.hideProducts
-            used.products = products.items.enumerated().map { index, offer in offer.cardProduct(id: String(index)) }
-            used.imageLoader = { [weak self] view, product in
-                PersonalizationStoryImages.load(into: view, url: product.imageUrl, loader: self?.imageLoader)
-            }
-            used.onProductTap = { [weak self] product in
-                guard let self, let index = Int(product.id), products.items.indices.contains(index) else { return }
-                self.onProduct?(products.items[index])
-            }
-            used.onToggle = { [weak self] expanded in self?.onProductsToggle?(expanded) }
-            used.leadingView = soundButton
+            let used = makeUsedProducts(products)
             usedProducts = used
-            row = used
-        } else if let soundButton {
-            row = PersonalizationStoryPassThroughView()
-            soundButton.translatesAutoresizingMaskIntoConstraints = false
-            row.addSubview(soundButton)
-            NSLayoutConstraint.activate([
-                row.heightAnchor.constraint(equalToConstant: PersonalizationStoryUsedProducts.rowHeight),
-                soundButton.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: PersonalizationSpacing.xl),
-                soundButton.centerYAnchor.constraint(equalTo: row.centerYAnchor)
-            ])
-        } else {
-            return
+            if canvasProducts != nil {
+                used.hidesWhenCollapsed = true
+                used.translatesAutoresizingMaskIntoConstraints = false
+                addSubview(used)
+                let bottom = used.bottomAnchor.constraint(equalTo: bottomAnchor)
+                sheetBottom = bottom
+                NSLayoutConstraint.activate([
+                    used.leadingAnchor.constraint(equalTo: leadingAnchor),
+                    used.trailingAnchor.constraint(equalTo: trailingAnchor),
+                    bottom,
+                    used.topAnchor.constraint(greaterThanOrEqualTo: contentTop)
+                ])
+            } else {
+                used.leadingView = soundButton
+                return addBottomRow(used)
+            }
         }
+        guard let soundButton else { return }
+        let row = PersonalizationStoryPassThroughView()
+        soundButton.translatesAutoresizingMaskIntoConstraints = false
+        row.addSubview(soundButton)
+        NSLayoutConstraint.activate([
+            row.heightAnchor.constraint(equalToConstant: PersonalizationStoryUsedProducts.rowHeight),
+            soundButton.leadingAnchor.constraint(equalTo: row.leadingAnchor, constant: PersonalizationSpacing.xl),
+            soundButton.centerYAnchor.constraint(equalTo: row.centerYAnchor)
+        ])
+        addBottomRow(row)
+    }
+
+    private func makeUsedProducts(_ products: PersonalizationStorySlide.Products) -> PersonalizationStoryUsedProducts {
+        let used = PersonalizationStoryUsedProducts()
+        used.showText = products.showLabel ?? texts.showProducts
+        used.hideText = products.hideLabel ?? texts.hideProducts
+        used.products = products.items.enumerated().map { index, offer in offer.cardProduct(id: String(index)) }
+        used.imageLoader = { [weak self] view, product in
+            PersonalizationStoryImages.load(into: view, url: product.imageUrl, loader: self?.imageLoader)
+        }
+        used.onProductTap = { [weak self] product in
+            guard let self, let index = Int(product.id), products.items.indices.contains(index) else { return }
+            self.onProduct?(products.items[index])
+        }
+        used.onToggle = { [weak self] expanded in
+            self?.updateCanvasProducts()
+            self?.onProductsToggle?(expanded)
+        }
+        return used
+    }
+
+    private func addBottomRow(_ row: UIView) {
         row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
+        // Над листом товаров ряд звука не встаёт: лист его накрывает.
+        if let usedProducts, usedProducts !== row {
+            insertSubview(row, belowSubview: usedProducts)
+        } else {
+            addSubview(row)
+        }
         bottomRow = row
         // Низ ряда — край безопасной зоны: у ряда товаров свои поля 16.
         let rowBottom = row.bottomAnchor.constraint(equalTo: bottomAnchor)
@@ -810,6 +947,7 @@ extension PersonalizationStorySlideView {
     /// Свернуть лист товаров: нажатие мимо него или смена слайда.
     func collapseProducts() {
         usedProducts?.isExpanded = false
+        updateCanvasProducts()
     }
 }
 
@@ -926,7 +1064,14 @@ extension PersonalizationStorySlideView {
     /// её накрывает, «Повторить» — над ней.
     /// Опросов на слайде может быть несколько — каждый своей карточкой, как в вебе.
     func attachPoll(_ card: PersonalizationStoryPollView) {
+        let index = pollViews.count
         pollViews.append(card)
+        appearance.add(card, card.controller.poll.animation)
+        // Свободная раскладка: карточка шириной `w` на холсте, верх — `frame.y`.
+        if slide.polls.indices.contains(index), let frame = slide.polls[index].frame,
+           isOnCanvas(frame), let layer = slide.layers.firstIndex(of: .poll(index)) {
+            return placeCard(card, frame: frame, layer: layer)
+        }
         card.translatesAutoresizingMaskIntoConstraints = false
         insertSubview(card, belowSubview: bottomRow ?? retryButton)
         let offset = UILayoutGuide()
@@ -954,5 +1099,140 @@ extension PersonalizationStorySlideView {
             card.widthAnchor.constraint(lessThanOrEqualToConstant: PersonalizationStoryPollView.Style.maxWidth),
             card.widthAnchor.constraint(equalTo: contentGuide.widthAnchor, constant: outset).withPriority(UILayoutPriority(999))
         ])
+    }
+}
+
+// MARK: - Свободная раскладка
+
+extension PersonalizationStorySlideView {
+
+    /// Слайд рисует холст: свободная раскладка, и это не товарный слайд (у него своя вёрстка).
+    var usesCanvas: Bool {
+        slide.isFreeLayout && slide.cardOffer == nil
+    }
+
+    /// Элемент с такой рамкой стоит на холсте; без рамки — как в вертикальной раскладке.
+    func isOnCanvas(_ frame: PersonalizationStorySlide.Frame?) -> Bool {
+        usesCanvas && frame != nil
+    }
+
+    /// Холст и элементы с рамкой в порядке слоёв: текст, кнопки, картинки и переключатель товаров;
+    /// карточки опросов и виджетов встают на свои слои позже (`attachPoll`, `attachWidget`).
+    fileprivate func buildCanvas() {
+        guard usesCanvas, !slide.layers.isEmpty else { return }
+        let canvas = PersonalizationStoryCanvasView()
+        addSubview(canvas)
+        self.canvas = canvas
+        for (layer, item) in slide.layers.enumerated() {
+            switch item {
+            case .textBlock(let index):
+                guard slide.textBlocks.indices.contains(index), let frame = slide.textBlocks[index].frame,
+                      !slide.textBlocks[index].isBlank else { continue }
+                let block = slide.textBlocks[index]
+                let view = textBlockView(block)
+                appearance.add(view, block.animation)
+                place(view, frame: frame, layer: layer)
+            case .button(let index):
+                guard slide.buttons.indices.contains(index), let frame = slide.buttons[index].frame else { continue }
+                placeControl(slideButton(at: index), frame: frame, layer: layer)
+            case .image(let index):
+                guard slide.images.indices.contains(index) else { continue }
+                let image = slide.images[index]
+                let view = PersonalizationStoryImageLayer(image: image, loader: imageLoader)
+                appearance.add(view, image.animation)
+                imageViews.append(view)
+                place(view, frame: image.frame, layer: layer)
+            case .products:
+                guard let products = slide.products, let frame = products.frame else { continue }
+                let button = PersonalizationButton(text: products.showLabel ?? texts.showProducts, size: .sm, view: .secondary)
+                button.rounded = true
+                button.iconEnd = PersonalizationIcons.angleUp
+                button.addTarget(self, action: #selector(canvasProductsTapped), for: .touchUpInside)
+                canvasProducts = button
+                placeControl(button, frame: frame, layer: layer)
+            case .poll, .widget:
+                continue
+            }
+        }
+    }
+
+    /// Точки холста по процентам рамки.
+    private static func canvasPoints(_ percent: CGFloat, of side: CGFloat) -> CGFloat {
+        percent / 100 * side
+    }
+
+    /// Элемент на холст по рамке: угол и ширина, высота — рамки или по содержимому.
+    private func place(_ view: UIView, frame: PersonalizationStorySlide.Frame, layer: Int) {
+        guard let canvas else { return }
+        let size = PersonalizationStorySlide.canvasSize
+        view.translatesAutoresizingMaskIntoConstraints = false
+        canvas.insert(view, layer: layer)
+        var constraints = [
+            view.leadingAnchor.constraint(equalTo: canvas.leadingAnchor, constant: Self.canvasPoints(frame.x, of: size.width)),
+            view.widthAnchor.constraint(equalToConstant: Self.canvasPoints(frame.w, of: size.width)),
+            view.topAnchor.constraint(equalTo: canvas.topAnchor, constant: Self.canvasPoints(frame.y, of: size.height))
+        ]
+        if let height = frame.h {
+            constraints.append(view.heightAnchor.constraint(equalToConstant: Self.canvasPoints(height, of: size.height)))
+        }
+        NSLayoutConstraint.activate(constraints)
+    }
+
+    /// Кнопка размером с рамку, текст по центру. Рамка ниже кнопки кита — кнопка кита, по центру рамки.
+    private func placeControl(_ control: UIView, frame: PersonalizationStorySlide.Frame, layer: Int) {
+        guard let canvas else { return }
+        let size = PersonalizationStorySlide.canvasSize
+        let height = Self.canvasPoints(frame.h ?? 0, of: size.height)
+        control.translatesAutoresizingMaskIntoConstraints = false
+        canvas.insert(control, layer: layer)
+        NSLayoutConstraint.activate([
+            control.leadingAnchor.constraint(equalTo: canvas.leadingAnchor, constant: Self.canvasPoints(frame.x, of: size.width)),
+            control.widthAnchor.constraint(equalToConstant: Self.canvasPoints(frame.w, of: size.width)),
+            control.centerYAnchor.constraint(equalTo: canvas.topAnchor, constant: Self.canvasPoints(frame.y, of: size.height) + height / 2),
+            // Слабее сжатия подписи (750): ниже содержимого кнопка не сжимается.
+            control.heightAnchor.constraint(equalToConstant: height).withPriority(UILayoutPriority(749))
+        ])
+    }
+
+    /// Карточка опроса или виджета на холсте, как `fittedTop` веба в координатах холста: шириной `w`,
+    /// верх — `frame.y`; не влезает ниже — поднимается, чтобы низ был на 16 выше низа холста, но не
+    /// выше его верха; не влезает совсем — прокручивается внутри.
+    func placeCard(_ card: UIView, frame: PersonalizationStorySlide.Frame, layer: Int) {
+        guard let canvas else { return }
+        let size = PersonalizationStorySlide.canvasSize
+        card.translatesAutoresizingMaskIntoConstraints = false
+        canvas.insert(card, layer: layer)
+        NSLayoutConstraint.activate([
+            card.leadingAnchor.constraint(equalTo: canvas.leadingAnchor, constant: Self.canvasPoints(frame.x, of: size.width)),
+            card.widthAnchor.constraint(equalToConstant: Self.canvasPoints(frame.w, of: size.width)),
+            // Слабее высоты по содержимому (700): сначала подъём, потом прокрутка.
+            card.topAnchor.constraint(equalTo: canvas.topAnchor, constant: Self.canvasPoints(frame.y, of: size.height))
+                .withPriority(UILayoutPriority(600)),
+            card.topAnchor.constraint(greaterThanOrEqualTo: canvas.topAnchor),
+            card.bottomAnchor.constraint(lessThanOrEqualTo: canvas.bottomAnchor, constant: -Self.pollBottomGap)
+        ])
+    }
+
+    /// Карточка виджета `index` слайда — на холсте по своей рамке; без холста виджета нет.
+    func attachWidget(_ card: PersonalizationStoryWidgetView, index: Int) {
+        guard canvas != nil, let layer = slide.layers.firstIndex(of: .widget(index)) else { return }
+        widgetViews.append(card)
+        appearance.add(card, card.controller.widget.animation)
+        placeCard(card, frame: card.controller.widget.frame, layer: layer)
+    }
+
+    @objc private func canvasProductsTapped() {
+        guard let usedProducts else { return }
+        usedProducts.isExpanded.toggle()
+        updateCanvasProducts()
+        onProductsToggle?(usedProducts.isExpanded)
+    }
+
+    /// Подпись и стрелка переключателя на холсте — по листу товаров.
+    func updateCanvasProducts() {
+        guard let canvasProducts, let products = slide.products else { return }
+        let expanded = usedProducts?.isExpanded ?? false
+        canvasProducts.text = expanded ? products.hideLabel ?? texts.hideProducts : products.showLabel ?? texts.showProducts
+        canvasProducts.iconEnd = expanded ? PersonalizationIcons.angleDown : PersonalizationIcons.angleUp
     }
 }

@@ -57,14 +57,15 @@ enum StoriesJSON {
 
 extension PersonalizationStory {
 
-    /// Сторис блока. Сторис без слайдов показывать нечем — они отбрасываются. Повтор id тоже:
+    /// Сторис блока. Сторис без слайдов показывать нечем — они отбрасываются, кроме кампаний-ссылок
+    /// с ссылкой для iOS (кампания-ссылка без неё не показывается). Повтор id тоже:
     /// сервер иногда отдаёт одну сторис дважды; остаётся первая, иначе просмотренность склеивается.
     /// `v3` — лента API v3: слайды живут по правилам веба (`PersonalizationStorySlide.isV3`).
     static func list(json: [String: Any], v3: Bool = false) -> [PersonalizationStory] {
         var ids = Set<String>()
         return StoriesJSON.objects(json["stories"])
             .compactMap { PersonalizationStory(json: $0, v3: v3) }
-            .filter { !$0.slides.isEmpty && ids.insert($0.id).inserted }
+            .filter { ($0.isLink ? $0.link != nil : !$0.slides.isEmpty) && ids.insert($0.id).inserted }
     }
 
     /// У ленты v3 слайд без медиа (`type` не `image` и не `video`) и без элемента `product` веб
@@ -93,10 +94,25 @@ extension PersonalizationStory {
             shareable: StoriesJSON.bool(json["shareable"]) ?? true,
             shareUrl: StoriesJSON.string(json["share_url"])
         )
+        // Состояние посетителя ленты v3: реакция и избранное.
+        reaction = StoriesJSON.string(json["reaction"]).flatMap(Reaction.init(rawValue:))
+        favorite = StoriesJSON.bool(json["favorite"]) ?? false
+        widgetScore = StoriesJSON.number(json["widget_score"]).flatMap { $0.isFinite ? $0 : nil }
+        avatarVideoUrl = Self.avatarVideo(json["avatar_video"])
+        type = StoriesJSON.string(json["type"]).flatMap(CampaignType.init(rawValue:)) ?? .default
+        // Кампания-ссылка: диплинк iOS, без него — ссылка сайта; пустая строка — ссылки нет.
+        if isLink { link = StoriesJSON.string(json["link_ios"]) ?? StoriesJSON.string(json["link"]) }
     }
 }
 
 extension PersonalizationStory {
+
+    /// Видео-превью (`avatar_video`): только http(s)-ссылка, как `avatarVideo` веба.
+    static func avatarVideo(_ value: Any?) -> String? {
+        guard let link = StoriesJSON.string(value) else { return nil }
+        let lowercased = link.lowercased()
+        return lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://") ? link : nil
+    }
 
     /// Есть ли у слайда элемент `product` — как `elements.find(x => x.type === 'product')` веба.
     static func hasProduct(_ slide: [String: Any]) -> Bool {
@@ -112,15 +128,48 @@ extension PersonalizationStorySlide {
         func of(_ type: String) -> [[String: Any]] {
             elements.filter { StoriesJSON.string($0["type"]) == type }
         }
+        // Свободная раскладка (`layout: 2`) — только у ленты v3: элементы с рамкой встают на холст.
+        let free = v3 && Self.isFreeLayout(json)
+        /// Рамка элемента на холсте; не свободная раскладка или рамки нет — `nil`.
+        func frame(_ element: [String: Any], autoHeight: Bool) -> Frame? {
+            free ? Frame(json: element["frame"], autoHeight: autoHeight) : nil
+        }
         // Кнопка товарного слайда несёт товар слайда (`item`), если своего у неё нет: делегат
         // получает элемент кнопки, и хост открывает товар по `productId`, а не разбирает ссылку.
         // У слайда v3 — нет: кнопка без ссылки ничего не открывает, как в вебе.
         let item = v3 ? nil : of("product").lazy.compactMap { StoriesJSON.object($0["item"]) }.first
-        let buttons = of("button").map { button -> [String: Any] in
-            guard let item, button["item"] == nil else { return button }
-            return button.merging(["item": item]) { own, _ in own }
+        // Элементы с теми же индексами, что в списках слайда: по ним стоят слои холста.
+        var buttons: [Button] = [], textBlocks: [TextBlock] = [], polls: [PersonalizationStoryPoll] = []
+        var products: Products?
+        var layers: [(element: Int, layer: Layer)] = []
+        for (index, element) in elements.enumerated() {
+            switch StoriesJSON.string(element["type"]) {
+            case "button":
+                let json = item.map { item in element["item"] == nil ? element.merging(["item": item]) { own, _ in own } : element } ?? element
+                guard var button = Button(json: json, v3: v3) else { continue }
+                button.frame = frame(element, autoHeight: false)
+                if button.frame != nil { layers.append((index, .button(buttons.count))) }
+                buttons.append(button)
+            case "text_block":
+                guard var block = TextBlock(json: element, v3: v3) else { continue }
+                block.frame = frame(element, autoHeight: true)
+                if block.frame != nil { layers.append((index, .textBlock(textBlocks.count))) }
+                textBlocks.append(block)
+            case "poll":
+                guard var poll = PersonalizationStoryPoll(json: element) else { continue }
+                poll.frame = frame(element, autoHeight: true)
+                if poll.frame != nil { layers.append((index, .poll(polls.count))) }
+                polls.append(poll)
+            case "products":
+                // Карусель — первая с товарами, как раньше.
+                guard products == nil, var carousel = Products(json: element) else { continue }
+                carousel.frame = frame(element, autoHeight: false)
+                if carousel.frame != nil { layers.append((index, .products)) }
+                products = carousel
+            default:
+                continue
+            }
         }
-        let polls = of("poll").compactMap { PersonalizationStoryPoll(json: $0) }
         self.init(
             id: id,
             kind: Self.kind(of: StoriesJSON.string(json["type"]) ?? ""),
@@ -130,10 +179,10 @@ extension PersonalizationStorySlide {
                 : PersonalizationStoryColors.parse(StoriesJSON.string(json["background_color"])),
             preview: StoriesJSON.string(json["preview"]),
             duration: StoriesJSON.number(json["duration"]) ?? Self.defaultDuration,
-            buttons: buttons.compactMap { Button(json: $0) },
+            buttons: buttons,
             offer: of("product").lazy.compactMap { Offer(element: $0) }.first,
-            products: of("products").lazy.compactMap { Products(json: $0) }.first,
-            textBlocks: of("text_block").compactMap { TextBlock(json: $0, v3: v3) },
+            products: products,
+            textBlocks: textBlocks,
             shareUrl: StoriesJSON.string(json["share_url"]),
             poll: polls.first
         )
@@ -143,6 +192,27 @@ extension PersonalizationStorySlide {
         isSkipped = v3 && kind == .content && !PersonalizationStory.hasProduct(json)
         // Шапка слайда есть только у ленты v3: старая лента её не рисует.
         if v3 { header = of("header").lazy.compactMap { Header(json: $0) }.first }
+        if v3 { overlay = PersonalizationStoryAppearance.overlay(json["overlay"]) }
+        guard free else { return }
+        isFreeLayout = true
+        // Картинки и виджеты — только на холсте: без рамки их нет.
+        for (index, element) in elements.enumerated() {
+            switch StoriesJSON.string(element["type"]) {
+            case "image":
+                guard let frame = frame(element, autoHeight: false), let image = Image(json: element, frame: frame) else { continue }
+                layers.append((index, .image(images.count)))
+                images.append(image)
+            case "widget":
+                guard let frame = frame(element, autoHeight: true),
+                      let widget = PersonalizationStoryWidget(json: element, frame: frame) else { continue }
+                layers.append((index, .widget(widgets.count)))
+                widgets.append(widget)
+            default:
+                continue
+            }
+        }
+        // Порядок слоёв — порядок `elements`: первый снизу.
+        self.layers = layers.sorted { $0.element < $1.element }.map(\.layer)
     }
 
     /// Тип слайда API: `image`, `video`, всё прочее (`""`) — слайд без медиа.
@@ -174,14 +244,29 @@ extension PersonalizationStorySlide.Header {
 
 extension PersonalizationStorySlide.Button {
 
-    /// Кнопка без подписи не рисуется. Ссылка — `link_ios`, иначе `link`.
-    init?(json: [String: Any]) {
+    /// Кнопка без подписи не рисуется. Ссылка — `link_ios`, иначе `link`. У кнопки ленты v3 —
+    /// анимация появления, скругление 0–28 и рамка 1–4 (`appearance.md`): рамка — только с hex-цветом.
+    init?(json: [String: Any], v3: Bool = false) {
         guard let title = StoriesJSON.string(json["title"]) else { return nil }
         self.init(
             title: title,
             link: StoriesJSON.string(json["link_ios"]) ?? StoriesJSON.string(json["link"]),
             element: StoriesElement(json: json)
         )
+        guard v3 else { return }
+        // Кнопка «Игра»: без кода игры — обычная ссылка.
+        if StoriesJSON.string(json["action"]) == Action.game.rawValue, let code = StoriesJSON.string(json["game_code"]) {
+            action = .game
+            gameCode = code
+        }
+        typealias Appearance = PersonalizationStoryAppearance
+        animation = PersonalizationStoryAnimation(json: json)
+        cornerRadius = Appearance.clamped(json["border_radius"], Appearance.buttonRadiusRange)
+        if let width = Appearance.clamped(json["border_width"], Appearance.buttonBorderRange), width > 0,
+           let color = Appearance.hex(json["border_color"]) {
+            borderWidth = width
+            borderColor = color
+        }
     }
 }
 
@@ -270,10 +355,11 @@ extension PersonalizationStorySlide.TextBlock {
     /// кита (Base/Default 16/24); жирность — `bold`, без него — старое `text_bold`; курсив —
     /// `italic`, без него — `text_italic` (истина — `true`, `1` и `"true"`); гарнитура
     /// `sans-serif`, `serif`, `monospace` (и `monospaced`); прозрачность заливки — проценты, как
-    /// `calculateOpacity` веба (`PersonalizationStoryColors.cssOpacity`).
+    /// `calculateOpacity` веба (`PersonalizationStoryColors.cssOpacity`); кегль — любой 8–96
+    /// (`fonts_palette.md`), шрифт проекта — `font_family`.
     init?(json: [String: Any], v3: Bool = false) {
         guard let text = StoriesJSON.string(json["text_input"]) else { return nil }
-        let fontSize = StoriesJSON.number(json["font_size"]).map { CGFloat($0) }
+        let fontSize = StoriesJSON.number(json["font_size"]).map { v3 ? Self.fontSize($0) : CGFloat($0) }
         let body = PersonalizationTypography.baseDefault
         let size = fontSize ?? (v3 ? body.size : PersonalizationStoryTextBlock.Style.small.size)
         let spacing = CGFloat(StoriesJSON.number(json["text_line_spacing"]) ?? 0)
@@ -306,8 +392,17 @@ extension PersonalizationStorySlide.TextBlock {
                 : PersonalizationStoryColors.parse(StoriesJSON.string(json["text_color"])),
             fill: fill,
             yOffset: CGFloat(StoriesJSON.number(json["y_offset"]) ?? 0),
-            promoCode: StoriesJSON.string(json["promocode"])
+            promoCode: StoriesJSON.string(json["promocode"]),
+            fontName: v3 ? StoriesJSON.string(json["font_family"]) : nil
         )
+        if v3 { animation = PersonalizationStoryAnimation(json: json) }
+    }
+
+    /// Кегли блока ленты v3: целые 8–96.
+    static let fontSizes: ClosedRange<CGFloat> = 8...96
+
+    static func fontSize(_ value: Double) -> CGFloat {
+        min(max(CGFloat(value.rounded()), fontSizes.lowerBound), fontSizes.upperBound)
     }
 
     /// Заливка блока: цвет с прозрачностью из админки. Без цвета заливки нет,
@@ -437,6 +532,8 @@ final class StoriesFeedProgress {
 
     private var viewed: Set<String> = []
     private var positions: [String: Int] = [:]
+    /// Ответы на виджеты слайдов, отправленные за ход ленты: до её перезагрузки.
+    let widgetAnswers = StoryWidgetAnswers()
 
     /// С какого слайда открыть сторис: где из неё ушли, иначе `start_position` ленты.
     func startSlide(_ story: PersonalizationStory) -> Int {
@@ -464,6 +561,11 @@ final class StoriesFeedProgress {
         story.viewed || viewed.contains(story.id)
     }
 
+    /// Кампания просмотрена без плеера — переход кампании-ссылки (по `view` сервер отметит её сам).
+    func markViewed(_ story: PersonalizationStory) {
+        viewed.insert(story.id)
+    }
+
     /// Обложка ленты: просмотренная — сплошное кольцо, остальные — сегменты без подсветки;
     /// закреплённая — всегда закреплённая.
     func barItem(_ story: PersonalizationStory) -> PersonalizationStoriesBar.Item {
@@ -475,8 +577,34 @@ final class StoriesFeedProgress {
             imageUrl: story.avatarUrl,
             state: state,
             segments: viewed ? 0 : story.slides.count,
-            seen: []
+            seen: [],
+            videoUrl: story.avatarVideoUrl
         )
+    }
+}
+
+// MARK: - Порядок просмотренных
+
+/// Порядок ленты при `viewed_order: end` (`player_behavior.md`, `orderViewed` веба): закреплённые
+/// первыми в своём порядке, затем непросмотренные, затем просмотренные; кампании, просмотренные
+/// после прошлой перестановки (их нет в `viewedBefore`), — в самом конце. Перестановка устойчивая.
+/// Без `viewedBefore` все просмотренные — старые.
+enum StoriesViewedOrder {
+
+    static func order(
+        _ stories: [PersonalizationStory],
+        isViewed: (PersonalizationStory) -> Bool,
+        viewedBefore: Set<String>? = nil
+    ) -> [PersonalizationStory] {
+        func rank(_ story: PersonalizationStory) -> Int {
+            if story.pinned { return 0 }
+            if !isViewed(story) { return 1 }
+            let old = viewedBefore?.contains(story.id) ?? true
+            return old ? 2 : 3
+        }
+        return stories.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
     }
 }
 
@@ -493,17 +621,33 @@ enum StoriesBlockLoader {
         v3Domain: String?,
         completion: @escaping (Result<[PersonalizationStory], SdkError>) -> Void
     ) {
+        loadFeed(sdk: sdk, code: code, v3Domain: v3Domain) { completion($0.map(\.stories)) }
+    }
+
+    /// Лента целиком: сторис и, у API v3, настройки темы блока.
+    static func loadFeed(
+        sdk: PersonalizationSDK,
+        code: String,
+        v3Domain: String?,
+        completion: @escaping (Result<StoriesFeed, SdkError>) -> Void
+    ) {
         if let v3Domain {
             return StoriesApiV3(domain: v3Domain).feed(sdk: sdk, code: code, completion: completion)
         }
         sdk.sessionQueue.addOperation {
             let params = [SdkConstants.shopId: sdk.shopId, SdkConstants.did: sdk.deviceId]
             sdk.getRequest(path: "stories/\(code)", params: params, false) { result in
-                let mapped = result.map { PersonalizationStory.list(json: $0) }
+                let mapped = result.map { StoriesFeed(stories: PersonalizationStory.list(json: $0), settings: nil) }
                 MainThread.run { completion(mapped) }
             }
         }
     }
+}
+
+/// Лента блока: сторис и настройки темы (`settings` ленты v3; у старого API — `nil`).
+struct StoriesFeed {
+    let stories: [PersonalizationStory]
+    let settings: PersonalizationStoriesSettings?
 }
 
 // MARK: - Сессия просмотра
@@ -537,11 +681,16 @@ final class StoriesSession {
     var shareUrlTransform: ((String) -> String)?
     /// Транспорт опросов вместо клиента API v3 (тесты, офлайн-демо). Опросы есть только с v3.
     var pollTransport: PersonalizationStoryPollTransport?
+    /// Транспорт ответов виджетов вместо клиента API v3 (тесты). Виджеты есть только с v3.
+    var widgetTransport: StoryWidgetTransport?
     /// Ход по ленте v3: с какого слайда открывать и что просмотрено. Виджет даёт свой — на
     /// время жизни загруженной ленты; у `show` и ссылки — свой на показ.
     var progress = StoriesFeedProgress()
     /// Слайд просмотрен — лента перерисовывает кольца.
     var onSeen: (() -> Void)?
+    /// Кнопкой плеера изменилась кампания (`reaction`, `favorite`) — лента переносит её
+    /// состояние к себе и пересчитывает папку «Сохраненные».
+    var onStoryChange: ((PersonalizationStory, PersonalizationStoryAction) -> Void)?
     /// Открытие ссылки системой; подменяется в тестах.
     var openURL: (URL) -> Void = { UIApplication.shared.open($0) }
 
@@ -549,10 +698,24 @@ final class StoriesSession {
     /// закрывает его перед показом своего.
     static weak var openViewer: PersonalizationStoriesViewController?
 
+    /// Настройки темы ленты v3 (`settings`); у старого API — `nil`.
+    var settings: PersonalizationStoriesSettings?
+    /// Просмотрщик этой сессии: доля показанного слайда для `view_time`.
+    private weak var viewer: PersonalizationStoriesViewController?
+    /// Кампания открыта — `preview_click` ушёл (или открыта ссылкой «Поделиться», там его нет).
+    private var opened = false
+    /// Время на слайде (`view_time`) — только у ленты v3; заводит `makeViewer`.
+    private(set) var viewTimer: StoriesViewTimer?
+    private var observers: [NSObjectProtocol] = []
+
     init(sdk: PersonalizationSDK?, code: String, v3Domain: String? = nil) {
         self.sdk = sdk
         self.code = code
         self.v3 = v3Domain.map { StoriesApiV3(domain: $0) }
+    }
+
+    deinit {
+        observers.forEach(NotificationCenter.default.removeObserver)
     }
 
     var seenState: StoriesSeenState {
@@ -571,11 +734,27 @@ final class StoriesSession {
         viewer.shareUrlTransform = shareUrlTransform
         // Опросы слайдов — только в ленте v3: ответы уходят на её хост.
         if let v3, let sdk {
-            viewer.pollTransport = pollTransport ?? StoriesPollsApi(api: v3, sdk: sdk)
+            // Ответ, принятый сервером, — слушателям событий SDK (`widget_answer`).
+            let events = sdk.sdkEvents, code = self.code
+            viewer.pollTransport = StoriesPollAnswerEvents(base: pollTransport ?? StoriesPollsApi(api: v3, sdk: sdk)) { storyId, slideId, answer in
+                events.emitStories("widget_answer", code: code, storyId: storyId, slideId: slideId, params: answer)
+            }
             viewer.pollShopId = sdk.shopId
             viewer.pollDeviceId = { sdk.deviceId }
             // Ответы — в разделе магазина, рядом с просмотренными слайдами.
             viewer.pollDefaults = (sdk as? SimplePersonalizationSDK)?.storage.partition
+            // Виджеты слайдов: ответы — на хост ленты и в память до перезагрузки ленты.
+            viewer.widgetTransport = widgetTransport ?? StoriesWidgetsApi(api: v3, sdk: sdk, code: code)
+            viewer.widgetAnswers = progress.widgetAnswers
+            viewer.onWidgetAnswer = { story, slide, widget, reply in
+                // Записанный ответ — слушателям событий SDK, как `widget_answer` веба.
+                let answer = reply.answer?.eventFields ?? [:]
+                events.emitStories("widget_answer", code: code, storyId: story.id, slideId: slide.id, params: answer.merging([
+                    "widget_type": widget.type,
+                    "widget_id": widget.id,
+                    "score": reply.score as Any
+                ]) { _, own in own })
+            }
         }
         let seen = seenState
         if v3 != nil {
@@ -599,6 +778,18 @@ final class StoriesSession {
             // Свой выбор звука, отдельный от старых просмотрщиков; кнопкой — в раздел магазина, как
             // веб помнит его по сайту.
             viewer.muteChoice = sdk.map(Self.muteChoice) ?? PersonalizationStoryMuteChoice()
+            // Кнопки плеера — из темы ленты v3.
+            if let settings {
+                viewer.actions = settings.actions
+                viewer.actionColor = settings.actionColor
+                viewer.actionActiveColor = settings.actionActiveColor
+                // Поведение плеера из темы: свайп закрытия и видео на медленной сети.
+                viewer.closeSwipe = settings.closeSwipe
+                viewer.slowNetworkVideo = settings.slowNetworkVideo
+                // Монитор сети — заранее: к первому видео-слайду путь уже известен.
+                if settings.slowNetworkVideo == .poster { _ = PersonalizationStoryNetwork.isKnownSlow() }
+            }
+            viewer.onAction = { [self] story, slide, action in actionTapped(story, slide, action) }
         } else if let link, let shared = stories.first {
             viewer.startSlide = {
                 StoriesSeenState.startSlide($0, seen: seen.seen($0), shared: shared, linkSlide: link.slideId)
@@ -606,7 +797,18 @@ final class StoriesSession {
         } else {
             viewer.startSlide = { seen.startSlide($0) }
         }
+        self.viewer = viewer
+        // Открыта ссылкой «Поделиться» — `shared_open` вместо `preview_click`.
+        opened = link != nil
+        if v3 != nil { startViewTimer() }
         viewer.onSlideView = { [self] story, slide in slideShown(story, slide) }
+        viewer.onStoryComplete = { [self] story in
+            if let last = story.slides.last { track(.complete, story, last) }
+        }
+        viewer.onDismiss = { [self] story, slide in
+            viewTimer?.stop()
+            track(.close, story, slide)
+        }
         viewer.onButtonTap = { [self, weak viewer] story, slide, button in buttonTapped(story, slide, button, in: viewer) }
         viewer.onHeaderTap = { [self, weak viewer] story, slide, header in headerTapped(story, slide, header, in: viewer) }
         viewer.onProductTap = { [self, weak viewer] story, slide, offer in productTapped(story, slide, offer, in: viewer) }
@@ -632,7 +834,15 @@ final class StoriesSession {
     }
 
     func slideShown(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
+        // Прежний слайд ушёл — сначала его время, как в вебе; доля — с полосы прогресса, пока она его.
+        viewTimer?.finish()
+        // Открытие кампании — тапом по превью или программно: слайд, с которого она открылась.
+        if !opened {
+            opened = true
+            track(.previewClick, story, slide)
+        }
         track(.view, story, slide)
+        viewTimer?.start(story, slide) { [weak self] in Double(self?.viewer?.slideProgress ?? 0) * 100 }
         if v3 != nil {
             progress.shown(slide, of: story)
         } else {
@@ -641,41 +851,137 @@ final class StoriesSession {
         onSeen?()
     }
 
+    /// Тап на превью кампании-ссылки: плеер не открывается. Серверу — `preview_click`, `view` и
+    /// `click` с виртуальным слайдом `{id}_0`, слушателям — одно `link_open` (`url`), как в вебе;
+    /// кампания просмотрена; потом переход по ссылке тем же путём, что у кнопки слайда (делегат,
+    /// `shouldOpenLinkBySdk`). События не ждут ответа: переход в приложении процесс не прерывает.
+    func followLink(_ story: PersonalizationStory) {
+        guard let link = story.link else { return }
+        let slideId = Self.linkSlideId(story)
+        sdk?.sdkEvents.emitStories("click", type: "link_open", code: code, storyId: story.id, slideId: slideId, params: ["url": link])
+        for event in [StoriesApiV3.Event.previewClick, .view, .click] {
+            send(event, storyId: story.id, slideId: slideId)
+        }
+        progress.markViewed(story)
+        onSeen?()
+        open(link)
+    }
+
+    /// Виртуальный слайд кампании-ссылки в событиях.
+    static func linkSlideId(_ story: PersonalizationStory) -> String {
+        "\(story.id)_0"
+    }
+
     /// Кампания открыта по ссылке и показана: `shared_open` на слайд ссылки.
     func sharedOpened(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
         track(.sharedOpen, story, slide)
     }
 
-    private func trackClick(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
-        track(.click, story, slide)
+    /// `click`: слушателям — ссылка перехода (`url`) и товар (`product_id`), как в вебе.
+    private func trackClick(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide, url: String? = nil, productId: String? = nil) {
+        track(.click, story, slide, params: ["url": url as Any, "product_id": productId as Any])
     }
 
-    /// Событие слайда: в API v3, если лента оттуда, иначе — `view` и `click` старым трекингом.
-    func track(_ event: StoriesApiV3.Event, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
+    /// Событие слайда: в API v3, если лента оттуда, иначе — `view` и `click` старым трекингом
+    /// (остальных событий старый API не знает). Слушатели событий SDK получают его при любом API,
+    /// как в вебе: оно о посетителе, а не о сервере. `params` — слушателям, `fields` — серверу.
+    func track(
+        _ event: StoriesApiV3.Event,
+        _ story: PersonalizationStory,
+        _ slide: PersonalizationStorySlide,
+        params: [String: Any] = [:],
+        fields: [String: Any] = [:]
+    ) {
+        guard let sdk else { return }
+        sdk.sdkEvents.emitStories(event.rawValue, code: code, storyId: story.id, slideId: slide.id, params: params)
+        send(event, storyId: story.id, slideId: slide.id, fields: fields)
+    }
+
+    /// Событие на сервер без слушателей SDK.
+    private func send(_ event: StoriesApiV3.Event, storyId: String, slideId: String, fields: [String: Any] = [:]) {
         guard let sdk else { return }
         if let v3 {
             if event == .view || event == .click, !code.isEmpty {
                 sdk.trackingSourceStore.store(type: TrackingSourceType.stories.rawValue, code: code)
             }
-            v3.track(sdk: sdk, code: code, event: event, storyId: story.id, slideId: slide.id)
+            v3.track(sdk: sdk, code: code, event: event, storyId: storyId, slideId: slideId, fields: fields)
             return
         }
-        guard Self.isTrackable(story.id), Self.isTrackable(slide.id) else { return }
+        guard Self.isTrackable(storyId), Self.isTrackable(slideId) else { return }
         switch event {
-        case .view: sdk.tracking.storyView(storyId: story.id, slideId: slide.id, code: code)
-        case .click: sdk.tracking.storyClick(storyId: story.id, slideId: slide.id, code: code)
-        case .share, .sharedOpen: break
+        case .view: sdk.tracking.storyView(storyId: storyId, slideId: slideId, code: code)
+        case .click: sdk.tracking.storyClick(storyId: storyId, slideId: slideId, code: code)
+        default: break
         }
     }
 
-    /// Кнопка слайда: ссылка кнопки, у товарного слайда без неё — ссылка товара.
+    /// Время на слайде: `view_time` с `duration` (мс) и `progress` (%) — серверу и слушателям
+    /// (`slide_time`). Уход приложения в фон отправляет слайд сразу, возврат начинает отсчёт заново.
+    private func startViewTimer() {
+        guard viewTimer == nil else { return }
+        viewTimer = StoriesViewTimer { [weak self] story, slide, duration, progress in
+            let fields: [String: Any] = ["duration": duration, "progress": progress]
+            self?.track(.viewTime, story, slide, params: fields, fields: fields)
+        }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.viewTimer?.suspend()
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.viewTimer?.resume()
+            }
+        ]
+    }
+
+    /// Реакция на кампанию: `like`, `dislike` или `nil` — `unlike`, на слайд на экране.
+    func setReaction(_ reaction: PersonalizationStory.Reaction?, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
+        let event: StoriesApiV3.Event
+        switch reaction {
+        case .like?: event = .like
+        case .dislike?: event = .dislike
+        case nil: event = .unlike
+        }
+        track(event, story, slide)
+    }
+
+    /// Кампания в сохранённые (`favorite`) или из них (`unfavorite`), на слайд на экране.
+    func setFavorite(_ favorite: Bool, _ story: PersonalizationStory, _ slide: PersonalizationStorySlide) {
+        track(favorite ? .favorite : .unfavorite, story, slide)
+    }
+
+    /// Кнопка плеера: кампания уже с новым состоянием — событие и лента.
+    func actionTapped(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide, _ action: PersonalizationStoryAction) {
+        switch action {
+        case .like, .dislike: setReaction(story.reaction, story, slide)
+        case .save: setFavorite(story.favorite, story, slide)
+        }
+        onStoryChange?(story, action)
+    }
+
+    /// Открытие игры кнопкой «Игра»; в тестах — подмена.
+    var openGame: (_ code: String, _ sdk: PersonalizationSDK, _ storyId: String, _ apiHost: String?, _ viewer: UIViewController?,
+                   _ onClose: @escaping () -> Void) -> Bool = { code, sdk, storyId, apiHost, viewer, onClose in
+        PersonalizationGames.open(code, sdk: sdk, source: .story, sourceId: storyId, apiHost: apiHost, from: viewer, onClose: onClose)
+    }
+
+    /// Кнопка слайда: ссылка кнопки, у товарного слайда без неё — ссылка товара. Кнопка «Игра» — как
+    /// в вебе: плеер на паузу, `click` (со ссылкой, если она есть), игра поверх плеера с `source=story`
+    /// и id кампании; закрыли игру — плеер продолжает (если его не держит что-то ещё).
     func buttonTapped(
         _ story: PersonalizationStory,
         _ slide: PersonalizationStorySlide,
         _ button: PersonalizationStorySlide.Button,
         in viewer: PersonalizationStoriesViewController?
     ) {
-        trackClick(story, slide)
+        // Один `click` на нажатие: и когда игра открылась, и когда кнопка сработала как ссылка.
+        trackClick(story, slide, url: slide.link(of: button))
+        if button.action == .game, let code = button.gameCode, let sdk {
+            viewer?.setPaused(.game, true)
+            let opened = openGame(code, sdk, story.id, v3?.domain, viewer) { [weak viewer] in viewer?.setPaused(.game, false) }
+            if opened { return }
+            viewer?.setPaused(.game, false)
+        }
         let element = button.element ?? slide.offer.flatMap { offer -> StoriesElement? in
             if case .product(let element)? = offer.source { return element }
             return nil
@@ -693,7 +999,7 @@ final class StoriesSession {
         _ header: PersonalizationStorySlide.Header,
         in viewer: PersonalizationStoriesViewController?
     ) {
-        trackClick(story, slide)
+        trackClick(story, slide, url: header.link)
         leave(viewer, link: header.link) {}
     }
 
@@ -705,7 +1011,7 @@ final class StoriesSession {
         _ offer: PersonalizationStorySlide.Offer,
         in viewer: PersonalizationStoriesViewController?
     ) {
-        trackClick(story, slide)
+        trackClick(story, slide, url: offer.link, productId: offer.id)
         leave(viewer, link: offer.link) { [self] in
             switch offer.source {
             case .product(let element)?: delegate?.receiveSelectedProductData(products: element)
@@ -751,5 +1057,74 @@ final class StoriesSession {
     func open(_ link: String) {
         guard let url = URL(string: link), delegate?.shouldOpenLinkBySdk(url: link) ?? true else { return }
         openURL(url)
+    }
+}
+
+// MARK: - Время на слайде
+
+/// Время на слайде для `view_time`, как `ViewTimer` веба: сколько слайд был на экране (`duration`,
+/// мс, 0–3 600 000) и какая его доля показана (`progress`, %, 0–100). Считается один слайд: старт
+/// следующего отправляет прежний. Уход в фон отправляет слайд сразу, возврат считает его заново.
+final class StoriesViewTimer {
+
+    /// Дольше сервер не принимает: приложение оставили открытым.
+    static let maxDuration = 3_600_000
+
+    typealias Send = (_ story: PersonalizationStory, _ slide: PersonalizationStorySlide, _ duration: Int, _ progress: Int) -> Void
+
+    private struct Timing {
+        let story: PersonalizationStory
+        let slide: PersonalizationStorySlide
+        /// Текущая доля слайда, %.
+        let progress: () -> Double
+    }
+
+    private var current: (timing: Timing, startedAt: TimeInterval)?
+    private var suspended: Timing?
+    private let send: Send
+    private let now: () -> TimeInterval
+
+    /// - Parameter now: часы в секундах, монотонные; подменяются в тестах.
+    init(now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }, send: @escaping Send) {
+        self.now = now
+        self.send = send
+    }
+
+    /// Слайд на экране: прежний отправлен.
+    func start(_ story: PersonalizationStory, _ slide: PersonalizationStorySlide, progress: @escaping () -> Double) {
+        finish()
+        suspended = nil
+        current = (Timing(story: story, slide: slide, progress: progress), now())
+    }
+
+    /// Отправить слайд и больше его не считать.
+    func finish() {
+        guard let current else { return }
+        self.current = nil
+        let elapsed = ((now() - current.startedAt) * 1000).rounded()
+        let duration = elapsed.isFinite ? Int(min(max(elapsed, 0), Double(Self.maxDuration))) : 0
+        let share = current.timing.progress().rounded()
+        let progress = share.isFinite ? Int(min(max(share, 0), 100)) : 0
+        send(current.timing.story, current.timing.slide, duration, progress)
+    }
+
+    /// Просмотрщик закрыт: до следующего слайда ничего не считается.
+    func stop() {
+        finish()
+        suspended = nil
+    }
+
+    /// Приложение ушло в фон: слайд отправлен сразу, после возврата считается заново.
+    func suspend() {
+        guard let timing = current?.timing else { return }
+        finish()
+        suspended = timing
+    }
+
+    /// Приложение вернулось.
+    func resume() {
+        guard let timing = suspended else { return }
+        suspended = nil
+        current = (timing, now())
     }
 }

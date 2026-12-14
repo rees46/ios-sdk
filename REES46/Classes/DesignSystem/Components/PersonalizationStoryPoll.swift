@@ -6,7 +6,7 @@ import UIKit
 /// Поведение и вид — как у JS SDK (`createPoll`): один вариант и шкала уходят по нажатию,
 /// несколько вариантов и текст — кнопкой. Рисует его просмотрщик, если у него есть транспорт
 /// опросов (`PersonalizationStoriesViewController.pollTransport`); без транспорта опроса нет.
-@_spi(PersonalizationV3) public struct PersonalizationStoryPoll {
+public struct PersonalizationStoryPoll {
 
     /// Шкала оценки.
     public enum Scale: String, CaseIterable {
@@ -153,6 +153,11 @@ import UIKit
     public let answer: Answer?
     public let results: Results?
     public let labels: Labels
+
+    /// Анимация появления карточки (`animation` ленты v3); `nil` — видна сразу.
+    public internal(set) var animation: PersonalizationStoryAnimation?
+    /// Рамка карточки на холсте свободной раскладки (`frame`, без высоты); `nil` — по `yOffset`.
+    public internal(set) var frame: PersonalizationStorySlide.Frame?
 
     /// Когда опрос пришёл с лентой (`StoryPollStore.clock`); `nil` — опрос хоста, не из ленты.
     var loadedAt: TimeInterval?
@@ -321,7 +326,7 @@ struct StoryPollTexts: Equatable {
 ///   `source_item_id` (id слайда) — строками; без id сторис источника нет.
 ///
 /// `completion` — один раз, на любой очереди: успех с `answer` / `results` из `payload` или ошибка.
-@_spi(PersonalizationV3) public protocol PersonalizationStoryPollTransport {
+public protocol PersonalizationStoryPollTransport {
     func answerMiniPoll(
         code: String,
         body: [String: Any],

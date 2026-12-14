@@ -32,7 +32,8 @@
       "shop_id": "c1140c8254976de297c3caf971701a",
       "did": "DID123",
       "sid": "SID123",
-      "event": "show"
+      "event": "show",
+      "stream": "ios"
     }
   },
   "event_subscribe": {
@@ -43,7 +44,8 @@
       "did": "DID123",
       "sid": "SID123",
       "event": "subscribe",
-      "channel": "email"
+      "channel": "email",
+      "stream": "ios"
     }
   },
   "init_testmode": {

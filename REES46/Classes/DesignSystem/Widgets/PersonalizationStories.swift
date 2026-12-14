@@ -32,8 +32,11 @@ public final class PersonalizationStories: UIView {
     /// создании виджета и при вызове `show` / `handleLink`.
     ///
     /// С API v3 лента, кампания по ссылке и события идут на этот хост: у слайдов со ссылкой
-    /// есть кнопка «Поделиться», ссылку открывает `handleLink(_:)`.
-    @_spi(PersonalizationV3) public static var apiV3Domain: String?
+    /// есть кнопка «Поделиться», ссылку открывает `handleLink(_:)`, работают правила блока
+    /// (например, «Просмотрен слайд сторис») и опросы слайдов. Аналог `api_version: 3` веба:
+    ///
+    ///     PersonalizationStories.apiV3Domain = "app.rees46.ru" // или свой домен ЛК
+    public static var apiV3Domain: String?
 
     /// Хост без пробелов; пустой — `nil`.
     static func v3Domain(_ domain: String?) -> String? {
@@ -44,7 +47,7 @@ public final class PersonalizationStories: UIView {
     /// Хост API v3 этого виджета: лента и события его просмотрщика. По умолчанию — глобальный
     /// `PersonalizationStories.apiV3Domain` на момент создания; `nil` — старый API, даже если
     /// глобальный задан. Смена перезагружает ленту.
-    @_spi(PersonalizationV3) public var apiV3Domain: String? {
+    public var apiV3Domain: String? {
         didSet { if oldValue != apiV3Domain { reload() } }
     }
 
@@ -82,17 +85,20 @@ public final class PersonalizationStories: UIView {
 
     /// Ссылка слайда прямо перед окном «Поделиться» — например, со схемой приложения вместо
     /// `https`. `nil` — как есть. Событие `share` не меняется.
-    @_spi(PersonalizationV3) public var shareUrlTransform: ((String) -> String)?
+    public var shareUrlTransform: ((String) -> String)?
 
     /// Транспорт опросов слайдов вместо клиента API v3 — для тестов и офлайн-демо; `nil` —
     /// ответы уходят в API v3 на `apiV3Domain`. Без `apiV3Domain` опросов нет.
-    @_spi(PersonalizationV3) public var pollTransport: PersonalizationStoryPollTransport?
+    public var pollTransport: PersonalizationStoryPollTransport?
 
     /// Кто показывает просмотрщик; `nil` — ближайший контроллер по цепочке ответчиков.
     public weak var hostViewController: UIViewController?
 
     /// Сторис загруженного блока.
     public private(set) var stories: [PersonalizationStory] = []
+
+    /// Настройки темы загруженной ленты API v3 (`settings`); у старого API и до загрузки — `nil`.
+    public private(set) var settings: PersonalizationStoriesSettings?
 
     /// Сколько ждать блок, прежде чем сдаться.
     public static let loadTimeout: TimeInterval = 15
@@ -106,7 +112,9 @@ public final class PersonalizationStories: UIView {
     /// API v3 загруженной ленты: события просмотрщика идут туда же.
     private var loadedV3Domain: String?
     /// Ход по загруженной ленте v3: с какого слайда открывать сторис и что просмотрено.
-    private var progress = StoriesFeedProgress()
+    private(set) var progress = StoriesFeedProgress()
+    /// Кампании, просмотренные к прошлой перестановке ленты (`viewed_order: end`).
+    private var viewedBefore: Set<String> = []
     /// Открыть сторис, когда блок загрузится.
     var pendingOpen: ((PersonalizationStories) -> Void)?
 
@@ -121,7 +129,7 @@ public final class PersonalizationStories: UIView {
     /// То же на API v3.
     ///
     /// - Parameter apiV3Domain: хост API v3 виджета; по умолчанию — глобальный, `nil` — старый API.
-    @_spi(PersonalizationV3) public init(
+    public init(
         code: String,
         shopId: String? = nil,
         sdk: PersonalizationSDK? = nil,
@@ -161,7 +169,14 @@ public final class PersonalizationStories: UIView {
         setContentHuggingPriority(.required, for: .vertical)
         setContentCompressionResistancePriority(.required, for: .vertical)
         bar.imageLoader = barImageLoader
-        bar.onItemTap = { [weak self] _, index in self?.open(at: index) }
+        bar.onItemTap = { [weak self] item, index in
+            guard let self else { return }
+            if item.id == Self.savedFolderId, index >= self.stories.count {
+                self.openSavedFolder()
+            } else {
+                self.open(at: index)
+            }
+        }
         bar.isLoading = true
     }
 
@@ -206,7 +221,7 @@ public final class PersonalizationStories: UIView {
         get { texts.closeLabel }
         set { texts.closeLabel = newValue }
     }
-    @_spi(PersonalizationV3) public var shareLabel: String? {
+    public var shareLabel: String? {
         get { texts.shareLabel }
         set { texts.shareLabel = newValue }
     }
@@ -267,13 +282,15 @@ extension PersonalizationStories {
         let seq = requestSeq
         let code = self.code
         let v3Domain = Self.v3Domain(apiV3Domain)
-        StoriesBlockLoader.load(sdk: sdk, code: code, v3Domain: v3Domain) { [weak self] result in
+        StoriesBlockLoader.loadFeed(sdk: sdk, code: code, v3Domain: v3Domain) { [weak self] result in
             guard let self, seq == self.requestSeq else { return }
             switch result {
-            case .success(let stories):
+            case .success(let feed):
                 self.loadedV3Domain = v3Domain
                 self.progress = StoriesFeedProgress()
-                self.loaded(stories)
+                self.settings = feed.settings
+                self.viewedBefore = []
+                self.loaded(self.ordered(feed.stories, initial: true))
             case .failure(let error):
                 self.fail(error)
             }
@@ -291,6 +308,25 @@ extension PersonalizationStories {
         let open = pendingOpen
         pendingOpen = nil
         open?(self)
+    }
+
+    /// Лента v3 с `viewed_order: end`: просмотренные — в конец (`StoriesViewedOrder`), и
+    /// запоминаются просмотренные к этой перестановке. При `keep` и у старого API — как есть.
+    private func ordered(_ stories: [PersonalizationStory], initial: Bool) -> [PersonalizationStory] {
+        guard loadedV3Domain != nil, settings?.viewedOrder == .end else { return stories }
+        let progress = self.progress
+        let result = StoriesViewedOrder.order(stories, isViewed: progress.isViewed, viewedBefore: initial ? nil : viewedBefore)
+        viewedBefore = Set(result.filter(progress.isViewed).map(\.id))
+        return result
+    }
+
+    /// Плеер закрылся: при `viewed_order: end` лента пересобирается — пока он открыт, порядок не
+    /// меняется.
+    func reorderFeed() {
+        let result = ordered(stories, initial: false)
+        guard result.map(\.id) != stories.map(\.id) else { return }
+        stories = result
+        renderBar()
     }
 
     static var missingCode: SdkError { .custom(error: "Stories: the block code is empty") }
@@ -316,6 +352,7 @@ extension PersonalizationStories {
         requestSeq += 1
         pendingOpen = nil
         stories = []
+        settings = nil
         renderBar()
         bar.isLoading = false
         setCollapsed(true)
@@ -329,11 +366,21 @@ extension PersonalizationStories {
         invalidateIntrinsicContentSize()
     }
 
-    /// Обложки: у ленты v3 — по `viewed` ленты и сторис, из которых ушли вперёд, как в вебе;
-    /// у старой — по просмотренным слайдам на устройстве.
+    /// Обложки: у ленты v3 — по `viewed` ленты и сторис, из которых ушли вперёд, как в вебе, и
+    /// папка «Сохраненные» в конце; у старой — по просмотренным слайдам на устройстве.
     func renderBar() {
         if loadedV3Domain != nil {
-            bar.items = stories.map { progress.barItem($0) }
+            var items = stories.map { progress.barItem($0) }
+            if !stories.isEmpty, let settings, settings.showsSavedFolder {
+                items.append(PersonalizationStoriesBar.Item(
+                    id: Self.savedFolderId,
+                    title: texts.savedFolderTitle,
+                    state: .viewed,
+                    icon: PersonalizationStoryActionBar.icon(.save, active: true, pointSize: 30),
+                    iconColor: settings.actionActiveColor ?? PersonalizationStoryActionBar.defaultActiveColor
+                ))
+            }
+            bar.items = items
             return
         }
         let state = StoriesSeenState(sdk: sdk)
@@ -354,12 +401,38 @@ extension PersonalizationStories {
             return
         }
         guard stories.indices.contains(index) else { return }
+        // Кампания-ссылка: тап на превью ведёт по ссылке, плеер не открывается.
+        if stories[index].isLink {
+            guard viewer == nil else { return }
+            return makeSession().followLink(stories[index])
+        }
         if let viewer {
-            viewer.open(at: index)
+            // По id: у просмотрщика свои сторис (без пустых, у папки — сохранённые).
+            viewer.open(storyId: stories[index].id)
             return
         }
         guard let host = hostViewController ?? personalizationNearestViewController else { return }
+        present(stories, startIndex: index, from: host)
+    }
+
+    /// Просмотрщик на сторис ленты или папки «Сохраненные» поверх `host`.
+    private func present(_ stories: [PersonalizationStory], startIndex: Int, from host: UIViewController) {
+        let session = makeSession()
+        let viewer = session.makeViewer(stories: stories, startIndex: startIndex)
+        // Показывать нечего (одни пропущенные слайды до конца ленты): сторис просмотрены, как в
+        // вебе, а пустой просмотрщик не показывается.
+        guard viewer.prepareStart() else {
+            renderBar()
+            return reorderFeed()
+        }
+        viewer.onClose = { [weak self] in self?.reorderFeed() }
+        self.viewer = viewer
+        host.personalizationTopmost.present(viewer, animated: true)
+    }
+
+    private func makeSession() -> StoriesSession {
         let session = StoriesSession(sdk: sdk, code: code, v3Domain: loadedV3Domain)
+        session.settings = settings
         session.delegate = communicationDelegate
         session.texts = texts
         session.imageLoader = imageLoader
@@ -367,12 +440,52 @@ extension PersonalizationStories {
         session.pollTransport = pollTransport
         session.progress = progress
         session.onSeen = { [weak self] in self?.renderBar() }
-        let viewer = session.makeViewer(stories: stories, startIndex: index)
-        // Показывать нечего (одни пропущенные слайды до конца ленты): сторис просмотрены, как в
-        // вебе, а пустой просмотрщик не показывается.
-        guard viewer.prepareStart() else { return renderBar() }
-        self.viewer = viewer
-        host.personalizationTopmost.present(viewer, animated: true)
+        session.onStoryChange = { [weak self] story, action in self?.storyChanged(story, action) }
+        return session
+    }
+
+    /// Кнопкой плеера изменилась кампания — в ленте та же кампания с тем же состоянием (и из
+    /// папки «Сохраненные» тоже); «Сохранить» пересчитывает папку без перезапроса ленты.
+    func storyChanged(_ story: PersonalizationStory, _ action: PersonalizationStoryAction) {
+        if let index = stories.firstIndex(where: { $0.id == story.id }) {
+            stories[index].reaction = story.reaction
+            stories[index].favorite = story.favorite
+        }
+        if action == .save { changeSaved(story.favorite) }
+    }
+
+    /// Сохранённых стало на одну больше или меньше: папка появляется или пропадает.
+    func changeSaved(_ saved: Bool) {
+        guard var settings else { return }
+        settings.savedCount = max(0, settings.savedCount + (saved ? 1 : -1))
+        self.settings = settings
+        renderBar()
+    }
+
+    /// Id превью папки «Сохраненные» в `bar.items` — последнее превью ленты v3.
+    public static let savedFolderId = "r46_saved"
+
+    /// Открыть папку «Сохраненные» (`GET …/saved`) в просмотрщике: последние сохранённые
+    /// первыми. Реакции, сохранения и просмотры в папке переходят в кампании ленты. Папка пришла
+    /// пустой — она убирается из ленты. Только у ленты v3 с кнопкой «Сохранить».
+    func openSavedFolder() {
+        guard let sdk, let v3Domain = loadedV3Domain, settings?.saveButton == true, viewer == nil else { return }
+        let seq = requestSeq
+        StoriesApiV3(domain: v3Domain).saved(sdk: sdk, code: code) { [weak self] result in
+            guard let self, seq == self.requestSeq, self.viewer == nil else { return }
+            switch result {
+            case .success(let feed) where feed.stories.isEmpty:
+                guard var settings = self.settings else { return }
+                settings.savedCount = 0
+                self.settings = settings
+                self.renderBar()
+            case .success(let feed):
+                guard let host = self.hostViewController ?? self.personalizationNearestViewController else { return }
+                self.present(feed.stories, startIndex: 0, from: host)
+            case .failure(let error):
+                SdkLogger.area(.storiesV3, .warning, "the saved stories did not load: \(error.logKind)", shopId: sdk.shopId)
+            }
+        }
     }
 
     /// Открыть сторис по id.
@@ -383,6 +496,43 @@ extension PersonalizationStories {
         }
         guard let index = stories.firstIndex(where: { $0.id == storyId }) else { return }
         open(at: index)
+    }
+
+    /// Реакция посетителя на кампанию `storyId`: `like`, `dislike` или `nil` — снять. Меняет
+    /// `reaction` кампании в `stories` и в открытом просмотрщике и отправляет событие API v3
+    /// (`like`, `dislike`, `unlike`; слушателям SDK — тоже) на слайд на экране, а без него — на
+    /// `slideId` или слайд старта кампании. Кампании нет в ленте — ничего.
+    public func setReaction(_ reaction: PersonalizationStory.Reaction?, storyId: String, slideId: String? = nil) {
+        updateCampaign(storyId, slideId: slideId, { $0.reaction = reaction }) { session, story, slide in
+            session.setReaction(reaction, story, slide)
+        }
+    }
+
+    /// Кампания `storyId` в сохранённые посетителя (`true`, кнопка «Сохранить») или из них: как
+    /// `setReaction`, событие — `favorite` или `unfavorite`; папка «Сохраненные» пересчитывается.
+    public func setFavorite(_ favorite: Bool, storyId: String, slideId: String? = nil) {
+        let was = stories.first { $0.id == storyId }?.favorite
+        updateCampaign(storyId, slideId: slideId, { $0.favorite = favorite }) { session, story, slide in
+            session.setFavorite(favorite, story, slide)
+        }
+        if let was, was != favorite { changeSaved(favorite) }
+    }
+
+    private func updateCampaign(
+        _ storyId: String,
+        slideId: String?,
+        _ change: (inout PersonalizationStory) -> Void,
+        send: (StoriesSession, PersonalizationStory, PersonalizationStorySlide) -> Void
+    ) {
+        guard let index = stories.firstIndex(where: { $0.id == storyId }) else { return }
+        change(&stories[index])
+        viewer?.updateStory(storyId, change)
+        let story = stories[index]
+        let start = story.slides.indices.contains(story.startPosition) ? story.slides[story.startPosition] : story.slides.first
+        guard let slide = viewer?.currentSlide(ofStory: storyId)
+            ?? slideId.flatMap({ id in story.slides.first { $0.id == id } })
+            ?? start else { return }
+        send(StoriesSession(sdk: sdk, code: code, v3Domain: loadedV3Domain), story, slide)
     }
 
     /// Пауза открытого просмотрщика: отсчёт и видео стоят до `resume()`. Без открытого
@@ -450,7 +600,7 @@ extension PersonalizationStories {
     ///   - apiV3Domain: хост API v3 для ленты и событий; по умолчанию — глобальный, `nil` — старый API.
     ///   - shareUrlTransform: ссылка слайда перед окном «Поделиться»; `nil` — как есть.
     ///   - pollTransport: транспорт опросов вместо клиента API v3; `nil` — API v3.
-    @_spi(PersonalizationV3) public static func show(
+    public static func show(
         code: String,
         sdk: PersonalizationSDK? = nil,
         shopId: String? = nil,
@@ -473,14 +623,16 @@ extension PersonalizationStories {
             sdk: sdk,
             shopId: shopId,
             what: "the block \(code)",
-            request: { StoriesBlockLoader.load(sdk: $0, code: code, v3Domain: v3Domain, completion: $1) },
+            request: { StoriesBlockLoader.loadFeed(sdk: $0, code: code, v3Domain: v3Domain, completion: $1) },
             onError: { onError?($0) }
-        ) { resolved, stories in awaitPresenter(presenter, until: deadline) { host in
+        ) { resolved, feed in awaitPresenter(presenter, until: deadline) { host in
+            let stories = feed.stories
             guard let host else {
                 onError?(.custom(error: "Stories: nothing to present the viewer from"))
                 return
             }
             let session = StoriesSession(sdk: resolved, code: code, v3Domain: v3Domain)
+            session.settings = feed.settings
             session.delegate = communicationDelegate
             session.texts = texts
             session.imageLoader = imageLoader
@@ -518,7 +670,7 @@ extension PersonalizationStories {
     ///
     /// Параметры — как у `show` на API v3.
     @discardableResult
-    @_spi(PersonalizationV3) public static func handleLink(
+    public static func handleLink(
         _ url: URL,
         sdk: PersonalizationSDK? = nil,
         shopId: String? = nil,
@@ -548,20 +700,21 @@ extension PersonalizationStories {
                 release()
                 onError?(error)
             }
-        ) { resolved, stories in awaitPresenter(presenter, until: deadline) { host in
+        ) { resolved, feed in awaitPresenter(presenter, until: deadline) { host in
             guard let host else {
                 release()
                 onError?(.custom(error: "Stories: nothing to present the viewer from"))
                 return
             }
             let session = StoriesSession(sdk: resolved, code: link.code, v3Domain: v3Domain)
+            session.settings = feed.settings
             session.delegate = communicationDelegate
             session.texts = texts
             session.imageLoader = imageLoader
             session.shareUrlTransform = shareUrlTransform
             session.pollTransport = pollTransport
             let other = StoriesSession.openViewer
-            let viewer = session.makeViewer(stories: stories, startIndex: 0, link: link)
+            let viewer = session.makeViewer(stories: feed.stories, startIndex: 0, link: link)
             // Показывать нечего — показ кончился, не начавшись: пустой просмотрщик не показывается.
             guard viewer.prepareStart() else {
                 // Как веб: ссылку открыли — `shared_open` уходит, хоть показывать и нечего.
@@ -632,9 +785,9 @@ extension PersonalizationStories {
         sdk: PersonalizationSDK?,
         shopId: String?,
         what: String,
-        request: (PersonalizationSDK, @escaping (Result<[PersonalizationStory], SdkError>) -> Void) -> Void,
+        request: (PersonalizationSDK, @escaping (Result<StoriesFeed, SdkError>) -> Void) -> Void,
         onError: @escaping (SdkError) -> Void,
-        onLoaded: @escaping (PersonalizationSDK, [PersonalizationStory]) -> Void
+        onLoaded: @escaping (PersonalizationSDK, StoriesFeed) -> Void
     ) {
         let resolved: PersonalizationSDK
         do {
@@ -656,10 +809,10 @@ extension PersonalizationStories {
             switch result {
             case .failure(let error):
                 onError(error)
-            case .success(let stories) where stories.isEmpty:
+            case .success(let feed) where feed.stories.isEmpty:
                 onError(.custom(error: "Stories: \(what) has no stories"))
-            case .success(let stories):
-                onLoaded(resolved, stories)
+            case .success(let feed):
+                onLoaded(resolved, feed)
             }
         }
     }

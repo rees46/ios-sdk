@@ -1,6 +1,6 @@
 import XCTest
 import UIKit
-@_spi(PersonalizationV3) @testable import REES46
+@testable import REES46
 
 /// Transport with manual control of every request, like the web tests' `transport()`.
 final class FakePollTransport: PersonalizationStoryPollTransport {
@@ -1148,7 +1148,8 @@ extension PersonalizationStoriesPollsTests {
 
         let story = PersonalizationStory(id: "5", name: "S", slides: slides)
         let v3 = StoriesSession(sdk: FakeSDK(shopId: "shop"), code: "b", v3Domain: "app.test").makeViewer(stories: [story], startIndex: 0)
-        XCTAssertTrue(v3.pollTransport is StoriesPollsApi)
+        // The client is wrapped: answers accepted by the server go to the SDK events (`widget_answer`).
+        XCTAssertTrue((v3.pollTransport as? StoriesPollAnswerEvents)?.base is StoriesPollsApi)
         XCTAssertEqual(v3.pollShopId, "shop")
         XCTAssertEqual(v3.pollDeviceId(), "fake-device-id", "answers are saved under the SDK's did")
         XCTAssertNil(StoriesSession(sdk: FakeSDK(), code: "b").makeViewer(stories: [story], startIndex: 0).pollTransport, "the old API has no polls")
@@ -1159,7 +1160,7 @@ extension PersonalizationStoriesPollsTests {
         let fake = FakePollTransport()
         let session = StoriesSession(sdk: FakeSDK(shopId: "shop"), code: "b", v3Domain: "app.test")
         session.pollTransport = fake
-        XCTAssertTrue(session.makeViewer(stories: [story], startIndex: 0).pollTransport as? FakePollTransport === fake)
+        XCTAssertTrue((session.makeViewer(stories: [story], startIndex: 0).pollTransport as? StoriesPollAnswerEvents)?.base as? FakePollTransport === fake)
     }
 
     /// Every poll element of a slide is drawn, each as its own card at its own `y_offset`, as the

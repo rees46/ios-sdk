@@ -59,10 +59,11 @@ struct PopupV3Design {
     }
 
     /// `known` — типы, которые умеет рисовать рендер; прочие пропускаются с записью в лог.
-    init(json: [String: Any], known: Set<String> = PopupV3Elements.types) {
+    /// `layout` — макет попапа: у встроенного баннера свои умолчания рамки.
+    init(json: [String: Any], known: Set<String> = PopupV3Elements.types, layout: PopupV3.Layout? = nil) {
         let variables = PopupV3Variables.statics(json["variables"])
         self.variables = variables
-        self.frame = PopupV3FrameStyle(json: json["frameStyle"] as? [String: Any] ?? [:])
+        self.frame = PopupV3FrameStyle(json: json["frameStyle"] as? [String: Any] ?? [:], layout: layout)
 
         var rawRows = (json["rows"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
         var rawElements = (json["elements"] as? [Any] ?? []).compactMap { $0 as? [String: Any] }
@@ -160,8 +161,39 @@ struct PopupV3FrameStyle {
     var offsetY: Double
     var breakpoints: [Breakpoint]
 
+    /// Рамка нового дизайна у макетов, которым не подходит рамка `EMPTY_DESIGN`
+    /// (`LAYOUT_FRAME_DEFAULTS` ЛК): ими заполняются ключи, которых в дизайне нет (или они `null`).
+    /// Отступ тоста `offsetY` — 20, как у компилятора сайта без значения.
+    static func layoutDefaults(_ layout: PopupV3.Layout?) -> [String: Any] {
+        switch layout {
+        case .inline?:
+            return ["borderRadius": 12, "padding": 16]
+        case .bottomSheet?:
+            return ["width": 100, "widthMode": "%", "maxWidth": 640, "maxWidthMode": "px", "borderWidth": 0, "borderRadius": 16, "offsetY": 0]
+        case .toast?:
+            return ["width": 360, "widthMode": "px", "maxWidthMode": "none", "borderRadius": 12, "padding": 16, "offsetY": 20,
+                    "autoHideSeconds": Self.defaultAutoHide]
+        default:
+            return [:]
+        }
+    }
+
+    /// Автоскрытие тоста по умолчанию и предел, с.
+    static let defaultAutoHide: Double = 5
+    static let maxAutoHide: Double = 60
+
+    /// Секунды до автоскрытия тоста: целое 0–60, нет поля или `null` — 5, 0 — не скрывать. У прочих
+    /// макетов — 0.
+    var autoHideSeconds: TimeInterval = 0
+
     /// Пустой дизайн нового попапа (`EMPTY_DESIGN`): 92 %, до 480, белый, рамка 1 #e5e7eb, радиус 16, отступы 20.
-    init(json: [String: Any]) {
+    /// Встроенный баннер (`inline`): ширина контейнера (ширина и предел рамки не действуют), радиус 12,
+    /// отступы 16 — если в дизайне их нет. Боттомшит и тост — свои умолчания (`layoutDefaults`).
+    init(json own: [String: Any], layout: PopupV3.Layout? = nil) {
+        var json = Self.layoutDefaults(layout)
+        for (key, value) in own where PopupV3Value.isPresent(value) || json[key] == nil {
+            json[key] = value
+        }
         width = PopupV3Value.num(json["width"], 92)
         widthMode = Self.widthMode(json["widthMode"]) ?? .percent
         height = PopupV3Value.number(json["height"])
@@ -190,6 +222,10 @@ struct PopupV3FrameStyle {
             return Breakpoint(mediaMaxWidth: media, values: values)
         }
         applyMaxWidth(mode: json["maxWidthMode"], value: json["maxWidth"], present: json.keys.contains("maxWidth"))
+        if layout == .toast {
+            let seconds = PopupV3Value.num(json["autoHideSeconds"], Self.defaultAutoHide)
+            autoHideSeconds = seconds.isFinite ? max(0, min(Self.maxAutoHide, seconds.rounded(.towardZero))) : Self.defaultAutoHide
+        }
     }
 
     private mutating func applyMaxWidth(mode: Any?, value: Any?, present: Bool) {
@@ -388,13 +424,26 @@ struct PopupV3Element {
             "surveyScaleActiveBg": "#2563eb", "surveyScaleActiveColor": "#ffffff",
             "buttonBgColor": "#2563eb", "buttonTextColor": "#ffffff"
         ],
-        "recommendation": ["bgColor": "transparent"]
+        "recommendation": ["bgColor": "transparent"],
+        "countdown": [
+            "countdownFormat": "dhms", "countdownCloseOnEnd": true, "countdownShowLabels": false,
+            "fontSize": 24, "messageAlign": "center", "bgColor": "transparent"
+        ],
+        "wheel": [
+            "wheelSize": 280, "wheelSpinDurationMs": 4000, "wheelRequireForm": false, "wheelOncePerVisitor": true,
+            "wheelBorderColor": "#ffffff", "wheelPointerColor": "#111827", "buttonBgColor": "#111827", "buttonTextColor": "#ffffff"
+        ],
+        "slide": [
+            "slideHeight": 220, "slideAutoplay": true, "slideIntervalMs": 4000, "slideShowArrows": true, "slideShowDots": true,
+            "imageObjectFit": "cover", "bgColor": "#0f172a", "textColor": "#ffffff",
+            "slideButtonBgColor": "#ffffff", "slideButtonTextColor": "#0f172a", "slideButtonRadius": 10
+        ]
     ]
 
     /// Тянутся на всю ширину ячейки; прочие — по содержимому.
-    static let stretchTypes: Set<String> = ["image", "emailCollector", "form", "promoCode", "survey", "recommendation"]
+    static let stretchTypes: Set<String> = ["image", "emailCollector", "form", "promoCode", "survey", "recommendation", "slide", "wheel"]
     /// Ссылка `linkHref` на всём элементе.
-    static let linkableTypes: Set<String> = ["text", "box", "image"]
+    static let linkableTypes: Set<String> = ["text", "box", "image", "countdown"]
 
     init(id: String, type: String, style: [String: Any], statics: [String: String] = [:]) {
         self.id = id
@@ -442,7 +491,7 @@ struct PopupV3Element {
     var cellAlign: PopupV3HAlign? { PopupV3HAlign(style["cellAlign"]) }
     var cellVerticalAlign: PopupV3VAlign? { PopupV3VAlign(style["cellVerticalAlign"]) }
 
-    /// Ссылка на всём элементе — только у text, box, image.
+    /// Ссылка на всём элементе — только у text, box, image, countdown.
     func link(runtime: [String: String] = [:]) -> String? {
         guard Self.linkableTypes.contains(type) else { return nil }
         return PopupV3Links.usable(text("linkHref", runtime: runtime))
@@ -472,7 +521,8 @@ struct PopupV3Element {
         case "button", "close":
             box.background = .transparent
             box.borderWidth = 0
-        case "recommendation":
+        case "recommendation", "slide":
+            // Карусель рисует фон, рамку и радиус сама (`slider_css`), обёртка — прозрачная.
             box.background = .transparent
             box.borderWidth = 0
             box.paddingX = 0
@@ -525,12 +575,12 @@ struct PopupV3Box: Equatable {
 
 enum PopupV3Links {
 
-    /// Ссылка, которую можно открыть: пустая — `nil`; `javascript:` и `data:` отбрасываются.
-    /// Прочие схемы (в том числе deep link приложения) разрешены.
+    /// Ссылка, которую можно открыть: пустая — `nil`; `javascript:`, `data:`, `vbscript:` и `file:`
+    /// отбрасываются. Прочие схемы (http(s), mailto, tel, deep link приложения) разрешены.
     static func usable(_ raw: String?) -> String? {
         guard let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
         let lower = text.lowercased()
-        if lower.hasPrefix("javascript:") || lower.hasPrefix("data:") || lower.hasPrefix("vbscript:") { return nil }
+        if ["javascript:", "data:", "vbscript:", "file:"].contains(where: lower.hasPrefix) { return nil }
         // Токен, который нечем подставить, — не адрес.
         if text.contains("{{") { return nil }
         return text
@@ -541,5 +591,37 @@ enum PopupV3Links {
         guard let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
               let scheme = URL(string: text)?.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return nil }
         return text
+    }
+}
+
+/// Атрибуция заказов попапу (DEV-4945): источник `recommended_by=popup`, `recommended_code=<id попапа>`,
+/// как у прочих витринных инструментов. После тапа по ссылке попапа SDK запоминает источник на 48 ч
+/// (как `tracking.setSource`) — он уходит со следующими `view` / `cart` товара без своего источника, —
+/// и добавляет те же метки в адрес, который получает приложение.
+enum PopupV3Attribution {
+
+    /// `recommended_by` попапов.
+    static let recommender = "popup"
+
+    /// Схемы, у которых нет страницы с параметрами: письмо, звонок, SMS.
+    private static let unmarked: Set<String> = ["mailto", "tel", "sms", "facetime", "facetime-audio"]
+
+    /// Адрес с метками попапа. Без схемы, письмо, звонок и адрес со своим `recommended_by` — как есть.
+    static func mark(_ url: URL, popupId: Int) -> URL {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(), !unmarked.contains(scheme) else { return url }
+        if components.queryItems?.contains(where: { $0.name == "recommended_by" }) == true { return url }
+        let marks = "recommended_by=\(recommender)&recommended_code=\(popupId)"
+        if let query = components.percentEncodedQuery, !query.isEmpty {
+            components.percentEncodedQuery = query + "&" + marks
+        } else {
+            components.percentEncodedQuery = marks
+        }
+        return components.url ?? url
+    }
+
+    /// Запомнить источник: попап и его id на 48 ч, как `tracking.setSource`.
+    static func remember(popupId: Int, sdk: PersonalizationSDK?) {
+        sdk?.trackingSourceStore.store(type: recommender, code: String(popupId))
     }
 }

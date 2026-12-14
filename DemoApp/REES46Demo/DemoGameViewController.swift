@@ -12,9 +12,16 @@ import REES46
 /// key one while the game is open — VoiceOver reads the game rather than the screen under it — and
 /// gives the key status back to the app's window on close. Closing the game hides its window, and
 /// the screen it came from is there again. A game link while the game is open loads its page there.
+/// While the window is there, popups of triggers are off (`DemoGamePopups`): one due meanwhile would
+/// come under the game unseen.
 enum DemoGame {
 
     private static var window: UIWindow?
+
+    private static let popups = DemoGamePopups(
+        read: { (UIApplication.shared.delegate as? AppDelegate)?.sdk?.enableAutoPopupPresentation },
+        write: { value in (UIApplication.shared.delegate as? AppDelegate)?.sdk?.enableAutoPopupPresentation = value }
+    )
 
     /// Opens the game for a game link. `false` — not one: the caller routes the link as before.
     @discardableResult
@@ -59,6 +66,9 @@ enum DemoGame {
         game.onClose = { hide() }
         window.rootViewController = game
         self.window = window
+        // Before the window: the popup whose button opened the game frees its slot right after this,
+        // and the popup waiting for the slot must not come under the game.
+        popups.gameShown()
         window.makeKeyAndVisible()
         game.slideIn()
     }
@@ -71,6 +81,7 @@ enum DemoGame {
             window.isHidden = true
             window.rootViewController = nil
             if self.window == nil { (UIApplication.shared.delegate?.window ?? nil)?.makeKey() }
+            popups.gameHidden()
         }
     }
 }

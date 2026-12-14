@@ -15,7 +15,7 @@ import UIKit
 /// срабатывает сразу, и жесты слайда, листание сторис и свайп закрытия ждут его провала.
 /// Поле не даёт слайду сжаться: при клавиатуре карточка поднимается сама, чтобы поле и
 /// кнопка были над ней (+16), и опускается обратно.
-final class PersonalizationStoryPollView: UIView {
+final class PersonalizationStoryPollView: UIView, StoryAppearancePending {
 
     /// Значения карточки — в одном месте, чтобы дизайнер поменял разом. Совпавшие со
     /// значением токена кита — из токенов.
@@ -140,6 +140,10 @@ final class PersonalizationStoryPollView: UIView {
     var onEditingChange: ((Bool) -> Void)?
     /// Палец лёг на карточку.
     var onPress: (() -> Void)?
+
+    /// Карточка ждёт анимации появления (`PersonalizationStoryAppearanceAnimator`): её
+    /// непрозрачность ведёт анимация, а не отправка ответа.
+    var isAppearancePending = false
 
     /// Размытие слайда под карточкой со светлой подложкой.
     let backdrop = UIVisualEffectView(effect: PersonalizationStoryPollView.material)
@@ -341,8 +345,11 @@ extension PersonalizationStoryPollView: UIGestureRecognizerDelegate {
         }
         guard lift != keyboardLift else { return }
         keyboardLift = lift
+        // Подъём — в точках окна; на холсте свободной раскладки сдвиг — в его единицах.
+        let scale = superview.map { $0.convert(CGRect(x: 0, y: 0, width: 0, height: 1), to: nil).height } ?? 1
+        let shift = scale > 0 ? lift / scale : lift
         UIView.animate(withDuration: duration, delay: 0, options: [options, .beginFromCurrentState]) {
-            self.transform = lift == 0 ? .identity : CGAffineTransform(translationX: 0, y: -lift)
+            self.transform = lift == 0 ? .identity : CGAffineTransform(translationX: 0, y: -shift)
         }
     }
 }
@@ -424,7 +431,7 @@ extension PersonalizationStoryPollView {
     /// Выделение, доступность, счётчик и ошибка — без пересборки.
     func update() {
         let sending = controller.isSending
-        alpha = sending ? Style.sendingAlpha : 1
+        if !isAppearancePending { alpha = sending ? Style.sendingAlpha : 1 }
         let form = controller.mode == .form
         let chosen = form ? controller.selected : Set(controller.answer?.optionIds ?? [])
         optionRows.forEach {

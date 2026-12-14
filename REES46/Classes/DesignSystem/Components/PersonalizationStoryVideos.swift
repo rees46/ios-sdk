@@ -283,6 +283,23 @@ final class PersonalizationStoryVideoLoader: NSObject, AVAssetResourceLoaderDele
     private weak var videos: PersonalizationStoryVideos?
     private let download: PersonalizationStoryVideoDownload
     private var pending: [AVAssetResourceLoadingRequest] = []
+    private let dataLock = NSLock()
+    private var dataHandler: (() -> Void)?
+
+    /// Пришли байты ролика (или загрузка кончилась) — на главной очереди: наблюдение за стартом
+    /// видео (`StoriesVideoStartWatch`) видит, что данные идут, ещё до готовности плеера.
+    var onData: (() -> Void)? {
+        get {
+            dataLock.lock()
+            defer { dataLock.unlock() }
+            return dataHandler
+        }
+        set {
+            dataLock.lock()
+            dataHandler = newValue
+            dataLock.unlock()
+        }
+    }
 
     /// Сколько отдавать плееру за раз.
     private static let chunk: Int64 = 512 * 1024
@@ -293,7 +310,10 @@ final class PersonalizationStoryVideoLoader: NSObject, AVAssetResourceLoaderDele
         super.init()
         let id = ObjectIdentifier(self)
         videos.queue.async { [weak self] in
-            download.observers[id] = { self?.process() }
+            download.observers[id] = {
+                self?.process()
+                if let handler = self?.onData { DispatchQueue.main.async(execute: handler) }
+            }
             videos.attach(download)
         }
     }

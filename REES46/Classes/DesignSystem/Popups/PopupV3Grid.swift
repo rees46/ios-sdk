@@ -123,9 +123,17 @@ final class PopupV3CellView: UIView {
     let cell: PopupV3Cell
     private(set) var elementViews: [UIView] = []
     private let column = UIView()
+    private let gap: CGFloat
+    private let context: PopupV3RenderContext
+    /// Вью элементов в порядке ячейки; `nil` — элемент не рисуется.
+    private var built: [UIView?] = []
+    /// Столбик элементов: перестраивается, когда элемент перерисован с новыми переменными.
+    private var chain: [NSLayoutConstraint] = []
 
     init(cell: PopupV3Cell, gap: CGFloat, context: PopupV3RenderContext) {
         self.cell = cell
+        self.gap = gap
+        self.context = context
         super.init(frame: .zero)
         column.translatesAutoresizingMaskIntoConstraints = false
         addSubview(column)
@@ -140,11 +148,21 @@ final class PopupV3CellView: UIView {
         case .center: constraints.append(column.centerYAnchor.constraint(equalTo: centerYAnchor))
         case .bottom: constraints.append(column.bottomAnchor.constraint(equalTo: bottomAnchor))
         }
+        NSLayoutConstraint.activate(constraints)
+        built = cell.elements.map { PopupV3Elements.make($0, context: context) }
+        layOutElements()
+        context.observeRuntime { [weak self] changed in self?.refresh(changed) }
+    }
+
+    private func layOutElements() {
+        NSLayoutConstraint.deactivate(chain)
+        var constraints: [NSLayoutConstraint] = []
         var previous: UIView?
-        for element in cell.elements {
-            guard let view = PopupV3Elements.make(element, context: context) else { continue }
+        elementViews = []
+        for (element, view) in zip(cell.elements, built) {
+            guard let view else { continue }
             view.translatesAutoresizingMaskIntoConstraints = false
-            column.addSubview(view)
+            if view.superview !== column { column.addSubview(view) }
             elementViews.append(view)
             constraints.append(previous.map { view.topAnchor.constraint(equalTo: $0.bottomAnchor, constant: gap) }
                 ?? view.topAnchor.constraint(equalTo: column.topAnchor))
@@ -156,7 +174,19 @@ final class PopupV3CellView: UIView {
         } else {
             constraints.append(column.heightAnchor.constraint(equalToConstant: 0))
         }
+        chain = constraints
         NSLayoutConstraint.activate(constraints)
+    }
+
+    /// Витринные переменные поменялись (приз колеса): элементы, где они встречаются, — заново.
+    func refresh(_ changed: Set<String>) {
+        var replaced = false
+        for (index, element) in cell.elements.enumerated() where PopupV3Elements.dependsOnRuntime(element, changed: changed) {
+            built[index]?.removeFromSuperview()
+            built[index] = PopupV3Elements.make(element, context: context)
+            replaced = true
+        }
+        if replaced { layOutElements() }
     }
 
     required init?(coder: NSCoder) {

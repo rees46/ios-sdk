@@ -181,15 +181,22 @@ final class PersonalizationStoryImages {
         memory.object(forKey: url as NSString)?.picture
     }
 
+    /// Загрузки из сети по адресу: фоновой можно поднять приоритет, когда картинку ждёт показ.
+    private let tasksLock = NSLock()
+    private var tasks: [String: URLSessionTask] = [:]
+
     /// Отдаёт картинку или `nil`, если она не загрузилась. Из памяти — сразу, иначе
-    /// на главном потоке. Вызывать с главного потока.
-    func load(_ url: String, completion: @escaping (PersonalizationStoryPicture?) -> Void) {
+    /// на главном потоке. Вызывать с главного потока. `lowPriority` — загрузка заранее, которая не
+    /// должна мешать основному содержимому (картинки попапов до триггера); обычный запрос того же
+    /// адреса поднимает её приоритет.
+    func load(_ url: String, lowPriority: Bool = false, completion: @escaping (PersonalizationStoryPicture?) -> Void) {
         if let cached = cached(url) {
             completion(cached)
             return
         }
         if waiting[url] != nil {
             waiting[url]?.append(completion)
+            if !lowPriority { raise(url) }
             return
         }
         waiting[url] = [completion]
@@ -204,7 +211,7 @@ final class PersonalizationStoryImages {
                 finish(url, nil)
                 return
             }
-            session.dataTask(with: link) { [self] data, response, _ in
+            let task = session.dataTask(with: link) { [self] data, response, _ in
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 200
                 guard let data, (200..<300).contains(status), let picture = Self.decode(data) else {
                     finish(url, nil)
@@ -212,8 +219,21 @@ final class PersonalizationStoryImages {
                 }
                 cache.store(data, for: url)
                 finish(url, picture)
-            }.resume()
+            }
+            task.priority = lowPriority ? URLSessionTask.lowPriority : URLSessionTask.defaultPriority
+            tasksLock.lock()
+            tasks[url] = task
+            tasksLock.unlock()
+            task.resume()
         }
+    }
+
+    /// Фоновая загрузка адреса — с обычным приоритетом: её ждёт показ.
+    private func raise(_ url: String) {
+        tasksLock.lock()
+        let task = tasks[url]
+        tasksLock.unlock()
+        if let task, task.priority < URLSessionTask.defaultPriority { task.priority = URLSessionTask.defaultPriority }
     }
 
     /// Заранее кладёт картинку в кэш — следующий слайд откроется без ожидания.
@@ -225,6 +245,9 @@ final class PersonalizationStoryImages {
 
     private func finish(_ url: String, _ picture: PersonalizationStoryPicture?) {
         if let picture { memory.setObject(Entry(picture), forKey: url as NSString) }
+        tasksLock.lock()
+        tasks[url] = nil
+        tasksLock.unlock()
         MainThread.run { [self] in
             let callbacks = waiting.removeValue(forKey: url) ?? []
             callbacks.forEach { $0(picture) }

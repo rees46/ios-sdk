@@ -1,5 +1,5 @@
 import XCTest
-@_spi(PersonalizationV3) @testable import REES46
+@testable import REES46
 
 /// Popups v3, the network: the requests of the shared `requests.json` (list, one popup, events,
 /// promo code, reviews) and the error rules of `error-responses.json` — through the API v3
@@ -85,9 +85,9 @@ final class PopupsV3ApiTests: XCTestCase {
     }
 
     func testEventBodies() {
-        let show = PopupsV3API.eventBody(shopId: sdk.shopId, did: sdk.deviceId, sid: sdk.userSeance, event: "show", channel: nil)
+        let show = PopupsV3API.eventBody(shopId: sdk.shopId, did: sdk.deviceId, sid: sdk.userSeance, event: "show", channel: nil, stream: "ios")
         XCTAssertEqual(show as NSDictionary, fixture("event_show")["json"] as? NSDictionary)
-        let subscribe = PopupsV3API.eventBody(shopId: sdk.shopId, did: sdk.deviceId, sid: sdk.userSeance, event: "subscribe", channel: "email")
+        let subscribe = PopupsV3API.eventBody(shopId: sdk.shopId, did: sdk.deviceId, sid: sdk.userSeance, event: "subscribe", channel: "email", stream: "ios")
         XCTAssertEqual(subscribe as NSDictionary, fixture("event_subscribe")["json"] as? NSDictionary)
     }
 

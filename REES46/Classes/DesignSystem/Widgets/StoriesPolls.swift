@@ -74,6 +74,7 @@ extension PersonalizationStoryPoll {
         )
         // Опрос из ленты: её ответ важнее ответов, отправленных до её загрузки.
         loadedAt = StoryPollStore.clock()
+        animation = PersonalizationStoryAnimation(json: json)
     }
 
     /// Целое из числа или строки (`"120"`); дробное, нечисло и заведомо не id — `nil`.
@@ -220,5 +221,46 @@ struct StoriesPollsApi: PersonalizationStoryPollTransport {
             }
             MainThread.run { completion(result.mapError { $0 }) }
         }
+    }
+}
+
+/// Транспорт опросов, который сообщает об ответе, принятом сервером, — как `withAnswerEvents` веба:
+/// слушатели событий SDK получают `widget_answer` (`widget_type`, `widget_code`, `option_ids` /
+/// `text` или `rate` / `comment`). Неотправленный ответ не сообщается: посетитель отправит его снова.
+/// Сторис и слайд — из источника ответа в теле (`source_id`, `source_item_id`).
+struct StoriesPollAnswerEvents: PersonalizationStoryPollTransport {
+
+    let base: PersonalizationStoryPollTransport
+    let onAnswer: (_ storyId: String, _ slideId: String, _ answer: [String: Any]) -> Void
+
+    func answerMiniPoll(
+        code: String,
+        body: [String: Any],
+        completion: @escaping (Result<PersonalizationStoryPoll.Reply, Error>) -> Void
+    ) {
+        base.answerMiniPoll(code: code, body: body) { result in
+            if case .success = result {
+                report(body, ["widget_type": "mini_poll", "widget_code": code, "option_ids": body["option_ids"] as Any, "text": body["text"] as Any])
+            }
+            completion(result)
+        }
+    }
+
+    func review(
+        kind: PersonalizationStoryPoll.Scale,
+        body: [String: Any],
+        completion: @escaping (Result<PersonalizationStoryPoll.Reply, Error>) -> Void
+    ) {
+        base.review(kind: kind, body: body) { result in
+            if case .success = result {
+                let code = StoriesJSON.string(body[kind == .nps ? "category" : "campaign"]) ?? ""
+                report(body, ["widget_type": kind.rawValue, "widget_code": code, "rate": body["rate"] as Any, "comment": body["comment"] as Any])
+            }
+            completion(result)
+        }
+    }
+
+    private func report(_ body: [String: Any], _ answer: [String: Any]) {
+        onAnswer(StoriesJSON.string(body["source_id"]) ?? "", StoriesJSON.string(body["source_item_id"]) ?? "", answer)
     }
 }

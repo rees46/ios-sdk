@@ -61,3 +61,43 @@ enum DemoGamePage {
         return components?.url ?? builtIn
     }
 }
+
+/// Popups of triggers are off while the game is on the screen. The game's window is above the
+/// windows of popups v3, so a popup due meanwhile — say, the one waiting in the queue for the slot
+/// of the popup whose button opened the game — would come under the game unseen and send its `show`.
+/// The first game window turns the automatic presentation off (`write(false)`) before it is shown,
+/// the last one hidden puts back what it was: a game link while the game slides away opens a new
+/// window before the old one is hidden. A popup skipped meanwhile is not shown later; popups shown
+/// by hand (`show(id:)`) are not affected.
+///
+/// `read` — the automatic presentation now; `nil` — no SDK, nothing is turned off.
+final class DemoGamePopups {
+
+    private let read: () -> Bool?
+    private let write: (Bool) -> Void
+    private var windows = 0
+    /// The automatic presentation before the first game window.
+    private var before: Bool?
+
+    init(read: @escaping () -> Bool?, write: @escaping (Bool) -> Void) {
+        self.read = read
+        self.write = write
+    }
+
+    /// A game window is about to be shown.
+    func gameShown() {
+        windows += 1
+        guard windows == 1 else { return }
+        before = read()
+        if before != nil { write(false) }
+    }
+
+    /// A game window has been hidden.
+    func gameHidden() {
+        guard windows > 0 else { return }
+        windows -= 1
+        guard windows == 0 else { return }
+        if let before { write(before) }
+        before = nil
+    }
+}

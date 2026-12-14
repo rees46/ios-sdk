@@ -1,6 +1,6 @@
 import XCTest
 import UIKit
-@_spi(PersonalizationV3) @testable import REES46
+@testable import REES46
 
 /// Stories V2 "Share" and links (API v3, `PersonalizationStories.apiV3Domain`): the link is read
 /// the way the web SDK reads it, a slide shares its own link or the campaign's, the v3 answer is
@@ -171,13 +171,13 @@ final class PersonalizationStoriesShareTests: XCTestCase {
         let api = StoriesApiV3(domain: "app.test")
         let base = "https://app.test/api/v3/storefront/stories"
         let query = "shop_id=shop&did=d1&sid=s1&segment=B&stream=ios"
-        XCTAssertEqual(api.feedURL(code: "abc", identity: identity())?.absoluteString, "\(base)/abc?\(query)")
+        XCTAssertEqual(api.feedURL(code: "abc", identity: identity())?.absoluteString, "\(base)/abc?\(query)&campaign_types=link")
         XCTAssertEqual(api.storyURL(StoriesShareLink(code: "abc", storyId: "40", slideId: "37"), identity: identity())?.absoluteString,
                        "\(base)/abc/story/40?\(query)&slide_id=37")
         XCTAssertEqual(api.storyURL(StoriesShareLink(code: "abc", storyId: "40"), identity: identity())?.absoluteString,
                        "\(base)/abc/story/40?\(query)")
         XCTAssertEqual(api.feedURL(code: "abc", identity: identity(sid: "", segment: "", stream: "flutter", testMode: true))?.absoluteString,
-                       "\(base)/abc?shop_id=shop&did=d1&sid=&segment=&stream=flutter&testmode=true",
+                       "\(base)/abc?shop_id=shop&did=d1&sid=&segment=&stream=flutter&testmode=true&campaign_types=link",
                        "no session and no group — empty values; the test mode adds testmode=true")
         XCTAssertEqual(api.eventsURL(code: "abc")?.absoluteString, "\(base)/abc/events")
         XCTAssertEqual(api.eventsURL(code: "a/b")?.absoluteString, "\(base)/a%2Fb/events", "the code is one path segment")
@@ -241,7 +241,8 @@ final class PersonalizationStoriesShareTests: XCTestCase {
 
     func testAV3SessionSendsEveryEventEvenForVirtualSlidesAndKeepsTheSource() {
         let sent = expectation(description: "events")
-        sent.expectedFulfillmentCount = 4
+        // The first slide shown opens the campaign: `preview_click` goes before its `view`.
+        sent.expectedFulfillmentCount = 5
         let requests = capture { _ in
             sent.fulfill()
             return (Data("{}".utf8), 200)
@@ -258,7 +259,7 @@ final class PersonalizationStoriesShareTests: XCTestCase {
         wait(for: [sent], timeout: 5)
 
         let all = requests()
-        XCTAssertEqual(Set(all.compactMap { body($0)["event"] as? String }), ["view", "click", "share", "shared_open"])
+        XCTAssertEqual(Set(all.compactMap { body($0)["event"] as? String }), ["preview_click", "view", "click", "share", "shared_open"])
         for request in all {
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.url?.absoluteString, "https://app.test/api/v3/storefront/stories/block/events")
@@ -303,7 +304,7 @@ final class PersonalizationStoriesShareTests: XCTestCase {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { sdk.deviceId = "late-did" }
         wait(for: [loaded], timeout: 5)
         XCTAssertEqual(requests().first?.url?.absoluteString,
-                       "https://app.test/api/v3/storefront/stories/block?shop_id=shop&did=late-did&sid=fake-seance&segment=A&stream=ios")
+                       "https://app.test/api/v3/storefront/stories/block?shop_id=shop&did=late-did&sid=fake-seance&segment=A&stream=ios&campaign_types=link")
         XCTAssertEqual(requests().first?.httpMethod, "GET")
     }
 

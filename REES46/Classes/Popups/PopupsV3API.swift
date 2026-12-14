@@ -4,7 +4,11 @@ import Foundation
 //
 //   GET  /api/v3/storefront/popups?shop_id&did&sid&channel=mobile[&testmode=true][&debug=1]
 //   GET  /api/v3/storefront/popups/:id?shop_id&did&sid[&testmode=true]
-//   POST /api/v3/storefront/popups/:id/events   {shop_id, did, sid, event[, channel]}
+//   POST /api/v3/storefront/popups/:id/events   {shop_id, did, sid, event[, channel], stream}
+//   POST /api/v3/storefront/popups/:id/wheel_spins {shop_id, did, sid, element_id[, testmode: true]}
+//
+// `stream` событий — платформа приложения (`ios`, у мостов — своя), то же, что SDK шлёт в `/push`:
+// по нему отчёт ЛК делит события попапов по платформам (DEV-4945).
 //
 // Промокод — на API-хосте SDK: `GET /promo_codes/fetch?shop_id&did&sid&id=<список>` → `{code}`.
 // Запросы идут тем же транспортом и в той же очереди сессии SDK, что сторис и опросы API v3
@@ -24,7 +28,23 @@ protocol PopupsV3Backend: AnyObject {
     func fetchList(testMode: Bool, debug: Bool, completion: @escaping (PopupsV3ListResult) -> Void)
     func fetchPopup(id: Int, testMode: Bool, completion: @escaping (PopupV3?) -> Void)
     func sendEvent(popupId: Int, event: String, channel: String?)
+    /// Событие с ответом: `completion` — запрос закончился (успех, ошибка или пропуск), на главной
+    /// очереди. По нему попытка колеса ждёт событие формы (DEV-4972).
+    func sendEvent(popupId: Int, event: String, channel: String?, completion: @escaping () -> Void)
     func fetchPromoCode(listId: String, completion: @escaping (String?) -> Void)
+    /// Попытка колеса фортуны (DEV-4955); ответ — на главной очереди.
+    func spinWheel(popupId: Int, elementId: String, testMode: Bool, completion: @escaping (PopupV3WheelAnswer) -> Void)
+}
+
+extension PopupsV3Backend {
+    func sendEvent(popupId: Int, event: String, channel: String?, completion: @escaping () -> Void) {
+        sendEvent(popupId: popupId, event: event, channel: channel)
+        completion()
+    }
+
+    func spinWheel(popupId: Int, elementId: String, testMode: Bool, completion: @escaping (PopupV3WheelAnswer) -> Void) {
+        completion(.failure(.error))
+    }
 }
 
 final class PopupsV3API: PopupsV3Backend {
@@ -74,9 +94,22 @@ final class PopupsV3API: PopupsV3Backend {
         url(host: host, path: "/api/v3/storefront/popups/\(id)/events", query: [])
     }
 
-    static func eventBody(shopId: String, did: String, sid: String, event: String, channel: String?) -> [String: Any] {
+    static func eventBody(shopId: String, did: String, sid: String, event: String, channel: String?, stream: String? = nil) -> [String: Any] {
         var body: [String: Any] = ["shop_id": shopId, "did": did, "sid": sid, "event": event]
         if let channel { body["channel"] = channel }
+        // Сервер принимает до 64 символов: длиннее — 400, событие лучше записать без платформы.
+        if let stream, !stream.isEmpty, stream.count <= 64 { body["stream"] = stream }
+        return body
+    }
+
+    static func wheelSpinsURL(host: String, id: Int) -> URL? {
+        url(host: host, path: "/api/v3/storefront/popups/\(id)/wheel_spins", query: [])
+    }
+
+    /// Тело попытки; в тестовом режиме — `testmode: true` (попап в статусе `test` без него — 404).
+    static func wheelSpinBody(shopId: String, did: String, sid: String, elementId: String, testMode: Bool) -> [String: Any] {
+        var body: [String: Any] = ["shop_id": shopId, "did": did, "sid": sid, "element_id": elementId]
+        if testMode { body["testmode"] = true }
         return body
     }
 
@@ -123,6 +156,20 @@ final class PopupsV3API: PopupsV3Backend {
         // Значение витринной переменной безопасно для разметки, как у веба.
         let cleaned = code.filter { !"<>\"'&".contains($0) }
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// Ответ попытки: `payload` успеха; 409 `no_prizes` / `form_required` — свои причины; 429, 404,
+    /// 400, сеть и прочее — общая ошибка.
+    static func wheelResult(status: Int, json: [String: Any]?, error: Error?) -> PopupV3WheelAnswer {
+        if error == nil, (200..<300).contains(status), json?["status"] as? String == "success",
+           let payload = json?["payload"] as? [String: Any] {
+            return .spin(PopupV3WheelSpin(payload: payload))
+        }
+        if error == nil, status == 409, let message = json?["message"] as? String,
+           let reason = PopupV3WheelFailure(rawValue: message), reason != .error {
+            return .failure(reason)
+        }
+        return .failure(.error)
     }
 
     // MARK: - Запросы
@@ -172,34 +219,62 @@ final class PopupsV3API: PopupsV3Backend {
     /// Событие «выстрелил и забыл»: один повтор при сети или 5xx, 4xx не повторяется, после 429 —
     /// минута тишины.
     func sendEvent(popupId: Int, event: String, channel: String?) {
-        if let paused = eventsPausedUntil, paused > now() {
-            PopupsV3Log.log("popup \(popupId) event \(event) dropped: too many requests")
-            return
-        }
-        send(popupId: popupId, event: event, channel: channel, attempt: 1)
+        sendEvent(popupId: popupId, event: event, channel: channel) {}
     }
 
-    private func send(popupId: Int, event: String, channel: String?, attempt: Int) {
-        guard let sdk, let url = Self.eventsURL(host: appHost(), id: popupId) else { return }
+    func sendEvent(popupId: Int, event: String, channel: String?, completion: @escaping () -> Void) {
+        if let paused = eventsPausedUntil, paused > now() {
+            PopupsV3Log.log("popup \(popupId) event \(event) dropped: too many requests")
+            return completion()
+        }
+        send(popupId: popupId, event: event, channel: channel, attempt: 1, completion: completion)
+    }
+
+    private func send(popupId: Int, event: String, channel: String?, attempt: Int, completion: @escaping () -> Void) {
+        guard let sdk, let url = Self.eventsURL(host: appHost(), id: popupId) else { return completion() }
         // Built on the session queue: the session of the moment, renewed first when it ended.
+        let stream = sdk.requestStream
         let body = { (did: String) in
-            Self.eventBody(shopId: sdk.shopId, did: did, sid: sdk.sessionIdForRequest(), event: event, channel: channel)
+            Self.eventBody(shopId: sdk.shopId, did: did, sid: sdk.sessionIdForRequest(), event: event, channel: channel, stream: stream)
         }
         StoriesApiV3(domain: appHost()).post(sdk: sdk, url: url, body: body) { [weak self] _, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             MainThread.run {
-                guard let self else { return }
+                guard let self else { return completion() }
                 if (200..<300).contains(status) {
                     PopupsV3Log.log("popup \(popupId) event \(event)\(channel.map { " (\($0))" } ?? "") sent")
                 } else if status == 429 {
                     self.eventsPausedUntil = self.now().addingTimeInterval(Self.rateLimitPause)
                     PopupsV3Log.log("popup \(popupId) event \(event): HTTP 429, events paused")
                 } else if (error != nil || status == 0 || status >= 500) && attempt == 1 {
-                    self.send(popupId: popupId, event: event, channel: channel, attempt: 2)
+                    return self.send(popupId: popupId, event: event, channel: channel, attempt: 2, completion: completion)
                 } else {
                     PopupsV3Log.log("popup \(popupId) event \(event) failed: \(Self.reason(status: status, error: error))")
                 }
+                completion()
             }
+        }
+    }
+
+    /// Попытка колеса: без повторов — попытку записывает сервер.
+    func spinWheel(popupId: Int, elementId: String, testMode: Bool, completion: @escaping (PopupV3WheelAnswer) -> Void) {
+        guard let sdk, let url = Self.wheelSpinsURL(host: appHost(), id: popupId) else {
+            return MainThread.run { completion(.failure(.error)) }
+        }
+        let body = { (did: String) in
+            Self.wheelSpinBody(shopId: sdk.shopId, did: did, sid: sdk.sessionIdForRequest(), elementId: elementId, testMode: testMode)
+        }
+        StoriesApiV3(domain: appHost()).post(sdk: sdk, url: url, body: body) { data, response, error in
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            let answer = Self.wheelResult(status: status, json: json, error: error)
+            switch answer {
+            case .spin(let spin):
+                PopupsV3Log.log("popup \(popupId) wheel \(elementId): sector \(spin.sectorIndex.map(String.init) ?? "nil")\(spin.isRepeat ? " (repeat)" : "")")
+            case .failure(let reason):
+                PopupsV3Log.log("popup \(popupId) wheel \(elementId) failed: \(reason.rawValue), \(Self.reason(status: status, error: error))")
+            }
+            MainThread.run { completion(answer) }
         }
     }
 

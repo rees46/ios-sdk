@@ -19,13 +19,19 @@ public struct PersonalizationStoriesTexts {
     public var soundOnLabel: String?
     public var soundOffLabel: String?
     /// VoiceOver: «Поделиться» (API v3).
-    @_spi(PersonalizationV3) public var shareLabel: String?
+    public var shareLabel: String?
     /// Опросы на слайдах (API v3): ссылка «ответить заново», кнопка отправки без своей подписи
     /// (и кнопка комментария после оценки), ошибка отправки. Строки `labels` элемента из ленты
     /// важнее; пустые — английские тексты веба.
-    @_spi(PersonalizationV3) public var pollReanswerText: String
-    @_spi(PersonalizationV3) public var pollSubmitText: String
-    @_spi(PersonalizationV3) public var pollErrorText: String
+    public var pollReanswerText: String
+    public var pollSubmitText: String
+    public var pollErrorText: String
+    /// Кнопки плеера API v3 (VoiceOver) и подпись папки «Сохраненные» в конце ленты; тексты веба
+    /// по умолчанию — английские, локализация за хостом.
+    public var likeLabel: String? = "Like"
+    public var dislikeLabel: String? = "Dislike"
+    public var saveLabel: String? = "Save"
+    public var savedFolderTitle = "Saved"
 
     public init(
         promoCaption: String? = "Promo code",
@@ -53,7 +59,7 @@ public struct PersonalizationStoriesTexts {
     }
 
     /// То же с текстами «Поделиться» и опросов API v3.
-    @_spi(PersonalizationV3) public init(
+    public init(
         promoCaption: String? = "Promo code",
         promoCopiedText: String? = "Copied",
         productButtonText: String = "More info",
@@ -116,8 +122,11 @@ public struct PersonalizationStoriesTexts {
 ///   сегмент прогресса остаётся, вперёд их проходят, назад через них шагают; сторис, где с её
 ///   слайда старта показывать нечего, проходится и досмотрена, как в вебе; пустым просмотрщик
 ///   не бывает (`prepareStart`);
-/// - удержание и свайп — пауза; свайп вниз закрывает, у ленты v3 — вверх или вниз длиннее 100,
-///   как веб; крестик тоже;
+/// - удержание и свайп — пауза; свайп вниз закрывает, у ленты v3 — длиннее 100 в направлении
+///   `close_swipe` темы (вверх, вниз или любом), как веб; крестик тоже;
+/// - видео-слайд ленты v3 с постером на медленной сети (`slow_network_video: poster`) — постером:
+///   сеть медленная заранее (`PersonalizationStoryNetwork`) или ролик не получил данных за 3 с (тогда
+///   и следующие видео этого открытия) либо не готов за 10 с при идущих данных (только этот слайд);
 /// - открытый лист товаров ставит паузу и не даёт листать, нажатие мимо него его закрывает;
 /// - пауза в фоне, при неактивной сцене и под чужим экраном, а также по `pause()` хоста;
 ///   в паузе ролик и GIF стоят на текущем кадре;
@@ -130,7 +139,7 @@ public struct PersonalizationStoriesTexts {
 public final class PersonalizationStoriesViewController: UIViewController {
 
     /// Сторис со слайдами: пустые отбрасываются при создании.
-    public let stories: [PersonalizationStory]
+    public internal(set) var stories: [PersonalizationStory]
 
     /// Индекс сторис на экране.
     public var currentIndex: Int { state.story }
@@ -154,7 +163,7 @@ public final class PersonalizationStoriesViewController: UIViewController {
     public var onButtonTap: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStorySlide.Button) -> Void)?
 
     /// Нажата шапка слайда (элемент `header`, API v3).
-    @_spi(PersonalizationV3) public var onHeaderTap: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStorySlide.Header) -> Void)?
+    public var onHeaderTap: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStorySlide.Header) -> Void)?
 
     /// Нажат товар: кнопка товарного слайда без своих кнопок, карточка карусели. Картинка
     /// товара не нажимается — касание по ней листает слайд.
@@ -167,11 +176,11 @@ public final class PersonalizationStoriesViewController: UIViewController {
     /// «Поделиться» просмотрщик показывает сам: у слайда со ссылкой API v3
     /// (`PersonalizationStory.shareUrl(of:)`) в шапке кнопка «Поделиться» — системное окно с
     /// одной ссылкой, слайд стоит, пока оно открыто.
-    @_spi(PersonalizationV3) public var onShare: ((PersonalizationStory, PersonalizationStorySlide) -> Void)?
+    public var onShare: ((PersonalizationStory, PersonalizationStorySlide) -> Void)?
 
     /// Ссылка слайда прямо перед окном «Поделиться»: в окно уходит то, что вернёт, например
     /// ссылка со схемой приложения. `nil` — ссылка как есть. Кнопку и событие `share` не меняет.
-    @_spi(PersonalizationV3) public var shareUrlTransform: ((String) -> String)?
+    public var shareUrlTransform: ((String) -> String)?
 
     /// Транспорт опросов слайдов; `nil` — опросы не рисуются. Виджет `PersonalizationStories`
     /// ставит клиент API v3 своей ленты сам.
@@ -179,10 +188,10 @@ public final class PersonalizationStoriesViewController: UIViewController {
     /// Опрос слайда (`PersonalizationStorySlide.poll`) — карточкой: слайд стоит, пока карточку
     /// трогают, в её поле курсор или ответ отправляется; касание с карточки не листает и не
     /// закрывает, тап мимо при клавиатуре только прячет её.
-    @_spi(PersonalizationV3) public var pollTransport: PersonalizationStoryPollTransport?
+    public var pollTransport: PersonalizationStoryPollTransport?
 
     /// Магазин ответов опросов этого запуска (общих у всех просмотрщиков); виджет ставит свой.
-    @_spi(PersonalizationV3) public var pollShopId = ""
+    public var pollShopId = ""
 
     /// Устройство, под которым ответ опроса сохраняется на устройстве (на момент показа слайда);
     /// пустое — не сохраняется. Виджет ставит `did` своего SDK.
@@ -191,12 +200,59 @@ public final class PersonalizationStoriesViewController: UIViewController {
     /// Хранилище магазина для сохранённых ответов опросов; `nil` — только память запуска.
     var pollDefaults: UserDefaults?
 
+    /// Отправка ответов виджетов слайдов (`widget_answers` ленты v3); `nil` — виджеты не рисуются.
+    /// Ставит сессия ленты v3.
+    var widgetTransport: StoryWidgetTransport?
+    /// Ответы виджетов до перезагрузки ленты: у виджета — общие с его лентой.
+    var widgetAnswers = StoryWidgetAnswers()
+    /// Сервер принял новый ответ на виджет (не прежний из `409`) — событие `widget_answer`.
+    var onWidgetAnswer: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStoryWidget, PersonalizationStoryWidget.Reply) -> Void)?
+    /// Отложенный переход после ответа виджета; подменяется в тестах.
+    var schedule: StoriesVideoStartWatch.Schedule = StoriesVideoStartWatch.mainQueue
+    /// Сколько раз слайд становился текущим: отложенный переход виджета не идёт, если со слайда ушли.
+    private(set) var shownSlides = 0
+    private var cancelGoto: (() -> Void)?
+
     /// Просмотрщик закрывается.
     public var onClose: (() -> Void)?
 
     /// Из сторис ушли вперёд: досмотрели последний слайд (`throughEnd`) — к следующей сторис или
     /// закрытию — или свайпнули к следующей. Лента v3 по нему считает сторис просмотренной.
     var onStoryLeftForward: ((PersonalizationStory, _ throughEnd: Bool) -> Void)?
+
+    /// Досмотрен последний слайд сторис — таймером, тапом «вперёд» или концом ролика (`complete`
+    /// API v3). Свайп на следующую сторис — не досмотр.
+    var onStoryComplete: ((PersonalizationStory) -> Void)?
+
+    /// Просмотрщик закрывается со слайдом на экране (`close` API v3): крестиком, свайпом, после
+    /// последнего слайда, перед переходом по ссылке или убранный хостом.
+    var onDismiss: ((PersonalizationStory, PersonalizationStorySlide) -> Void)?
+
+    /// Кнопки плеера API v3 (`PersonalizationStoriesSettings.actions`) и их цвета; пусто — кнопок
+    /// нет. Ставит сессия ленты v3.
+    var actions: [PersonalizationStoryAction] = []
+    var actionColor: UIColor?
+    var actionActiveColor: UIColor?
+
+    /// Каким вертикальным свайпом закрывается плеер ленты v3 (`close_swipe`); старая лента — только
+    /// вниз, как раньше. Ставит сессия ленты v3.
+    var closeSwipe: PersonalizationStoriesSettings.CloseSwipe = .any
+
+    /// Видео-слайд на медленной сети (`slow_network_video`) — постером; `nil` — видео всегда (старая
+    /// лента и данные хоста). Ставит сессия ленты v3.
+    var slowNetworkVideo: PersonalizationStoriesSettings.SlowNetworkVideo?
+
+    /// Ролик в этом открытии плеера так и не получил данных: следующие видео-слайды — сразу
+    /// постером. Живёт, пока открыт плеер.
+    private(set) var slowNetwork = false
+
+    /// Нажата кнопка плеера: кампания уже с новым состоянием (`reaction`, `favorite`), слайд —
+    /// на экране. Событие API v3 шлёт сессия.
+    var onAction: ((PersonalizationStory, PersonalizationStorySlide, PersonalizationStoryAction) -> Void)?
+
+    /// Доля показанного текущего слайда, 0…1, как у полосы прогресса (`view_time`). Новый слайд
+    /// начинается с нуля сразу после `onSlideView`: в нём прежний слайд ещё со своей долей.
+    private(set) var slideProgress: CGFloat = 0
 
     /// Выбор звука этого просмотрщика: общий на весь запуск (старая лента, данные хоста) или
     /// свой у ленты v3, сохранённый кнопкой в разделе магазина (`StoriesSession`).
@@ -226,8 +282,12 @@ public final class PersonalizationStoriesViewController: UIViewController {
     static let closeVelocity: CGFloat = 800
 
     public init(stories: [PersonalizationStory], startIndex: Int = 0) {
-        let playable = stories.filter { !$0.slides.isEmpty }
-        let requested = stories.indices.contains(startIndex) ? stories[startIndex].id : nil
+        // Кампании-ссылки плеер не показывает: листание, соседи и автозапуск их проходят.
+        let playable = stories.filter { !$0.slides.isEmpty && !$0.isLink }
+        // Запрошенная кампания не для плеера — первая показываемая после неё.
+        let requested = stories.indices.contains(startIndex)
+            ? stories[startIndex...].first { !$0.slides.isEmpty && !$0.isLink }?.id
+            : nil
         self.stories = playable
         let start = playable.firstIndex { $0.id == requested } ?? 0
         self.state = PersonalizationStoriesViewerState(
@@ -376,7 +436,7 @@ extension PersonalizationStoriesViewController {
         get { texts.soundOffLabel }
         set { texts.soundOffLabel = newValue }
     }
-    @_spi(PersonalizationV3) public var shareLabel: String? {
+    public var shareLabel: String? {
         get { texts.shareLabel }
         set { texts.shareLabel = newValue }
     }
@@ -409,6 +469,7 @@ extension PersonalizationStoriesViewController {
         stopClock()
         activePage?.slideView?.pause()
         if hasAppeared { PersonalizationStoryAudio.shared.end(choice: muteChoice) }
+        if hasAppeared, let page = activePage, let slide = page.currentSlide { onDismiss?(page.story, slide) }
         onClose?()
     }
 
@@ -431,6 +492,19 @@ extension PersonalizationStoriesViewController {
     public func open(storyId: String) {
         guard let index = stories.firstIndex(where: { $0.id == storyId }) else { return }
         open(at: index)
+    }
+
+    /// Кампания `id` изменилась (реакция, избранное): у просмотрщика и его страниц — новая.
+    func updateStory(_ id: String, _ change: (inout PersonalizationStory) -> Void) {
+        guard let index = stories.firstIndex(where: { $0.id == id }) else { return }
+        change(&stories[index])
+        pages[index]?.story = stories[index]
+    }
+
+    /// Слайд кампании `id` на экране; кампания не на экране — `nil`.
+    func currentSlide(ofStory id: String) -> PersonalizationStorySlide? {
+        guard let page = activePage, page.story.id == id else { return nil }
+        return page.currentSlide
     }
 
     /// Пауза от хоста: отсчёт и видео стоят до `resume()`.
@@ -532,9 +606,67 @@ extension PersonalizationStoriesViewController {
     /// `closeDistance` или быстрее `closeVelocity`.
     func closesOnVerticalSwipe(translation: CGPoint, velocity: CGPoint) -> Bool {
         if state.closesFromStart {
-            return abs(translation.y) > Self.swipeDistance && abs(translation.y) > abs(translation.x)
+            return Self.closesBySwipe(closeSwipe, translation: translation)
         }
         return max(0, translation.y) > Self.closeDistance || velocity.y > Self.closeVelocity
+    }
+
+    /// Свайп закрытия ленты v3, как `closesBySwipe` веба: вертикальный (по высоте больше, чем по
+    /// ширине), длиннее `swipeDistance` и в направлении `close_swipe` — вниз, вверх или любом.
+    static func closesBySwipe(_ direction: PersonalizationStoriesSettings.CloseSwipe, translation: CGPoint) -> Bool {
+        guard abs(translation.y) > swipeDistance, abs(translation.y) > abs(translation.x) else { return false }
+        switch direction {
+        case .any: return true
+        case .down: return translation.y > 0
+        case .up: return translation.y < 0
+        }
+    }
+
+    /// Сдвиг страницы за пальцем при свайпе закрытия: только в сторону, которой плеер закрывается.
+    func closeSwipeOffset(_ translation: CGFloat) -> CGFloat {
+        guard state.closesFromStart else { return max(0, translation) }
+        switch closeSwipe {
+        case .any: return translation
+        case .down: return max(0, translation)
+        case .up: return min(0, translation)
+        }
+    }
+
+    /// Начинается ли свайп закрытия: скорость заметно вертикальная и в сторону закрытия.
+    func beginsCloseSwipe(velocity: CGPoint) -> Bool {
+        let vertical: CGFloat
+        if !state.closesFromStart {
+            vertical = velocity.y
+        } else {
+            switch closeSwipe {
+            case .any: vertical = abs(velocity.y)
+            case .down: vertical = velocity.y
+            case .up: vertical = -velocity.y
+            }
+        }
+        return vertical > 0 && vertical > abs(velocity.x)
+    }
+
+    // MARK: Медленная сеть
+
+    /// Видео-слайд можно показать постером: настройка разрешает и постер задан.
+    func canUsePoster(_ slide: PersonalizationStorySlide) -> Bool {
+        guard slowNetworkVideo == .poster, slide.preview != nil, case .video? = slide.media else { return false }
+        return true
+    }
+
+    /// Видео-слайд — сразу постером: сеть медленная заранее или ролик в этом открытии не получил данных.
+    func usesPoster(_ slide: PersonalizationStorySlide) -> Bool {
+        canUsePoster(slide) && (slowNetwork || PersonalizationStoryNetwork.isKnownSlow())
+    }
+
+    /// Ролик страницы заменён постером: `noData` — сеть не тянет, следующие видео — постером; слайд
+    /// на экране снова ждёт медиа — картинку постера.
+    func posterShown(on page: PersonalizationStoryPageViewController, noData: Bool) {
+        if noData { slowNetwork = true }
+        guard page === activePage, !state.isClosing else { return }
+        state.retry()
+        sync()
     }
 
     /// Решить, с какой сторис начать показ, — до показа: сторис, где показывать нечего, проходятся
@@ -584,6 +716,8 @@ extension PersonalizationStoriesViewController {
             slideBecameCurrent()
         case .showStory(let index, let forward):
             if forward {
+                state.clearJumps(story: page.storyIndex)
+                onStoryComplete?(page.story)
                 onStoryLeftForward?(page.story, true)
                 // Сторис, где показывать нечего, проходятся и досмотрены; дальше нечего — закрыть.
                 guard let target = passStories(from: index) else { return close() }
@@ -601,8 +735,11 @@ extension PersonalizationStoriesViewController {
             // Слайд v3 показан снова — снова `view`: повторы склеивает сервер, как у веба.
             // Старая лента шлёт как раньше.
             if let slide = page.currentSlide, slide.isV3 { onSlideView?(page.story, slide) }
+            slideProgress = 0
         case .close:
             // Досмотрен последний слайд последней сторис.
+            state.clearJumps(story: page.storyIndex)
+            onStoryComplete?(page.story)
             onStoryLeftForward?(page.story, true)
             close()
         case .closeFromStart:
@@ -642,8 +779,20 @@ extension PersonalizationStoriesViewController {
     /// Слайд стал текущим: событие `view`, заранее — медиа следующего слайда.
     private func slideBecameCurrent() {
         guard let page = activePage, let slide = page.currentSlide else { return }
+        shownSlides += 1
+        cancelGoto?()
+        cancelGoto = nil
+        // Перепрыгнутые виджетом слайды — пустые полоски.
+        page.navigation.progress.skipped = state.jumpedOver(story: page.storyIndex)
         page.slideView?.setRetryVisible(false)
+        // Видео на медленной сети — постером; иначе наблюдаем за стартом ролика.
+        if usesPoster(slide), page.slideView?.isPoster == false {
+            page.slideView?.showPoster(noData: false)
+        } else if canUsePoster(slide) {
+            page.slideView?.watchVideoStart()
+        }
         onSlideView?(page.story, slide)
+        slideProgress = 0
         prefetch(after: page)
         sync()
     }
@@ -664,7 +813,8 @@ extension PersonalizationStoriesViewController {
         case .image(let url):
             if imageLoader == nil { PersonalizationStoryImages.shared.prefetch(url) }
         case .video(let url):
-            PersonalizationStoryVideos.shared.prefetchHead(url)
+            // Постером — только картинка: ролик на медленной сети не грузится.
+            if !usesPoster(next) { PersonalizationStoryVideos.shared.prefetchHead(url) }
             if imageLoader == nil { PersonalizationStoryImages.shared.prefetch(next.preview) }
         case .none:
             break
@@ -731,6 +881,7 @@ extension PersonalizationStoriesViewController {
         page.navigation.progress.progress = videoClock
             ? (slideView.videoProgress ?? 0)
             : state.progress(duration: duration)
+        slideProgress = page.navigation.progress.progress
         apply(command)
     }
 
@@ -805,6 +956,23 @@ extension PersonalizationStoriesViewController {
         onPromoCopied?(story, slide, code)
     }
 
+    /// Кнопка плеера: лайк и дизлайк — повторное нажатие снимает реакцию, другое — переключает;
+    /// «Сохранить» — сохраняет или убирает. Состояние меняется сразу, на странице тоже; слайд не
+    /// листается и не стоит.
+    func actionTapped(_ action: PersonalizationStoryAction, on page: PersonalizationStoryPageViewController) {
+        guard page === activePage, !state.isClosing, let slide = page.currentSlide else { return }
+        let id = page.story.id
+        updateStory(id) { story in
+            switch action {
+            case .like: story.reaction = PersonalizationStoryAction.nextReaction(story.reaction, .like)
+            case .dislike: story.reaction = PersonalizationStoryAction.nextReaction(story.reaction, .dislike)
+            case .save: story.favorite.toggle()
+            }
+        }
+        guard let story = stories.first(where: { $0.id == id }) else { return }
+        onAction?(story, slide, action)
+    }
+
     /// «Поделиться»: слайд встаёт на свою паузу, `onShare` — сразу, потом системное окно
     /// с одной ссылкой; окно закрылось (поделились или нет) — пауза снимается.
     func shareTapped(on page: PersonalizationStoryPageViewController) {
@@ -873,6 +1041,76 @@ extension PersonalizationStoriesViewController {
         activePage?.slideView?.pollViews.contains(where: \.isEditing) ?? false
     }
 
+    // MARK: Виджет
+
+    /// Карточки виджетов слайда, которые SDK умеет рисовать (`StoryWidgetRenderers`), с индексом
+    /// виджета в слайде; без транспорта — ни одной. Ответ — отправленный за ход ленты, иначе из ленты.
+    func makeWidgetViews(story: PersonalizationStory, slide: PersonalizationStorySlide) -> [(index: Int, view: PersonalizationStoryWidgetView)] {
+        guard let widgetTransport, slide.isFreeLayout else { return [] }
+        return slide.widgets.enumerated().compactMap { index, widget in
+            guard let renderer = StoryWidgetRenderers.renderer(for: widget) else { return nil }
+            let labels = PersonalizationStoryPoll.Labels(
+                reanswer: widget.labels["reanswer"],
+                error: widget.labels["error"],
+                submit: widget.labels["submit"]
+            )
+            let controller = StoryWidgetController(
+                widget: widget,
+                storyId: story.id,
+                slideId: slide.id,
+                texts: StoryPollTexts(host: texts, labels: labels),
+                transport: widgetTransport,
+                store: widgetAnswers
+            )
+            return (index, PersonalizationStoryWidgetView(controller: controller, renderer: renderer))
+        }
+    }
+
+    /// Карточку виджета трогают или ответ уходит — слайд стоит, пока его держит хоть одна карточка.
+    func widgetHeld(_ hold: Bool, on page: PersonalizationStoryPageViewController) {
+        guard page === activePage, !state.isClosing else { return }
+        let others = page.slideView?.widgetViews.contains { $0.controller.isAttached && $0.controller.hold } ?? false
+        setPaused(.widget, hold || others)
+    }
+
+    /// Сервер принял ответ: баллы кампании, событие `widget_answer` (только новый ответ) и переход
+    /// по `goto_slide_id` — через 0,4 с, а при показе долей через 1,5 с, если зритель ещё на слайде.
+    func widgetAnswered(
+        _ reply: PersonalizationStoryWidget.Reply,
+        isNew: Bool,
+        widget: PersonalizationStoryWidget,
+        story: PersonalizationStory,
+        slide: PersonalizationStorySlide,
+        on page: PersonalizationStoryPageViewController
+    ) {
+        if let score = reply.widgetScore { updateStory(story.id) { $0.widgetScore = score } }
+        // Кампания — с новой оценкой и с тем, что изменилось после показа слайда (лайк, избранное).
+        let current = stories.first { $0.id == story.id } ?? story
+        if isNew { onWidgetAnswer?(current, slide, widget, reply) }
+        guard let target = widget.gotoSlide(after: reply), page === activePage, page.currentSlide?.id == slide.id,
+              !state.isClosing else { return }
+        let shown = shownSlides
+        cancelGoto?()
+        cancelGoto = schedule(widget.gotoDelay(after: reply)) { [weak self, weak page] in
+            guard let self, let page, page === self.activePage, self.shownSlides == shown else { return }
+            self.cancelGoto = nil
+            self.goToSlide(target)
+        }
+    }
+
+    /// Открыть слайд текущей кампании по id — переход варианта виджета: перепрыгнутые слайды в
+    /// прогрессе остаются пустыми, «назад» возвращает на слайд, с которого перешли. `false` — такого
+    /// слайда в кампании нет, он на экране, пропускается или плеер закрывается.
+    @discardableResult
+    public func goToSlide(_ slideId: String) -> Bool {
+        guard let page = activePage, !isTransitioning, !state.isClosing, page.storyIndex == state.story,
+              let index = page.story.slides.firstIndex(where: { $0.id == slideId }) else { return false }
+        let command = state.jump(to: index)
+        guard command != .none else { return false }
+        apply(command)
+        return true
+    }
+
     /// Что уходит в окно «Поделиться»: ссылка после `shareUrlTransform`; не разобравшаяся
     /// как адрес — текстом.
     func shareItem(for url: URL) -> Any {
@@ -930,7 +1168,7 @@ extension PersonalizationStoriesViewController {
     /// закрыть или вернуть (`closesOnVerticalSwipe`).
     @objc func panned(_ gesture: UIPanGestureRecognizer) {
         let translation = gesture.translation(in: view)
-        let offset = state.closesFromStart ? translation.y : max(0, translation.y)
+        let offset = closeSwipeOffset(translation.y)
         switch gesture.state {
         case .began:
             setPaused(.drag, true)
@@ -1001,18 +1239,17 @@ extension PersonalizationStoriesViewController: UIGestureRecognizerDelegate {
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.view === view else { return true }
         guard state.canSwipe, !isPollEditing else { return false }
-        let velocity = pan.velocity(in: view)
-        // Лента v3 закрывается свайпом и вверх, как веб; старая — только вниз.
-        let vertical = state.closesFromStart ? abs(velocity.y) : velocity.y
-        return vertical > 0 && vertical > abs(velocity.x)
+        // Лента v3 — в направлении `close_swipe`, как веб; старая — только вниз.
+        return beginsCloseSwipe(velocity: pan.velocity(in: view))
     }
 
-    /// Касание с карточки опроса свайпом закрытия не становится.
+    /// Касание с карточки опроса и с кнопок плеера свайпом закрытия не становится.
     public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         guard gestureRecognizer.view === view else { return true }
         var current = touch.view
         while let candidate = current, candidate !== view {
-            if candidate is PersonalizationStoryPollView { return false }
+            if candidate is PersonalizationStoryPollView || candidate is PersonalizationStoryWidgetView
+                || candidate is PersonalizationStoryActionBar { return false }
             current = candidate.superview
         }
         return true
@@ -1042,11 +1279,15 @@ private final class DisplayLinkProxy: NSObject {
 /// слайда уходят просмотрщику, он и говорит, какой слайд показать.
 final class PersonalizationStoryPageViewController: UIViewController, UIGestureRecognizerDelegate {
 
-    let story: PersonalizationStory
+    var story: PersonalizationStory {
+        didSet { actionBar?.update(story) }
+    }
     let storyIndex: Int
     private(set) var slideIndex: Int
     let navigation = PersonalizationStoryNavigation()
     private(set) var slideView: PersonalizationStorySlideView?
+    /// Кнопки плеера API v3; без включённых в теме — `nil`.
+    private(set) var actionBar: PersonalizationStoryActionBar?
 
     /// Безопасная зона экрана от просмотрщика: шапка — на 16 ниже её верха, содержимое
     /// слайда — внутри неё. Фон слайда при этом от края до края.
@@ -1062,6 +1303,8 @@ final class PersonalizationStoryPageViewController: UIViewController, UIGestureR
     private var navigationTop: NSLayoutConstraint?
     private var navigationLeading: NSLayoutConstraint?
     private var navigationTrailing: NSLayoutConstraint?
+    private var actionsTrailing: NSLayoutConstraint?
+    private var actionsBottom: NSLayoutConstraint?
 
     init(story: PersonalizationStory, storyIndex: Int, startSlide: Int, viewer: PersonalizationStoriesViewController) {
         self.story = story
@@ -1106,6 +1349,7 @@ final class PersonalizationStoryPageViewController: UIViewController, UIGestureR
         navigationTop = top
         navigationLeading = leading
         navigationTrailing = trailing
+        buildActions()
         applySafeInsets()
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
@@ -1125,11 +1369,38 @@ final class PersonalizationStoryPageViewController: UIViewController, UIGestureR
         navigationTop?.constant = safeInsets.top + side
         navigationLeading?.constant = safeInsets.left + side
         navigationTrailing?.constant = -(safeInsets.right + side)
+        actionsTrailing?.constant = -(safeInsets.right + PersonalizationStoryActionBar.trailingInset)
+        actionsBottom?.constant = -(safeInsets.bottom + PersonalizationStoryActionBar.bottomInset)
         slideView?.safeInsets = safeInsets
+    }
+
+    /// Кнопки плеера над слайдом, у правого края: одни на все слайды кампании.
+    private func buildActions() {
+        guard let viewer, !viewer.actions.isEmpty else { return }
+        let bar = PersonalizationStoryActionBar(
+            actions: viewer.actions,
+            color: viewer.actionColor,
+            activeColor: viewer.actionActiveColor,
+            texts: viewer.texts
+        )
+        bar.update(story)
+        bar.onTap = { [weak self] action in
+            guard let self else { return }
+            self.viewer?.actionTapped(action, on: self)
+        }
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        content.addSubview(bar)
+        let trailing = bar.trailingAnchor.constraint(equalTo: content.trailingAnchor)
+        let bottom = bar.bottomAnchor.constraint(equalTo: content.bottomAnchor)
+        NSLayoutConstraint.activate([trailing, bottom])
+        actionsTrailing = trailing
+        actionsBottom = bottom
+        actionBar = bar
     }
 
     /// Страница ушла с экрана: слайд стоит, GIF — на первом кадре, лист товаров свёрнут.
     func deactivate() {
+        slideView?.stopWatchingVideoStart()
         slideView?.pause()
         slideView?.rewindAnimation()
         slideView?.collapseProducts()
@@ -1157,13 +1428,32 @@ extension PersonalizationStoryPageViewController {
             slide: slide,
             texts: viewer?.texts.slideTexts ?? PersonalizationStorySlideView.Texts(),
             isMuted: viewer?.isMuted ?? PersonalizationStoryAudio.shared.isPlaybackMuted,
-            imageLoader: viewer?.imageLoader
+            imageLoader: viewer?.imageLoader,
+            poster: viewer?.usesPoster(slide) ?? false
         )
+        next.onPoster = { [weak self] noData in
+            guard let self else { return }
+            self.viewer?.posterShown(on: self, noData: noData)
+        }
+        // Нажатия отдают кампанию на момент нажатия (`self.story`): лайк, избранное и оценка меняют её
+        // после показа слайда, а копия в замыкании осталась бы прежней. Опросам и виджетам нужен id.
         let story = self.story
-        next.onButton = { [weak self] button in self?.viewer?.buttonTapped(story, slide, button) }
-        next.onProduct = { [weak self] offer in self?.viewer?.productTapped(story, slide, offer) }
-        next.onHeader = { [weak self] header in self?.viewer?.headerTapped(story, slide, header) }
-        next.onPromoCopied = { [weak self] code in self?.viewer?.promoCopied(story, slide, code) }
+        next.onButton = { [weak self] button in
+            guard let self else { return }
+            self.viewer?.buttonTapped(self.story, slide, button)
+        }
+        next.onProduct = { [weak self] offer in
+            guard let self else { return }
+            self.viewer?.productTapped(self.story, slide, offer)
+        }
+        next.onHeader = { [weak self] header in
+            guard let self else { return }
+            self.viewer?.headerTapped(self.story, slide, header)
+        }
+        next.onPromoCopied = { [weak self] code in
+            guard let self else { return }
+            self.viewer?.promoCopied(self.story, slide, code)
+        }
         next.onProductsToggle = { [weak self] expanded in
             guard let self else { return }
             self.viewer?.productsToggled(expanded, on: self)
@@ -1206,6 +1496,22 @@ extension PersonalizationStoryPageViewController {
                 self.viewer?.pollPressed(on: self)
             }
             next.attachPoll(card)
+        }
+        for (index, card) in viewer?.makeWidgetViews(story: story, slide: slide) ?? [] {
+            card.controller.onHold = { [weak self] hold in
+                guard let self else { return }
+                self.viewer?.widgetHeld(hold, on: self)
+            }
+            let widget = card.controller.widget
+            card.controller.onAnswer = { [weak self] reply, isNew in
+                guard let self else { return }
+                self.viewer?.widgetAnswered(reply, isNew: isNew, widget: widget, story: self.story, slide: slide, on: self)
+            }
+            card.onPress = { [weak self] in
+                guard let self else { return }
+                self.viewer?.pollPressed(on: self)
+            }
+            next.attachWidget(card, index: index)
         }
 
         next.translatesAutoresizingMaskIntoConstraints = false

@@ -26,6 +26,10 @@ struct PersonalizationStoriesViewerState {
         case share
         /// Карточку опроса трогают, в её поле курсор или ответ отправляется.
         case poll
+        /// Карточку виджета трогают или ответ отправляется.
+        case widget
+        /// Поверх плеера открыта игра кнопки «Игра».
+        case game
         /// Медиа слайда ещё не готово.
         case loading
         /// Медиа не загрузилось — на экране «Повторить».
@@ -79,6 +83,16 @@ struct PersonalizationStoriesViewerState {
     private(set) var waited: TimeInterval = 0
     /// Сколько висит «Повторить».
     private(set) var failedFor: TimeInterval = 0
+
+    /// Переход по `goto_slide_id` виджета: с какого слайда на какой.
+    struct Jump: Equatable {
+        let from: Int
+        let to: Int
+    }
+
+    /// Переходы виджетов по сторис, как `widget_jumps` веба: «назад» со слайда перехода — на слайд
+    /// виджета, перепрыгнутые слайды в прогрессе пусты. Сторис, досмотренная до конца, их теряет.
+    private(set) var jumps: [Int: [Jump]] = [:]
 
     init(slideCounts: [Int], story: Int = 0, slide: Int = 0, skipped: [Set<Int>] = [], closesFromStart: Bool = false) {
         self.slideCounts = slideCounts
@@ -167,6 +181,8 @@ struct PersonalizationStoriesViewerState {
     /// первом слайде первой — у ленты v3 закрыть, как веб, у старой — тот же слайд с начала.
     func previous() -> Command {
         guard !isClosing else { return .none }
+        // После перехода виджета «назад» — на слайд виджета.
+        if let jump = jumps[story]?.last, jump.to == slide { return .showSlide(jump.from) }
         if let previous = shownSlide(story: story, before: slide) { return .showSlide(previous) }
         if story > 0 { return .showStory(story - 1, forward: false) }
         return closesFromStart ? .closeFromStart : .restartSlide
@@ -180,11 +196,13 @@ extension PersonalizationStoriesViewerState {
     /// Слайд стал текущим: часы с нуля, лист закрыт, ожидание медиа — заново; опрос
     /// прежнего слайда слайд больше не держит.
     mutating func enter(slide: Int, mediaReady: Bool) {
+        // Вернулись назад со слайда перехода на слайд виджета: переход пройден обратно.
+        if let jump = jumps[story]?.last, jump.to == self.slide, jump.from == slide { jumps[story]?.removeLast() }
         self.slide = slide
         elapsed = 0
         waited = 0
         failedFor = 0
-        pauses.subtract([.sheet, .loading, .error, .poll])
+        pauses.subtract([.sheet, .loading, .error, .poll, .widget])
         if !mediaReady { pauses.insert(.loading) }
     }
 
@@ -196,8 +214,32 @@ extension PersonalizationStoriesViewerState {
 
     /// Остановилась другая сторис.
     mutating func enter(story: Int, slide: Int, mediaReady: Bool) {
+        if story != self.story { self.slide = -1 }
         self.story = story
         enter(slide: slide, mediaReady: mediaReady)
+    }
+
+    // MARK: - Переходы виджетов
+
+    /// Переход виджета на слайд `to` текущей сторис; тот же слайд или его нет — `.none`.
+    mutating func jump(to target: Int) -> Command {
+        guard !isClosing, target != slide, isShown(story: story, slide: target) else { return .none }
+        jumps[story, default: []].append(Jump(from: slide, to: target))
+        return .showSlide(target)
+    }
+
+    /// Слайды сторис, перепрыгнутые переходами виджетов (`skippedSlides` веба): их полоски пусты.
+    func jumpedOver(story: Int) -> Set<Int> {
+        var skipped = Set<Int>()
+        for jump in jumps[story] ?? [] where jump.to > jump.from + 1 {
+            skipped.formUnion(jump.from + 1..<jump.to)
+        }
+        return skipped
+    }
+
+    /// Сторис досмотрена до конца: её переходы забыты, как в вебе.
+    mutating func clearJumps(story: Int) {
+        jumps[story] = nil
     }
 
     /// Тот же слайд с начала.

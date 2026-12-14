@@ -14,8 +14,7 @@ import REES46
 /// "Legacy UI" tab. "Stories V2" is the kit's stories: every component of the Stories page, the
 /// viewer on sample stories, and the data-bound block of the demo shop (`StoriesV2Exhibits`).
 ///
-/// v3 (popups v3, stories on API v3) is not public API yet: the files that use it import
-/// `@_spi(PersonalizationV3)`. Product data of the static exhibits is fixed: those components do
+/// Product data of the static exhibits is fixed: those components do
 /// not fetch or format anything themselves, and images are loaded by the host — `DemoImageLoader`
 /// here, through the components' `imageLoader` slot. The data-bound widgets fetch on their own and
 /// load images with the built-in loader.
@@ -369,10 +368,10 @@ private enum Exhibits {
                 rating.set(value: "4.7", reviews: 128)
                 return column([PersonalizationDots(count: 5, selectedIndex: 1), count, rating], alignment: .leading)
             }),
-            ("Loader, Favorites Badge", {
+            ("Loader, Pinned Badge", {
                 let loader = PersonalizationLoader()
                 loader.startAnimating()
-                return row([loader, PersonalizationFavoritesBadge()])
+                return row([loader, PersonalizationPinnedBadge()])
             }),
             ("Product Image — 1:1, 4:3, 3:4", {
                 row([

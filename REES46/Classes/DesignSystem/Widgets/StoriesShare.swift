@@ -113,9 +113,14 @@ struct StoriesApiV3 {
         }
     }
 
+    /// События сторис API v3. `view_time` несёт `duration` (мс) и `progress` (%) — без них 400.
     enum Event: String {
         case view, click, share
         case sharedOpen = "shared_open"
+        case previewClick = "preview_click"
+        case complete, close
+        case viewTime = "view_time"
+        case like, dislike, unlike, favorite, unfavorite
     }
 
     /// Хост без схемы, как `apiDomain` SDK, например `app.rees46.ru`.
@@ -124,6 +129,36 @@ struct StoriesApiV3 {
     /// Сколько ждать `did`, пока SDK инициализируется.
     static var deviceIdTimeout: TimeInterval = 15
 
+    /// События, отправленные и ещё не отвеченные сервером, — по магазину и блоку. Лента, папка и
+    /// кампания по ссылке ждут события своего блока (`eventsWait`): иначе `show` сразу после просмотра
+    /// последнего слайда успевает к серверу раньше `view`, и правило блока «Просмотрен слайд сторис —
+    /// Нет» ещё не видит просмотр. События других магазинов и блоков запрос не держат.
+    private static var inFlight: [String: DispatchGroup] = [:]
+    private static let inFlightLock = NSLock()
+
+    /// Сколько GET ленты ждёт событий в полёте, прежде чем идти без них.
+    static var eventsWait: TimeInterval = 3
+
+    /// События в полёте блока `code` магазина `shopId`.
+    static func eventsInFlight(shopId: String, code: String) -> DispatchGroup {
+        inFlightLock.lock()
+        defer { inFlightLock.unlock() }
+        let key = "\(shopId)\n\(code)"
+        if let group = inFlight[key] { return group }
+        let group = DispatchGroup()
+        inFlight[key] = group
+        return group
+    }
+
+    /// Дождаться ответа на все события в полёте, всех магазинов и блоков, — не дольше `timeout` на
+    /// каждый блок. Для тестов: события теста должны дойти до подмены транспорта, а не до сети.
+    static func waitForEvents(timeout: TimeInterval) {
+        inFlightLock.lock()
+        let groups = Array(inFlight.values)
+        inFlightLock.unlock()
+        for group in groups { _ = group.wait(timeout: .now() + timeout) }
+    }
+
     /// Отправка запроса — сессией SDK без cookies (`SdkURLSession`); подменяется в тестах.
     static var transport: (URLRequest, @escaping (Data?, URLResponse?, Error?) -> Void) -> Void = { request, completion in
         SdkURLSession.shared.dataTask(with: request, completionHandler: completion).resume()
@@ -131,8 +166,15 @@ struct StoriesApiV3 {
 
     // MARK: - Адреса и тело события
 
+    /// Лента: личность и `campaign_types=link` — SDK знает кампании-ссылки (без параметра сервер
+    /// их не отдаёт: прежние SDK ждут слайды у каждой кампании).
     func feedURL(code: String, identity: Identity) -> URL? {
-        url(code: code, suffix: "", query: identity.query)
+        url(code: code, suffix: "", query: identity.query + [URLQueryItem(name: "campaign_types", value: "link")])
+    }
+
+    /// Папка «Сохраненные»: те же параметры, что у ленты.
+    func savedURL(code: String, identity: Identity) -> URL? {
+        url(code: code, suffix: "/saved", query: identity.query)
     }
 
     func storyURL(_ link: StoriesShareLink, identity: Identity) -> URL? {
@@ -143,6 +185,11 @@ struct StoriesApiV3 {
 
     func eventsURL(code: String) -> URL? {
         url(code: code, suffix: "/events", query: [])
+    }
+
+    /// Ответ на виджет слайда: `POST …/widget_answers`.
+    func widgetAnswersURL(code: String) -> URL? {
+        url(code: code, suffix: "/widget_answers", query: [])
     }
 
     /// Тело события: личность и событие; id кампании — числом, если он числовой, как в ленте,
@@ -204,28 +251,56 @@ struct StoriesApiV3 {
 
     // MARK: - Запросы
 
-    /// Лента блока: `payload` разбирается тем же разбором, что старая лента. Ответ — на главной очереди.
-    func feed(sdk: PersonalizationSDK, code: String, completion: @escaping (Result<[PersonalizationStory], SdkError>) -> Void) {
-        get(sdk: sdk, url: { feedURL(code: code, identity: $0) }) { result in
-            let stories = result.map { PersonalizationStory.list(json: $0, v3: true) }
-            MainThread.run { completion(stories) }
+    /// Лента блока: `payload` разбирается тем же разбором, что старая лента, и настройки темы
+    /// (`settings`, `saved_count`). Ответ — на главной очереди.
+    func feed(sdk: PersonalizationSDK, code: String, completion: @escaping (Result<StoriesFeed, SdkError>) -> Void) {
+        get(sdk: sdk, code: code, url: { feedURL(code: code, identity: $0) }) { result in
+            let feed = result.map { StoriesFeed(stories: PersonalizationStory.list(json: $0, v3: true), settings: PersonalizationStoriesSettings(payload: $0)) }
+            MainThread.run { completion(feed) }
+        }
+    }
+
+    /// Папка «Сохраненные» (`GET …/saved`): ответ в формате ленты, последние сохранённые первыми.
+    /// Ответ — на главной очереди.
+    func saved(sdk: PersonalizationSDK, code: String, completion: @escaping (Result<StoriesFeed, SdkError>) -> Void) {
+        get(sdk: sdk, code: code, url: { savedURL(code: code, identity: $0) }) { result in
+            let feed = result.flatMap { payload in
+                Self.story(payload: payload).map { StoriesFeed(stories: $0, settings: PersonalizationStoriesSettings(payload: payload)) }
+            }
+            MainThread.run { completion(feed) }
         }
     }
 
     /// Одна кампания по ссылке; `start_position` её сторис — слайд ссылки. Ответ — на главной очереди.
-    func story(sdk: PersonalizationSDK, link: StoriesShareLink, completion: @escaping (Result<[PersonalizationStory], SdkError>) -> Void) {
-        get(sdk: sdk, url: { storyURL(link, identity: $0) }) { result in
-            let stories = result.flatMap { Self.story(payload: $0) }
-            MainThread.run { completion(stories) }
+    func story(sdk: PersonalizationSDK, link: StoriesShareLink, completion: @escaping (Result<StoriesFeed, SdkError>) -> Void) {
+        get(sdk: sdk, code: link.code, url: { storyURL(link, identity: $0) }) { result in
+            let feed = result.flatMap { payload in
+                Self.story(payload: payload).map { StoriesFeed(stories: $0, settings: PersonalizationStoriesSettings(payload: payload)) }
+            }
+            MainThread.run { completion(feed) }
         }
     }
 
-    /// Событие `POST …/events`. Ответ не ждём: событие — не повод мешать просмотру.
-    func track(sdk: PersonalizationSDK, code: String, event: Event, storyId: String, slideId: String) {
+    /// Событие `POST …/events`. Ответ не ждём: событие — не повод мешать просмотру. Пока оно в
+    /// полёте, следующий GET ленты этого блока его ждёт (`eventsInFlight`).
+    func track(
+        sdk: PersonalizationSDK,
+        code: String,
+        event: Event,
+        storyId: String,
+        slideId: String,
+        fields: [String: Any] = [:]
+    ) {
         // Built on the session queue: the session of the moment, renewed first when it ended.
-        let body = { did in Self.eventBody(identity: .current(sdk: sdk, did: did), event: event, storyId: storyId, slideId: slideId) }
+        let body = { did in
+            Self.eventBody(identity: .current(sdk: sdk, did: did), event: event, storyId: storyId, slideId: slideId)
+                .merging(fields) { own, _ in own }
+        }
         let shopId = sdk.shopId
+        let inFlight = Self.eventsInFlight(shopId: shopId, code: code)
+        inFlight.enter()
         post(sdk: sdk, url: eventsURL(code: code), body: body) { _, response, error in
+            defer { inFlight.leave() }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if error != nil || !(200..<300).contains(status) {
                 // The kind of the error or the HTTP code: an error's text repeats the URL and its query.
@@ -261,12 +336,20 @@ struct StoriesApiV3 {
     }
 
     /// `GET` на хост v3 в очереди сессии SDK, без cookies: адрес собирает `url` из личности
-    /// запроса (`Identity.current`).
-    private func get(sdk: PersonalizationSDK, url: @escaping (Identity) -> URL?, completion: @escaping (Result<[String: Any], SdkError>) -> Void) {
+    /// запроса (`Identity.current`). Сначала ждёт события блока `code` в полёте.
+    private func get(
+        sdk: PersonalizationSDK,
+        code: String,
+        url: @escaping (Identity) -> URL?,
+        completion: @escaping (Result<[String: Any], SdkError>) -> Void
+    ) {
+        let inFlight = Self.eventsInFlight(shopId: sdk.shopId, code: code)
         sdk.sessionQueue.addOperation {
             guard let did = Self.awaitDeviceId(sdk) else {
                 return completion(.failure(.custom(error: "Stories v3: no did, the SDK is not initialized")))
             }
+            // Просмотры блока, отправленные до запроса, — сначала на сервер: правила блока их учитывают.
+            _ = inFlight.wait(timeout: .now() + Self.eventsWait)
             guard let address = url(.current(sdk: sdk, did: did)) else {
                 return completion(.failure(.custom(error: "Stories v3: bad address for the host \(domain)")))
             }
@@ -280,9 +363,9 @@ struct StoriesApiV3 {
     }
 
     /// `did` SDK. До конца первой инициализации его нет — ждём в очереди сессии, не дольше
-    /// `deviceIdTimeout`; не дождались — `nil`.
-    static func awaitDeviceId(_ sdk: PersonalizationSDK) -> String? {
-        let deadline = Date().addingTimeInterval(deviceIdTimeout)
+    /// `deviceIdTimeout` (или до `deadline`); не дождались — `nil`.
+    static func awaitDeviceId(_ sdk: PersonalizationSDK, until deadline: Date? = nil) -> String? {
+        let deadline = deadline ?? Date().addingTimeInterval(deviceIdTimeout)
         while sdk.deviceId.isEmpty {
             guard Date() < deadline else { return nil }
             Thread.sleep(forTimeInterval: 0.2)

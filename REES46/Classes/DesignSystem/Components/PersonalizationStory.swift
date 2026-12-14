@@ -9,7 +9,12 @@ public struct PersonalizationStory {
     public let id: String
     public let name: String
     public let avatarUrl: String?
-    /// Закреплена: кольцо Semantic/Warning и метка «в избранном» — и после просмотра тоже.
+    /// Видео-превью кампании в ленте (`avatar_video` ленты v3): http(s)-ссылка на mp4, без звука
+    /// и по кругу вместо `avatarUrl`, который остаётся постером. Плеер, папка «Сохраненные» и
+    /// соседние кампании показывают `avatarUrl`. Нет видео — `nil`.
+    public internal(set) var avatarVideoUrl: String?
+    /// Закреплена в ленте правилами блока (`pinned`): кольцо Semantic/Warning и метка «Закреплена»
+    /// (`PersonalizationPinnedBadge`) — и после просмотра тоже. Не путать с `favorite` («Сохранить»).
     public let pinned: Bool
     /// Просмотрена по данным сервера.
     public let viewed: Bool
@@ -17,9 +22,36 @@ public struct PersonalizationStory {
     public let startPosition: Int
     public let slides: [PersonalizationStorySlide]
     /// Кампанией можно делиться (`shareable`); без поля в ответе — можно.
-    @_spi(PersonalizationV3) public let shareable: Bool
+    public let shareable: Bool
     /// Ссылка кампании для «Поделиться» (`share_url`, API v3) — у слайдов без своей.
-    @_spi(PersonalizationV3) public let shareUrl: String?
+    public let shareUrl: String?
+
+    /// Тип кампании ленты v3 (`type`): обычная, товарная или кампания-ссылка (`link_campaigns.md`).
+    public enum CampaignType: String {
+        case `default`, product, link
+    }
+
+    /// Тип кампании (`type` ленты v3); без поля — `default`.
+    public internal(set) var type: CampaignType = .default
+    /// Ссылка кампании-ссылки для iOS: `link_ios`, без него — `link` сайта. У других типов — `nil`.
+    public internal(set) var link: String?
+
+    /// Кампания-ссылка: слайдов нет, тап на превью ведёт по `link`, плеер её пропускает.
+    public var isLink: Bool { type == .link }
+
+    /// Реакция посетителя на кампанию (API v3): одна на кампанию.
+    public enum Reaction: String {
+        case like, dislike
+    }
+
+    /// Реакция посетителя (`reaction` ленты v3); `nil` — нет. Меняет `PersonalizationStories.setReaction`.
+    public internal(set) var reaction: Reaction?
+    /// Кампания сохранена посетителем — кнопка «Сохранить», папка «Сохраненные» (`favorite` ленты
+    /// v3). Меняют кнопка плеера и `PersonalizationStories.setFavorite`.
+    public internal(set) var favorite = false
+    /// Сумма баллов посетителя за ответы на виджеты кампании (`widget_score` ленты v3 и ответа на
+    /// виджет); `nil` — сервер её не прислал (у вариантов нет баллов или ответов ещё не было).
+    public internal(set) var widgetScore: Double?
 
     public init(
         id: String,
@@ -37,7 +69,7 @@ public struct PersonalizationStory {
     }
 
     /// То же со ссылками «Поделиться» API v3.
-    @_spi(PersonalizationV3) public init(
+    public init(
         id: String,
         name: String,
         avatarUrl: String? = nil,
@@ -62,7 +94,7 @@ public struct PersonalizationStory {
     /// Ссылка «Поделиться» слайда, как в вебе: своя ссылка слайда (`share_url`), без неё —
     /// ссылка кампании как есть. Только `http(s)`; кампания с `shareable: false`, слайд без
     /// ссылок или ссылка другой схемы — `nil`, и кнопки на слайде нет.
-    @_spi(PersonalizationV3) public func shareUrl(of slide: PersonalizationStorySlide) -> URL? {
+    public func shareUrl(of slide: PersonalizationStorySlide) -> URL? {
         guard shareable else { return nil }
         let link: String
         if let own = slide.shareUrl, !own.isEmpty {
@@ -96,13 +128,34 @@ public struct PersonalizationStorySlide {
         case video(String)
     }
 
-    /// Кнопка слайда: в ките всегда Primary LG, стили админки не применяются.
+    /// Кнопка слайда: в ките всегда Primary LG, стили админки не применяются — кроме скругления и
+    /// рамки ленты v3 (`appearance.md`).
     public struct Button {
+        /// Действие кнопки (`action` ленты v3): ссылка или игра.
+        public enum Action: String {
+            case link
+            /// Открыть игру `gameCode` поверх плеера (DEV-4889); ссылки кнопки — запасные для SDK без игр.
+            case game
+        }
+
         public let title: String
         /// Своя ссылка кнопки для iOS: `link_ios`, иначе `link`.
         public let link: String?
         /// Элемент ответа: его получает `StoriesCommunicationProtocol`, как у старых сторис.
         public let element: StoriesElement?
+        /// Анимация появления (`animation` ленты v3); `nil` — видна сразу.
+        public internal(set) var animation: PersonalizationStoryAnimation?
+        /// Скругление (`border_radius` ленты v3, 0–28); `nil` — кита.
+        public internal(set) var cornerRadius: CGFloat?
+        /// Рамка (`border_width` 1–4 с `border_color` ленты v3); 0 — без рамки.
+        public internal(set) var borderWidth: CGFloat = 0
+        public internal(set) var borderColor: UIColor?
+        /// Рамка на холсте свободной раскладки; `nil` — кнопка внизу слайда, как раньше.
+        public internal(set) var frame: Frame?
+        /// `link` по умолчанию; `game` — только с кодом игры (`game_code`).
+        public internal(set) var action: Action = .link
+        /// Код игры кнопки «Игра».
+        public internal(set) var gameCode: String?
 
         public init(title: String, link: String? = nil, element: StoriesElement? = nil) {
             self.title = title
@@ -113,7 +166,7 @@ public struct PersonalizationStorySlide {
 
     /// Шапка слайда — элемент `header` (лента API v3): иконка, заголовок и подзаголовок;
     /// нажатие — `click` и ссылка, как в вебе. Вид — кита.
-    @_spi(PersonalizationV3) public struct Header: Equatable {
+    public struct Header: Equatable {
         public let iconUrl: String?
         public let title: String?
         public let subtitle: String?
@@ -284,12 +337,69 @@ public struct PersonalizationStorySlide {
         /// Подпись развёрнутого (`labels.hide_carousel`).
         public let hideLabel: String?
         public let items: [Offer]
+        /// Рамка переключателя на холсте свободной раскладки; `nil` — переключатель внизу слайда.
+        /// Карусель открывается как раньше — листом внизу.
+        public internal(set) var frame: Frame?
 
         public init(showLabel: String? = nil, hideLabel: String? = nil, items: [Offer]) {
             self.showLabel = showLabel
             self.hideLabel = hideLabel
             self.items = items
         }
+    }
+
+    /// Рамка элемента свободной раскладки (`frame`): проценты холста 9:16 — левый верхний угол
+    /// (`x`, `y`), ширина `w` и высота `h`. У текста, опроса и виджета высоты нет — она по содержимому.
+    public struct Frame: Equatable {
+        public let x: CGFloat
+        public let y: CGFloat
+        public let w: CGFloat
+        public let h: CGFloat?
+
+        public init(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat? = nil) {
+            self.x = x
+            self.y = y
+            self.w = w
+            self.h = h
+        }
+    }
+
+    /// Картинка поверх фона — элемент `image` свободной раскладки. Касания проходят сквозь неё к
+    /// слайду, как у фона.
+    public struct Image: Equatable {
+        /// Как картинка ложится в рамку, как `object-fit`.
+        public enum Fit: String {
+            case contain, cover
+        }
+
+        /// `uniqid` элемента.
+        public let id: String
+        /// http(s)-ссылка на файл.
+        public let src: String
+        public let fit: Fit
+        /// Скругление в px холста шириной 400 (0–200).
+        public let cornerRadius: CGFloat
+        public let frame: Frame
+        /// Анимация появления (`animation`); `nil` — видна сразу.
+        public internal(set) var animation: PersonalizationStoryAnimation?
+
+        public init(id: String, src: String, fit: Fit = .contain, cornerRadius: CGFloat = 0, frame: Frame) {
+            self.id = id
+            self.src = src
+            self.fit = fit
+            self.cornerRadius = cornerRadius
+            self.frame = frame
+        }
+    }
+
+    /// Слой холста свободной раскладки: элемент слайда по индексу в своём списке.
+    public enum Layer: Equatable {
+        case textBlock(Int)
+        case button(Int)
+        case poll(Int)
+        case products
+        case image(Int)
+        case widget(Int)
     }
 
     /// Текстовый блок, см. `PersonalizationStoryTextBlock`.
@@ -308,6 +418,13 @@ public struct PersonalizationStorySlide {
         public let yOffset: CGFloat
         /// Промокод блока: нажатие копирует его.
         public let promoCode: String?
+        /// Анимация появления (`animation` ленты v3); `nil` — виден сразу.
+        public internal(set) var animation: PersonalizationStoryAnimation?
+        /// Шрифт проекта (`font_family` ленты v3): PostScript-имя или имя семейства шрифта,
+        /// встроенного в приложение. Нет такого шрифта — `fontFamily` (`font_type`).
+        public let fontName: String?
+        /// Рамка на холсте свободной раскладки (высота — по тексту); `nil` — блок по `yOffset`.
+        public internal(set) var frame: Frame?
 
         public init(
             text: String,
@@ -319,7 +436,8 @@ public struct PersonalizationStorySlide {
             textColor: UIColor? = nil,
             fill: UIColor? = nil,
             yOffset: CGFloat = 0,
-            promoCode: String? = nil
+            promoCode: String? = nil,
+            fontName: String? = nil
         ) {
             self.text = text
             self.style = style
@@ -331,6 +449,7 @@ public struct PersonalizationStorySlide {
             self.fill = fill
             self.yOffset = yOffset
             self.promoCode = promoCode
+            self.fontName = fontName
         }
 
         /// Пустой или из одних пробелов блок не рисуется.
@@ -354,17 +473,32 @@ public struct PersonalizationStorySlide {
     public let products: Products?
     public let textBlocks: [TextBlock]
     /// Своя ссылка слайда для «Поделиться» (`share_url`, API v3); у товарных слайдов её нет.
-    @_spi(PersonalizationV3) public let shareUrl: String?
+    public let shareUrl: String?
     /// Опрос слайда (элемент `poll`, только API v3) — первый из `polls`; рисуется и на товарном
     /// слайде.
-    @_spi(PersonalizationV3) public let poll: PersonalizationStoryPoll?
+    public let poll: PersonalizationStoryPoll?
 
     /// Все опросы слайда, как веб рисует каждый элемент `poll`: каждый — своей карточкой на своём
     /// `y_offset`. У слайда хоста — его `poll`.
-    @_spi(PersonalizationV3) public internal(set) var polls: [PersonalizationStoryPoll]
+    public internal(set) var polls: [PersonalizationStoryPoll]
 
     /// Шапка слайда (элемент `header`, лента API v3); рисуется над содержимым слайда.
-    @_spi(PersonalizationV3) public internal(set) var header: Header?
+    public internal(set) var header: Header?
+
+    /// Затемнение фона (`overlay` ленты v3): цвет с непрозрачностью `opacity / 100` на весь кадр —
+    /// над медиа и цветом подложки, под элементами. `nil` — нет.
+    public internal(set) var overlay: UIColor?
+
+    /// Свободная раскладка (`layout: 2` ленты v3, `free_layout.md`): элементы с рамкой стоят на
+    /// холсте 9:16 по своим `frame` в порядке слоёв `layers`; элементы без рамки рисуются как раньше.
+    public internal(set) var isFreeLayout = false
+    /// Элементы холста свободной раскладки в порядке `elements` ленты: первый — снизу. Индексы — в
+    /// `textBlocks`, `buttons`, `polls`, `images`, `widgets`.
+    public internal(set) var layers: [Layer] = []
+    /// Картинки поверх фона (элемент `image`, только свободная раскладка).
+    public internal(set) var images: [Image] = []
+    /// Интерактивные виджеты (элемент `widget`, только свободная раскладка ленты v3).
+    public internal(set) var widgets: [PersonalizationStoryWidget] = []
 
     /// Слайд ленты API v3: что на нём происходит — как в веб-SDK. Медиа — по `type`;
     /// `background_color` красит слайд без медиа; кнопка без своей ссылки ничего не открывает;
@@ -397,7 +531,7 @@ public struct PersonalizationStorySlide {
     }
 
     /// То же со ссылкой «Поделиться» и опросом API v3.
-    @_spi(PersonalizationV3) public init(
+    public init(
         id: String,
         kind: Kind,
         background: String? = nil,
