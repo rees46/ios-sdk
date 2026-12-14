@@ -488,6 +488,13 @@ final class PopupsV3Engine {
                 PopupsV3Log.log("popup \(id) skipped: screen \(currentScreen ?? "nil") is not in its target screens")
                 return
             }
+            // Приложение могло выключить автопоказ (`enableAutoPopupPresentation`) — например, на время
+            // своего экрана поверх всего: попап по триггеру тогда не показывается, `show` не уходит.
+            guard autoPresentation() else {
+                showing.remove(id)
+                PopupsV3Log.log("popup \(id) skipped: automatic popup presentation was switched off while it was prepared")
+                return
+            }
         }
         // Пока ждали картинки и промокод, могла открыться игра.
         guard !gameOnScreen() else {

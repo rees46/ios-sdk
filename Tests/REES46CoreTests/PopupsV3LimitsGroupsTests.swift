@@ -469,6 +469,47 @@ final class PopupsV3LimitsGroupsTests: XCTestCase {
         XCTAssertEqual(presenter.shown, [1], "back in the foreground its timer runs again")
     }
 
+    /// The app switches the automatic presentation off — for a screen of its own over everything,
+    /// say — while a popup by a trigger waits for its images: the popup does not come, no `show`.
+    func test_a_popup_prepared_while_the_automatic_presentation_was_switched_off_is_not_shown() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, [
+            "trigger_type": "time_on_screen", "trigger_value": 1, "design": PopupsTestDesigns.text(image: "https://cdn.test/big.jpg")
+        ]))
+        var automatic = true
+        let engine = start([popup])
+        engine.autoPresentation = { automatic }
+        engine.screenOpened("home")
+        clock.advance(to: 1)
+        XCTAssertEqual(presenter.shown, [], "its image is loading")
+
+        automatic = false
+        images.finish("https://cdn.test/big.jpg")
+        XCTAssertEqual(presenter.shown, [])
+        XCTAssertEqual(backend.count(1, "show"), 0)
+        XCTAssertEqual(frequency().showCount(1).total, 0, "nothing is counted")
+        XCTAssertTrue(engine.queue.isEmpty)
+        XCTAssertTrue(engine.heldForGame.isEmpty)
+
+        automatic = true
+        engine.screenOpened("home")
+        clock.advance(to: 3)
+        XCTAssertEqual(presenter.shown, [1], "its trigger fires again once the presentation is back on")
+        XCTAssertEqual(backend.count(1, "show"), 1)
+    }
+
+    func test_a_manual_show_prepared_while_the_automatic_presentation_was_switched_off_is_shown() throws {
+        let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["design": PopupsTestDesigns.text(image: "https://cdn.test/big.jpg")]))
+        var automatic = true
+        let engine = start([])
+        engine.autoPresentation = { automatic }
+        backend.popupsById[1] = popup
+        engine.show(id: 1)
+        automatic = false
+        images.finish("https://cdn.test/big.jpg")
+        XCTAssertEqual(presenter.shown, [1], "a manual show does not depend on the automatic presentation")
+        XCTAssertEqual(backend.count(1, "show"), 1)
+    }
+
     func test_a_manual_show_waits_for_its_images_on_any_screen() throws {
         let popup = try XCTUnwrap(PopupsTestDesigns.popup(1, ["target_screens": ["home"], "design": PopupsTestDesigns.text(image: "https://cdn.test/big.jpg")]))
         let engine = start([])
