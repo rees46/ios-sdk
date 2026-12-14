@@ -16,8 +16,8 @@ final class AgentSearchTests: CoreScenarioTestCase {
 
     private static let path = "/api/v3/storefront/search/agent"
 
-    private let dialog = #"{"sessions": [{"id": 12, "title": "Flash drive"}], "session": {"id": 12, "messages": [{"id": 1, "role": "user", "content": "1 TB"}]}}"#
-    private let reply = #"{"session": {"id": 12}, "message": {"id": 2, "role": "assistant", "content": "Here", "products": [{"id": "1", "price": 10, "reason": "fits"}]}}"#
+    private let dialog = #"{"status": "success", "payload": {"sessions": [{"id": 12, "title": "Flash drive"}], "session": {"id": 12, "messages": [{"id": 1, "role": "user", "content": "1 TB"}]}}}"#
+    private let reply = #"{"status": "success", "payload": {"session": {"id": 12}, "message": {"id": 2, "role": "assistant", "content": "Here", "products": [{"id": "1", "price": 10, "reason": "fits"}]}}}"#
 
     private func agentDialog(_ sdk: PersonalizationSDK, sessionId: Int? = nil) -> Result<Rees46.AgentDialogResponse, Rees46.SdkError>? {
         let done = expectation(description: "agentDialog")
@@ -103,7 +103,7 @@ final class AgentSearchTests: CoreScenarioTestCase {
         let shop = newShop()
         let sdk = makeV2(shop)
         for code in [400, 402, 404, 429, 503] {
-            answer(Self.path, StubReply(code, json: #"{"error": "no"}"#))
+            answer(Self.path, StubReply(code, json: #"{"status": "fail", "message": "no"}"#))
             XCTAssertEqual(failure(agent(sdk, "hi")), .http(code: code, serverCode: nil), "\(code)")
             XCTAssertEqual(failure(agentDialog(sdk)), .http(code: code, serverCode: nil), "\(code)")
         }

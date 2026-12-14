@@ -89,11 +89,25 @@ extension Rees46 {
 
 // MARK: - Answers
 
+/// The agent's answers are `{"status": "success", "payload": {…}}`: the fields are read from `payload`. An
+/// answer whose `status` is not `success` — a `fail` that came with a 2xx code — or that has no `payload` is
+/// not the agent's (`decoding`), as on Android and in the web SDK.
+private func agentPayload(_ answer: KeyedDecodingContainer<AnswerKey>) throws -> KeyedDecodingContainer<AnswerKey> {
+    guard answer.lenientString("status") == "success" else {
+        throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: answer.codingPath, debugDescription: "status is not success"))
+    }
+    guard let payload = try? answer.nestedContainer(keyedBy: AnswerKey.self, forKey: "payload") else {
+        throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: answer.codingPath, debugDescription: "no payload"))
+    }
+    return payload
+}
+
 extension Rees46.AgentDialogResponse: AnswerReadable {
 
     init(answer: KeyedDecodingContainer<AnswerKey>) throws {
-        sessions = answer.models(Rees46.AgentSession.self, "sessions") ?? []
-        session = answer.model(Rees46.AgentSession.self, "session")
+        let payload = try agentPayload(answer)
+        sessions = payload.models(Rees46.AgentSession.self, "sessions") ?? []
+        session = payload.model(Rees46.AgentSession.self, "session")
     }
 }
 
@@ -101,8 +115,9 @@ extension Rees46.AgentResponse: AnswerReadable {
 
     /// Without its session or the agent's message it is not the agent's answer (`decoding`).
     init(answer: KeyedDecodingContainer<AnswerKey>) throws {
-        guard let session = answer.model(Rees46.AgentSession.self, "session"),
-              let message = answer.model(Rees46.AgentMessage.self, "message")
+        let payload = try agentPayload(answer)
+        guard let session = payload.model(Rees46.AgentSession.self, "session"),
+              let message = payload.model(Rees46.AgentMessage.self, "message")
         else {
             throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: answer.codingPath, debugDescription: "no session or message"))
         }
