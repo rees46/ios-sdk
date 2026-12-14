@@ -7,6 +7,14 @@
 //  `game_open` / `game_start` / `game_finish` / `game_close`, `PersonalizationGames.open` (`Games.open`),
 //  the "Game" button of a story slide (the player pauses and goes on) and of a popup v3.
 //
+//  The CI runs these tests in a test process without an app, on a simulator booted just before.
+//  There the first start of CoreMotion and of WebKit's processes took up to minutes: the main thread
+//  waited in them, and while WebKit started, no work off the main thread got a thread at all — the
+//  identity stage of `Games.open`, a predicate expectation, a global queue. So the waits here run
+//  the main run loop until a state holds, looking at the state before the clock; those services
+//  start outside the waits of the tests; and nothing of a test — a game, a request, a window, a
+//  listener — is left for the next one.
+//
 
 import XCTest
 import UIKit
@@ -14,17 +22,47 @@ import UIKit
 
 final class GamesTests: XCTestCase {
 
+    /// The most a wait for a state of the games takes; on a healthy machine it is met at once.
+    private static let patience: TimeInterval = 120
+    /// The most a first start of WebKit's processes may take on a simulator booted just before.
+    private static let coldStart: TimeInterval = 300
+
     private var sdk: StoriesFakeSDK!
     private var stub: StoriesV3Stub!
     private var presented: [(game: PersonalizationGameViewController, presenter: UIViewController?)] = []
+    /// Dismissals of the games that leave the screen only when the test lets them (`presentLeavingOnRequest`).
+    private var dismissals: [() -> Void] = []
+    /// The listeners of the test: the SDK holds a listener unowned, so they live until its games are closed.
+    private var recorders: [StoriesEventRecorder] = []
+    /// The windows the test shows.
+    private var windows: [UIWindow] = []
     private var savedPresent: ((PersonalizationGameViewController, UIViewController, @escaping (Bool) -> Void) -> Void)!
     private var savedAwaitPresenter: ((UIViewController?, @escaping (UIViewController?) -> Void) -> Void)!
 
+    /// The request queue of `sdk`, where the identity stage of `Games.open` runs: the test's own, so no
+    /// other test waits for its requests, has its own held while it is suspended or gets them later.
+    private var requests: OperationQueue { sdk.sessionQueue.queue }
+
+    override class func setUp() {
+        super.setUp()
+        // A game's bridge asks CoreMotion, the device and the locale. The first ask on a simulator
+        // booted just before held the main thread for minutes; asked here, it is before any wait.
+        _ = GameBridge(code: "warm_up", source: .sdk, sourceId: nil) { _, _ in }.capabilities
+    }
+
     override func setUp() {
         super.setUp()
+        waitForWorkerThreads()
+        PersonalizationGames.close()
+        waitUntil("no game of an earlier test on the screen") { !PersonalizationGames.isOnScreen }
         stub = StoriesV3Stub()
-        sdk = StoriesFakeSDK(shopId: "games-\(UUID().uuidString)")
+        let queue = SessionQueue(name: "GamesTests.requests")
+        queue.queue.qualityOfService = .userInitiated
+        sdk = StoriesFakeSDK(shopId: "games-\(UUID().uuidString)", sessionQueue: queue)
         presented = []
+        dismissals = []
+        recorders = []
+        windows = []
         savedPresent = PersonalizationGames.present
         savedAwaitPresenter = PersonalizationGames.awaitPresenter
         PersonalizationGames.awaitPresenter = { presenter, completion in completion(presenter ?? UIViewController()) }
@@ -37,17 +75,94 @@ final class GamesTests: XCTestCase {
         PersonalizationGames.cdnHost = nil
     }
 
+    /// Whatever the test failed on, nothing of it is left: no game open, opening or leaving the screen,
+    /// no request of it waiting (its events reach the stub, not the network), no window, no listener.
     override func tearDown() {
+        // A stall the test set off (WebKit starting) is waited out here, not in the next test.
+        waitForWorkerThreads()
         PersonalizationGames.close()
+        // An identity stage still waiting for the did ends at once; the requests held run and find
+        // their game closed.
+        sdk.deviceId = "fake-device-id"
+        requests.isSuspended = false
+        drainIdentityQueue()
+        dismissals.forEach { $0() }
+        dismissals = []
+        waitUntil("the games of the test off the screen") { !PersonalizationGames.isOnScreen }
+        for window in windows {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        windows = []
+        recorders.forEach { sdk.removeEventListener($0) }
+        recorders = []
         PersonalizationGames.awaitPresenter = savedAwaitPresenter
         PersonalizationGames.present = savedPresent
         PersonalizationGames.apiHost = nil
         PersonalizationGames.cdnHost = nil
         PersonalizationGames.deviceIdTimeout = 15
-        sdk.sessionQueue.queue.isSuspended = false
         stub.restore()
         sdk = nil
         super.tearDown()
+    }
+
+    // MARK: - Waiting
+
+    /// Runs the main run loop until `condition` holds; fails after `timeout`. The state is looked at
+    /// before the clock, so a main thread held past the limit does not fail a state that came
+    /// meanwhile; and nothing here needs a worker thread, as a predicate expectation does.
+    private func waitUntil(
+        _ what: String, timeout: TimeInterval = GamesTests.patience,
+        file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool
+    ) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else {
+                return XCTFail("Not \(what) in \(Int(timeout)) s", file: file, line: line)
+            }
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+    }
+
+    /// Work off the main thread gets a thread again. While WebKit's processes first started on the CI,
+    /// none did for minutes, and the tests run then timed out one after another on requests that had
+    /// not started; a test starts once that is over.
+    private func waitForWorkerThreads() {
+        var ran = false
+        DispatchQueue.global().async { DispatchQueue.main.async { ran = true } }
+        waitUntil("a worker thread free", timeout: Self.coldStart) { ran }
+    }
+
+    /// The identity stage of every open so far has run, and what it put on the main queue too.
+    private func drainIdentityQueue(file: StaticString = #filePath, line: UInt = #line) {
+        var drained = false
+        requests.addBarrierBlock { DispatchQueue.main.async { drained = true } }
+        waitUntil("the identity stage drained", file: file, line: line) { drained }
+    }
+
+    /// The page of `game` answers a script: WebKit's processes have started. On the CI their first
+    /// start took minutes; waited out in the test that started them (with the worker threads it held,
+    /// in tearDown), it takes nothing from the tests after.
+    private func settleWebKit(of game: PersonalizationGameViewController, file: StaticString = #filePath, line: UInt = #line) throws {
+        let web = try XCTUnwrap(game.webView, file: file, line: line)
+        var answered = false
+        web.evaluateJavaScript("1") { _, _ in answered = true }
+        waitUntil("an answer of the page", timeout: Self.coldStart, file: file, line: line) { answered }
+    }
+
+    /// A recorder of the events of `source`, until tearDown.
+    private func listen(_ source: PersonalizationEventSource) -> StoriesEventRecorder {
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: source)
+        recorders.append(recorder)
+        return recorder
+    }
+
+    /// A window of the test, key and visible, over `root`.
+    private func showWindow(_ window: UIWindow, root: UIViewController = UIViewController()) {
+        windows.append(window)
+        window.rootViewController = root
+        window.makeKeyAndVisible()
     }
 
     // MARK: - The page
@@ -258,7 +373,8 @@ final class GamesTests: XCTestCase {
     func test_the_container_closes_once_by_the_page_and_hides_its_close_button_on_ready() throws {
         var events: [String] = []
         let bridge = GameBridge(code: "spring_wheel", source: .sdk, sourceId: nil) { type, _ in events.append(type) }
-        let url = try XCTUnwrap(URL(string: "https://cdn.rees46.ru/games/index.html#code=spring_wheel"))
+        // A host that does not resolve: the page the container loads is no real server's.
+        let url = try XCTUnwrap(URL(string: "https://cdn.test/games/index.html#code=spring_wheel"))
         let game = PersonalizationGameViewController(url: url, bridge: bridge)
         var dismissed = 0, closed = 0
         game.dismissAction = { _, done in dismissed += 1; done() }
@@ -275,18 +391,26 @@ final class GamesTests: XCTestCase {
         XCTAssertEqual(dismissed, 1)
         XCTAssertEqual(closed, 1)
         XCTAssertEqual(events, ["game_open", "game_close"])
+        try settleWebKit(of: game)
     }
 
     // MARK: - Games.open
 
-    private func waitPresented(_ count: Int) {
-        let predicate = NSPredicate { [unowned self] _, _ in self.presented.count >= count }
-        wait(for: [expectation(for: predicate, evaluatedWith: nil)], timeout: 5)
+    private func waitPresented(_ count: Int, file: StaticString = #filePath, line: UInt = #line) {
+        waitUntil("\(count) games shown", file: file, line: line) { presented.count >= count }
+    }
+
+    /// Games are shown at once and leave the screen only when the test calls their `dismissals`.
+    private func presentLeavingOnRequest() {
+        PersonalizationGames.present = { [unowned self] game, presenter, completion in
+            game.dismissAction = { [unowned self] _, done in self.dismissals.append(done) }
+            self.presented.append((game, presenter))
+            completion(true)
+        }
     }
 
     func test_games_open_shows_the_page_and_reports_the_events() throws {
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .game)
+        let recorder = listen(.game)
         var closed = 0
         XCTAssertTrue(Games.open("spring_wheel", sdk: sdk) { closed += 1 })
         waitPresented(1)
@@ -303,8 +427,7 @@ final class GamesTests: XCTestCase {
         game.bridge.receive(["r46_game": 1, "type": "close"])
         XCTAssertFalse(PersonalizationGames.isOpen)
         XCTAssertEqual(closed, 1)
-        let predicate = NSPredicate { _, _ in recorder.events.count >= 2 }
-        wait(for: [expectation(for: predicate, evaluatedWith: nil)], timeout: 5)
+        waitUntil("game_open and game_close heard") { recorder.events.count >= 2 }
         XCTAssertEqual(recorder.types, ["game_open", "game_close"])
         XCTAssertEqual(recorder.events.first?.source, .game)
         XCTAssertEqual(recorder.events.first?.campaignId, "spring_wheel")
@@ -326,28 +449,16 @@ final class GamesTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(presented.last?.game).isClosed)
     }
 
-    /// Drain the identity stage and its main-thread completions.
-    private func drainIdentityQueue() {
-        let drained = expectation(description: "identity queue drained")
-        let queue = sdk.sessionQueue
-        DispatchQueue.global().async {
-            queue.waitUntilAllOperationsAreFinished()
-            DispatchQueue.main.async { drained.fulfill() }
-        }
-        wait(for: [drained], timeout: 5)
-    }
-
     func test_close_and_replacement_cancel_pending_identity_requests() {
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .game)
+        let recorder = listen(.game)
         var closed: [String] = []
-        sdk.sessionQueue.queue.isSuspended = true
+        requests.isSuspended = true
         Games.open("cancelled", sdk: sdk) { closed.append("cancelled") }
         Games.close()
         Games.open("replaced", sdk: sdk) { closed.append("replaced") }
         Games.open("latest", sdk: sdk) { closed.append("latest") }
         XCTAssertEqual(closed, ["cancelled", "replaced"])
-        sdk.sessionQueue.queue.isSuspended = false
+        requests.isSuspended = false
         drainIdentityQueue()
         XCTAssertEqual(presented.map { $0.game.bridge.code }, ["latest"])
         XCTAssertEqual(recorder.types, ["game_open"])
@@ -356,8 +467,7 @@ final class GamesTests: XCTestCase {
     }
 
     func test_close_and_replacement_cancel_pending_presenters() {
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .game)
+        let recorder = listen(.game)
         var completions: [(UIViewController?) -> Void] = []
         PersonalizationGames.awaitPresenter = { _, completion in completions.append(completion) }
         var closed: [String] = []
@@ -381,8 +491,7 @@ final class GamesTests: XCTestCase {
     }
 
     func test_missing_presenter_resumes_story_without_game_events() throws {
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .game)
+        let recorder = listen(.game)
         var completion: ((UIViewController?) -> Void)?
         PersonalizationGames.awaitPresenter = { _, reply in completion = reply }
         let slide = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel"]])
@@ -401,8 +510,7 @@ final class GamesTests: XCTestCase {
     }
 
     func test_open_event_waits_for_successful_presentation() {
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .game)
+        let recorder = listen(.game)
         var completion: ((Bool) -> Void)?
         PersonalizationGames.present = { [unowned self] game, presenter, reply in
             game.dismissAction = { _, done in done() }
@@ -427,12 +535,7 @@ final class GamesTests: XCTestCase {
     }
 
     func test_a_new_game_is_shown_once_the_closed_one_has_left_the_screen() {
-        var leaving: [() -> Void] = []
-        PersonalizationGames.present = { [unowned self] game, presenter, completion in
-            game.dismissAction = { _, done in leaving.append(done) }
-            self.presented.append((game, presenter))
-            completion(true)
-        }
+        presentLeavingOnRequest()
         var closed: [String] = []
         Games.open("first", sdk: sdk) { closed.append("first") }
         waitPresented(1)
@@ -440,24 +543,19 @@ final class GamesTests: XCTestCase {
         drainIdentityQueue()
         XCTAssertEqual(closed, ["first"])
         XCTAssertEqual(presented.map { $0.game.bridge.code }, ["first"], "not over the game that is leaving: UIKit would refuse")
-        XCTAssertEqual(leaving.count, 1)
-        leaving.first?()
+        XCTAssertEqual(dismissals.count, 1)
+        dismissals.first?()
         XCTAssertEqual(presented.map { $0.game.bridge.code }, ["first", "second"])
         XCTAssertTrue(Games.isOpen)
         XCTAssertTrue(PersonalizationGames.current === presented.last?.game)
         Games.close()
-        leaving.forEach { $0() }
+        dismissals.forEach { $0() }
         XCTAssertEqual(closed, ["first", "second"])
         XCTAssertNil(PersonalizationGames.leaving)
     }
 
     func test_a_game_closed_while_the_previous_one_leaves_is_not_shown() {
-        var leaving: [() -> Void] = []
-        PersonalizationGames.present = { [unowned self] game, presenter, completion in
-            game.dismissAction = { _, done in leaving.append(done) }
-            self.presented.append((game, presenter))
-            completion(true)
-        }
+        presentLeavingOnRequest()
         var closed: [String] = []
         Games.open("first", sdk: sdk) { closed.append("first") }
         waitPresented(1)
@@ -465,14 +563,13 @@ final class GamesTests: XCTestCase {
         drainIdentityQueue()
         Games.close()
         XCTAssertEqual(closed, ["first", "second"])
-        leaving.forEach { $0() }
+        dismissals.forEach { $0() }
         XCTAssertEqual(presented.map { $0.game.bridge.code }, ["first"])
         XCTAssertFalse(Games.isOpen)
     }
 
     func test_rejected_presentation_closes_once_without_game_events() {
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .game)
+        let recorder = listen(.game)
         PersonalizationGames.present = { _, _, completion in completion(false) }
         var closed = 0
         Games.open("rejected", sdk: sdk) { closed += 1 }
@@ -515,9 +612,7 @@ final class GamesTests: XCTestCase {
 
     func test_the_window_of_a_game_is_the_key_one_while_it_is_on_the_screen_and_goes_with_it() throws {
         let app = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        app.rootViewController = UIViewController()
-        app.makeKeyAndVisible()
-        defer { app.isHidden = true }
+        showWindow(app)
         let page = try XCTUnwrap(URL(string: "https://cdn.test/games/index.html"))
         let game = PersonalizationGameViewController(url: page, bridge: GameBridge(code: "spring_wheel", source: .sdk, sourceId: nil) { _, _ in })
         game.dismissAction = { _, done in done() }
@@ -534,29 +629,26 @@ final class GamesTests: XCTestCase {
         XCTAssertTrue(window.isHidden, "it takes no touches")
         XCTAssertNil(window.rootViewController, "nor holds the game")
         XCTAssertTrue(app.isKeyWindow, "the window of the app is the key one again")
+        try settleWebKit(of: game)
     }
 
     /// The "Game" button of a popup: the tap made the popup's window the key one, so the key root the
     /// game is opened from is the popup's controller; the popup then closes and takes its window away.
     /// The game is not inside that window: it stays until its cross and reports its close.
     func test_a_game_opened_from_a_popup_stays_when_the_popup_window_goes_and_closes_by_its_cross() throws {
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .game)
+        let recorder = listen(.game)
         presentInOwnWindowAsShown()
         PersonalizationGames.cdnHost = "cdn.test"
         let app = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        app.rootViewController = UIViewController()
-        app.makeKeyAndVisible()
-        defer { app.isHidden = true }
+        showWindow(app)
         let popup = PopupV3Window(frame: app.bounds)
         popup.windowLevel = PopupV3ViewController.windowLevel(try XCTUnwrap(PopupsTestDesigns.popup(9050)))
         let popupController = UIViewController()
-        popup.rootViewController = popupController
-        popup.makeKeyAndVisible()
+        showWindow(popup, root: popupController)
         PersonalizationGames.awaitPresenter = { _, completion in completion(popupController) }
 
         PersonalizationGames.open("mock_game", sdk: sdk, source: .popup, sourceId: "9050", apiHost: nil, from: nil, onClose: nil)
-        wait(for: [expectation(for: NSPredicate { _, _ in recorder.types.contains("game_open") }, evaluatedWith: nil)], timeout: 5)
+        waitUntil("game_open heard") { recorder.types.contains("game_open") }
         let game = try XCTUnwrap(PersonalizationGames.current)
         let window = try XCTUnwrap(game.gameWindow)
         XCTAssertFalse(window === popup, "not inside the window of the popup")
@@ -572,11 +664,12 @@ final class GamesTests: XCTestCase {
         XCTAssertTrue(game.presentingViewController === window.rootViewController)
 
         tapCross(of: game)
-        wait(for: [expectation(for: NSPredicate { _, _ in recorder.types.contains("game_close") }, evaluatedWith: nil)], timeout: 5)
+        waitUntil("game_close heard") { recorder.types.contains("game_close") }
         XCTAssertEqual(recorder.types, ["game_open", "game_close"])
         XCTAssertNil(game.gameWindow)
         XCTAssertTrue(window.isHidden)
         XCTAssertFalse(PersonalizationGames.isOnScreen)
+        try settleWebKit(of: game)
     }
 
     // MARK: - On the screen: popups v3 wait for the game
@@ -592,12 +685,7 @@ final class GamesTests: XCTestCase {
     }
 
     func test_a_game_is_on_the_screen_from_its_opening_until_it_has_left_and_then_says_so_once() {
-        var leaving: [() -> Void] = []
-        PersonalizationGames.present = { [unowned self] game, presenter, completion in
-            game.dismissAction = { _, done in leaving.append(done) }
-            self.presented.append((game, presenter))
-            completion(true)
-        }
+        presentLeavingOnRequest()
         countLeavings { left in
             XCTAssertFalse(PersonalizationGames.isOnScreen)
             Games.open("first", sdk: sdk)
@@ -605,14 +693,14 @@ final class GamesTests: XCTestCase {
             waitPresented(1)
             Games.open("second", sdk: sdk)
             drainIdentityQueue()
-            leaving.first?()
+            dismissals.first?()
             XCTAssertEqual(presented.count, 2)
             XCTAssertEqual(left(), 0, "the first game gave the screen to the second one")
             Games.close()
             XCTAssertFalse(Games.isOpen)
             XCTAssertTrue(PersonalizationGames.isOnScreen, "still leaving the screen")
             XCTAssertEqual(left(), 0)
-            leaving.forEach { $0() }
+            dismissals.forEach { $0() }
             XCTAssertFalse(PersonalizationGames.isOnScreen)
             XCTAssertEqual(left(), 1)
         }
@@ -639,24 +727,23 @@ final class GamesTests: XCTestCase {
     }
 
     /// Waits until no game is on the screen any more.
-    private func waitOffTheScreen() {
-        wait(for: [expectation(for: NSPredicate { _, _ in !PersonalizationGames.isOnScreen }, evaluatedWith: nil)], timeout: 5)
+    private func waitOffTheScreen(file: StaticString = #filePath, line: UInt = #line) {
+        waitUntil("off the screen", file: file, line: line) { !PersonalizationGames.isOnScreen }
     }
 
     func test_a_game_that_gets_no_device_id_in_time_is_not_opened_and_leaves_the_screen_to_popups() {
         PersonalizationGames.deviceIdTimeout = 0.3
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .game)
+        let recorder = listen(.game)
         var closed = 0
         // The SDK is initializing: its request queue does not let the identity stage start at all.
-        sdk.sessionQueue.queue.isSuspended = true
+        requests.isSuspended = true
         countLeavings { left in
             Games.open("no_did", sdk: sdk) { closed += 1 }
             XCTAssertTrue(PersonalizationGames.isOnScreen, "opening")
             waitOffTheScreen()
             XCTAssertEqual(left(), 1, "the held popups come")
             XCTAssertEqual(closed, 1)
-            sdk.sessionQueue.queue.isSuspended = false
+            requests.isSuspended = false
             drainIdentityQueue()
             XCTAssertTrue(presented.isEmpty, "the device id that comes later opens nothing")
             XCTAssertFalse(Games.isOpen)
@@ -681,15 +768,20 @@ final class GamesTests: XCTestCase {
     }
 
     func test_a_device_id_that_comes_in_time_opens_the_game_and_the_limit_does_not_close_it() throws {
-        PersonalizationGames.deviceIdTimeout = 0.6
+        // The limit leaves a loaded machine room to start the identity stage before it.
+        let limit: TimeInterval = 2
+        PersonalizationGames.deviceIdTimeout = limit
         sdk.deviceId = ""
-        let fake = sdk!
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { fake.deviceId = "late-device-id" }
         var closed = 0
+        let opened = Date()
         Games.open("late_did", sdk: sdk) { closed += 1 }
+        // The did comes while the identity stage waits for it, as when the SDK's `/init` answers.
+        waitUntil("the identity stage waiting") { requests.operations.contains { $0.isExecuting } }
+        sdk.deviceId = "late-device-id"
         waitPresented(1)
         XCTAssertEqual(query(try XCTUnwrap(presented.first?.game).url)["did"], "late-device-id")
-        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        // The limit passes with the game on the screen.
+        RunLoop.main.run(until: opened.addingTimeInterval(limit + 0.5))
         XCTAssertTrue(Games.isOpen)
         XCTAssertEqual(closed, 0)
     }
@@ -716,8 +808,7 @@ final class GamesTests: XCTestCase {
     func test_a_game_button_pauses_the_player_opens_the_game_and_the_player_goes_on() throws {
         let slide = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel", "link": "https://shop.test/game"]])
         let story = PersonalizationStory(id: "40", name: "Spring", slides: [slide])
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .stories)
+        let recorder = listen(.stories)
         let session = StoriesSession(sdk: sdk, code: "block", v3Domain: "app.test")
         var opened: [URL] = []
         session.openURL = { opened.append($0) }
@@ -744,8 +835,7 @@ final class GamesTests: XCTestCase {
     func test_a_game_button_that_opens_no_game_works_as_its_link() throws {
         let slide = try storySlide([["type": "button", "title": "Play", "action": "game", "game_code": "spring_wheel", "link": "https://shop.test/game"]])
         let story = PersonalizationStory(id: "40", name: "Spring", slides: [slide])
-        let recorder = StoriesEventRecorder()
-        sdk.addEventListener(recorder, source: .stories)
+        let recorder = listen(.stories)
         let session = StoriesSession(sdk: sdk, code: "block", v3Domain: "app.test")
         var opened: [URL] = []
         session.openURL = { opened.append($0) }

@@ -18,7 +18,7 @@ final class StoriesFakeSDK: PersonalizationSDK {
     var userSeance: String = "fake-seance"
     var segment: String = "A"
     var storiesCode: String?
-    let sessionQueue: SessionQueue = SessionQueue.manager
+    let sessionQueue: SessionQueue
     var parentViewController: UIViewController?
     var urlSession: URLSession = .shared
     var popupPresentationDelegate: PopupPresentationDelegate?
@@ -108,8 +108,11 @@ final class StoriesFakeSDK: PersonalizationSDK {
     private(set) var receivedTracks: [(type: String, code: String)] = []
     private(set) var clickedTracks: [(type: String, code: String)] = []
 
-    init(shopId: String = "fake-shop") {
+    /// `sessionQueue` — the request queue; by default the one the whole process shares, as before. A
+    /// test that suspends it or waits for it to drain gives the fake a queue of its own.
+    init(shopId: String = "fake-shop", sessionQueue: SessionQueue = .manager) {
         self.shopId = shopId
+        self.sessionQueue = sessionQueue
     }
 
     func postRequest(path: String, params: [String: Any], completion: @escaping (Result<[String: Any], SdkError>) -> Void) {}
