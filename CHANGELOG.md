@@ -14,12 +14,12 @@
 
 ### Behaviour changes
 
-* The search agent (`search.agentDialog`, `search.agent`) reads the server's common API v3 answer, `{"status": "success", "payload": {…}}`; an answer without `payload`, with a `status` other than `success` (a `fail` that came with a 2xx code) or without a body — `agentDialog` used to read it as a dialog without sessions — is `decoding`, as on Android. The SDK needs the server of the same release.
 * A popup whose position is missing or not one of `centered`, `fixed_bottom`, `top` is shown fullscreen, as on Android; it used to come out centred. Every way of closing it reports the dismissal once.
 
 ### Fixes
 
 * Stories: the loaded list is handed to the collection view on the main queue, which closes a crash (`Index out of range`) when the placeholder row outlived a shorter or empty list.
+* The search agent (`search.agentDialog`, `search.agent`) now reads the server's answer: the server sends the common API v3 answer `{"status": "success", "payload": {…}}`, which the released versions did not read. An answer without `payload`, with a `status` other than `success` (a `fail` that came with a 2xx code) or without a body — `agentDialog` used to read it as a dialog without sessions — is `decoding`, as on Android.
 
 ### Deprecations
 
