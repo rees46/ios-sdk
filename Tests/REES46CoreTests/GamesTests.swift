@@ -11,9 +11,10 @@
 //  There the first start of CoreMotion and of WebKit's processes took up to minutes: the main thread
 //  waited in them, and while WebKit started, no work off the main thread got a thread at all — the
 //  identity stage of `Games.open`, a predicate expectation, a global queue. So the waits here run
-//  the main run loop until a state holds, looking at the state before the clock; those services
-//  start outside the waits of the tests; and nothing of a test — a game, a request, a window, a
-//  listener — is left for the next one.
+//  the main run loop until a state holds, looking at the state before the clock; CoreMotion starts
+//  before the tests; a test that starts WebKit waits out the stall in its tearDown; and nothing of a
+//  test — a game, a request, a window, a listener — is left for the next one. Nothing here waits on
+//  WebKit's own processes: on the CI the first page process was seen to hang for good.
 //
 
 import XCTest
@@ -24,7 +25,8 @@ final class GamesTests: XCTestCase {
 
     /// The most a wait for a state of the games takes; on a healthy machine it is met at once.
     private static let patience: TimeInterval = 120
-    /// The most a first start of WebKit's processes may take on a simulator booted just before.
+    /// The most the first start of WebKit's processes may hold the worker threads on a simulator
+    /// booted just before (2.5 minutes were seen).
     private static let coldStart: TimeInterval = 300
 
     private var sdk: StoriesFakeSDK!
@@ -138,16 +140,6 @@ final class GamesTests: XCTestCase {
         var drained = false
         requests.addBarrierBlock { DispatchQueue.main.async { drained = true } }
         waitUntil("the identity stage drained", file: file, line: line) { drained }
-    }
-
-    /// The page of `game` answers a script: WebKit's processes have started. On the CI their first
-    /// start took minutes; waited out in the test that started them (with the worker threads it held,
-    /// in tearDown), it takes nothing from the tests after.
-    private func settleWebKit(of game: PersonalizationGameViewController, file: StaticString = #filePath, line: UInt = #line) throws {
-        let web = try XCTUnwrap(game.webView, file: file, line: line)
-        var answered = false
-        web.evaluateJavaScript("1") { _, _ in answered = true }
-        waitUntil("an answer of the page", timeout: Self.coldStart, file: file, line: line) { answered }
     }
 
     /// A recorder of the events of `source`, until tearDown.
@@ -391,7 +383,6 @@ final class GamesTests: XCTestCase {
         XCTAssertEqual(dismissed, 1)
         XCTAssertEqual(closed, 1)
         XCTAssertEqual(events, ["game_open", "game_close"])
-        try settleWebKit(of: game)
     }
 
     // MARK: - Games.open
@@ -629,7 +620,6 @@ final class GamesTests: XCTestCase {
         XCTAssertTrue(window.isHidden, "it takes no touches")
         XCTAssertNil(window.rootViewController, "nor holds the game")
         XCTAssertTrue(app.isKeyWindow, "the window of the app is the key one again")
-        try settleWebKit(of: game)
     }
 
     /// The "Game" button of a popup: the tap made the popup's window the key one, so the key root the
@@ -669,7 +659,6 @@ final class GamesTests: XCTestCase {
         XCTAssertNil(game.gameWindow)
         XCTAssertTrue(window.isHidden)
         XCTAssertFalse(PersonalizationGames.isOnScreen)
-        try settleWebKit(of: game)
     }
 
     // MARK: - On the screen: popups v3 wait for the game
