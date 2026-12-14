@@ -363,9 +363,9 @@ struct StoriesApiV3 {
     }
 
     /// `did` SDK. До конца первой инициализации его нет — ждём в очереди сессии, не дольше
-    /// `deviceIdTimeout`; не дождались — `nil`.
-    static func awaitDeviceId(_ sdk: PersonalizationSDK) -> String? {
-        let deadline = Date().addingTimeInterval(deviceIdTimeout)
+    /// `deviceIdTimeout` (или до `deadline`); не дождались — `nil`.
+    static func awaitDeviceId(_ sdk: PersonalizationSDK, until deadline: Date? = nil) -> String? {
+        let deadline = deadline ?? Date().addingTimeInterval(deviceIdTimeout)
         while sdk.deviceId.isEmpty {
             guard Date() < deadline else { return nil }
             Thread.sleep(forTimeInterval: 0.2)

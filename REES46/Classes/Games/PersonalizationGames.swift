@@ -47,7 +47,8 @@ public enum PersonalizationGames {
     /// - Parameters:
     ///   - sdk: инстанс SDK; `nil` — по `shopId` (единственный зарегистрированный).
     ///   - presenter: на сцене какого экрана показать; `nil` — верхний экран приложения.
-    ///   - onClose: игра закрыта (крестиком игры, `close` страницы, `close()`).
+    ///   - onClose: игра закрыта (крестиком игры, `close` страницы, `close()`) или так и не открылась:
+    ///     нет `did` посетителя за 15 с (SDK ещё инициализируется) или экрана, откуда показать.
     /// - Returns: `false` — пустой код или нет инстанса SDK; игра не открывается.
     @discardableResult
     public static func open(
@@ -94,9 +95,17 @@ public enum PersonalizationGames {
         guard !isOnScreen else { return }
         NotificationCenter.default.post(name: .personalizationGameLeftScreen, object: nil)
     }
+
+    /// Сколько открытие ждёт `did` посетителя — вместе с очередью запросов SDK, которая до ответа
+    /// `/init` закрыта, — как во Flutter. Не дождались — игра не открывается, и попапы v3 больше её
+    /// не ждут. Экран, откуда показать, ждём потом, со своим пределом (`awaitPresenter`).
+    static var deviceIdTimeout: TimeInterval = 15
+
     /// Ожидающее открытие (личность посетителя или presenter); только на главном потоке.
     private final class OpenRequest {
         var onClose: (() -> Void)?
+        /// `did` получен: дальше ждём экран.
+        var identified = false
 
         init(_ onClose: (() -> Void)?) { self.onClose = onClose }
 
@@ -139,6 +148,12 @@ public enum PersonalizationGames {
         leftScreenIfGone()
     }
 
+    private static func noDeviceId(_ request: OpenRequest) {
+        guard pending === request, !request.identified else { return }
+        SdkLogger.area(.ui, .warning, "Games: no device id in \(Int(deviceIdTimeout)) s, the game is not opened")
+        fail(request)
+    }
+
     /// Игра из сторис, попапа или кода: страница с личностью посетителя после `did`.
     @discardableResult
     static func open(
@@ -163,11 +178,17 @@ public enum PersonalizationGames {
             current?.close()
             previous?.finish()
             guard pending === request else { return }
+            let timeout = deviceIdTimeout
+            let deadline = Date().addingTimeInterval(timeout)
+            // Пока SDK инициализируется, операция ждёт в закрытой очереди и может не начаться вовсе.
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { noDeviceId(request) }
             sdk.sessionQueue.addOperation {
-                let did = StoriesApiV3.awaitDeviceId(sdk) ?? ""
+                let did = StoriesApiV3.awaitDeviceId(sdk, until: deadline)
                 let sid = sdk.sessionIdForRequest()
                 MainThread.run {
                     guard pending === request else { return }
+                    guard let did else { return noDeviceId(request) }
+                    request.identified = true
                     guard let url = GamePage.url(
                         cdn: cdn, shopId: sdk.shopId, did: did, sid: sid, code: code, api: api,
                         source: source, sourceId: sourceId, testMode: testMode, lang: GamePage.language

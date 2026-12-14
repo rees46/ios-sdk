@@ -43,6 +43,8 @@ final class GamesTests: XCTestCase {
         PersonalizationGames.present = savedPresent
         PersonalizationGames.apiHost = nil
         PersonalizationGames.cdnHost = nil
+        PersonalizationGames.deviceIdTimeout = 15
+        sdk.sessionQueue.queue.isSuspended = false
         stub.restore()
         sdk = nil
         super.tearDown()
@@ -634,6 +636,62 @@ final class GamesTests: XCTestCase {
             Games.close()
             XCTAssertEqual(left(), 2, "nothing was on the screen")
         }
+    }
+
+    /// Waits until no game is on the screen any more.
+    private func waitOffTheScreen() {
+        wait(for: [expectation(for: NSPredicate { _, _ in !PersonalizationGames.isOnScreen }, evaluatedWith: nil)], timeout: 5)
+    }
+
+    func test_a_game_that_gets_no_device_id_in_time_is_not_opened_and_leaves_the_screen_to_popups() {
+        PersonalizationGames.deviceIdTimeout = 0.3
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .game)
+        var closed = 0
+        // The SDK is initializing: its request queue does not let the identity stage start at all.
+        sdk.sessionQueue.queue.isSuspended = true
+        countLeavings { left in
+            Games.open("no_did", sdk: sdk) { closed += 1 }
+            XCTAssertTrue(PersonalizationGames.isOnScreen, "opening")
+            waitOffTheScreen()
+            XCTAssertEqual(left(), 1, "the held popups come")
+            XCTAssertEqual(closed, 1)
+            sdk.sessionQueue.queue.isSuspended = false
+            drainIdentityQueue()
+            XCTAssertTrue(presented.isEmpty, "the device id that comes later opens nothing")
+            XCTAssertFalse(Games.isOpen)
+            XCTAssertTrue(recorder.types.isEmpty)
+            XCTAssertEqual(closed, 1)
+            XCTAssertEqual(left(), 1)
+        }
+    }
+
+    func test_a_game_is_not_opened_without_a_device_id() {
+        PersonalizationGames.deviceIdTimeout = 0.3
+        sdk.deviceId = ""
+        var closed = 0
+        countLeavings { left in
+            Games.open("no_did", sdk: sdk) { closed += 1 }
+            waitOffTheScreen()
+            drainIdentityQueue()
+            XCTAssertEqual(left(), 1)
+            XCTAssertEqual(closed, 1)
+            XCTAssertTrue(presented.isEmpty, "not with an empty did")
+        }
+    }
+
+    func test_a_device_id_that_comes_in_time_opens_the_game_and_the_limit_does_not_close_it() throws {
+        PersonalizationGames.deviceIdTimeout = 0.6
+        sdk.deviceId = ""
+        let fake = sdk!
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { fake.deviceId = "late-device-id" }
+        var closed = 0
+        Games.open("late_did", sdk: sdk) { closed += 1 }
+        waitPresented(1)
+        XCTAssertEqual(query(try XCTUnwrap(presented.first?.game).url)["did"], "late-device-id")
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        XCTAssertTrue(Games.isOpen)
+        XCTAssertEqual(closed, 0)
     }
 
     // MARK: - The "Game" button of a story slide
