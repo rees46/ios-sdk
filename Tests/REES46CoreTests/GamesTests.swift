@@ -481,6 +481,65 @@ final class GamesTests: XCTestCase {
         XCTAssertTrue(recorder.types.isEmpty)
     }
 
+    // MARK: - On the screen: popups v3 wait for the game
+
+    /// Times the games said they have left the screen, while `body` runs.
+    private func countLeavings(_ body: (_ left: () -> Int) throws -> Void) rethrows {
+        var left = 0
+        let observer = NotificationCenter.default.addObserver(forName: .personalizationGameLeftScreen, object: nil, queue: nil) { _ in
+            left += 1
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        try body { left }
+    }
+
+    func test_a_game_is_on_the_screen_from_its_opening_until_it_has_left_and_then_says_so_once() {
+        var leaving: [() -> Void] = []
+        PersonalizationGames.present = { [unowned self] game, presenter, completion in
+            game.dismissAction = { _, done in leaving.append(done) }
+            self.presented.append((game, presenter))
+            completion(true)
+        }
+        countLeavings { left in
+            XCTAssertFalse(PersonalizationGames.isOnScreen)
+            Games.open("first", sdk: sdk)
+            XCTAssertTrue(PersonalizationGames.isOnScreen, "opening: no popup takes the screen meanwhile")
+            waitPresented(1)
+            Games.open("second", sdk: sdk)
+            drainIdentityQueue()
+            leaving.first?()
+            XCTAssertEqual(presented.count, 2)
+            XCTAssertEqual(left(), 0, "the first game gave the screen to the second one")
+            Games.close()
+            XCTAssertFalse(Games.isOpen)
+            XCTAssertTrue(PersonalizationGames.isOnScreen, "still leaving the screen")
+            XCTAssertEqual(left(), 0)
+            leaving.forEach { $0() }
+            XCTAssertFalse(PersonalizationGames.isOnScreen)
+            XCTAssertEqual(left(), 1)
+        }
+    }
+
+    func test_a_game_that_does_not_open_leaves_the_screen_to_popups() {
+        var completion: ((UIViewController?) -> Void)?
+        PersonalizationGames.awaitPresenter = { _, reply in completion = reply }
+        countLeavings { left in
+            Games.open("no_presenter", sdk: sdk)
+            drainIdentityQueue()
+            XCTAssertTrue(PersonalizationGames.isOnScreen)
+            completion?(nil)
+            XCTAssertFalse(PersonalizationGames.isOnScreen)
+            XCTAssertEqual(left(), 1)
+            Games.open("cancelled", sdk: sdk)
+            Games.close()
+            XCTAssertFalse(PersonalizationGames.isOnScreen)
+            XCTAssertEqual(left(), 2)
+            drainIdentityQueue()
+            Games.close()
+            XCTAssertEqual(left(), 2, "nothing was on the screen")
+        }
+    }
+
     // MARK: - The "Game" button of a story slide
 
     private func storySlide(_ elements: [[String: Any]], v3: Bool = true) throws -> PersonalizationStorySlide {

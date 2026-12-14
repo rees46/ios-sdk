@@ -22,6 +22,12 @@ import Foundation
 // (`PersonalizationBannerGroupView`) — `banners(group:)`, с частотой и лимитами на устройстве, без
 // экранов и конкуренции окон.
 //
+// Пока игра (`PersonalizationGames`) на экране — открывается, открыта или ещё уходит, — попапы в
+// своих окнах не показываются: ни по триггерам, ни ручные. Они ждут её ухода и показываются, если
+// ещё подходят (тот же экран, передний план, частота и лимиты); `show` уходит в момент показа. Веб
+// так не делает — это отличие мобильных: окно попапа встало бы над игрой или под ней. Встроенные
+// баннеры — часть экрана приложения, их это не касается.
+//
 // Список живёт `ttl` ответа (300 с, 60 с у ленты с общими лимитами показов): по его истечении на
 // переднем плане — запрос заново. Картинки попапов, которые могут показаться, грузятся заранее, а
 // показ ждёт их не дольше 3 с (`PopupsV3Preload`).
@@ -96,6 +102,8 @@ final class PopupsV3Engine {
     }
     /// Показывать ли попапы самим (`enableAutoPopupPresentation` SDK); ручной показ — всегда.
     var autoPresentation: () -> Bool = { true }
+    /// Игра на экране (`PersonalizationGames.isOnScreen`): попапы ждут её ухода (`gameLeftScreen`).
+    var gameOnScreen: () -> Bool = { false }
     /// Событие попапа ушло на сервер — слушателям событий SDK (`popup`): id, событие, канал.
     var onEvent: (Int, String, String?) -> Void = { _, _, _ in }
 
@@ -125,6 +133,8 @@ final class PopupsV3Engine {
     private(set) var isForeground = true
     private var timers: [Int: PopupsV3Timer] = [:]
     private(set) var queue: [Int] = []
+    /// Отложенные на время игры, по порядку; ручные — со своим попапом (их нет в списке).
+    private(set) var heldForGame: [(popup: PopupV3, manual: Bool)] = []
     private var showing = Set<Int>()
     private var listCache = PopupsV3ListCache()
     private var loading = false
@@ -227,6 +237,7 @@ final class PopupsV3Engine {
             armed.remove(id)
         }
         queue.removeAll { !ids.contains($0) }
+        heldForGame.removeAll { !$0.manual && !ids.contains($0.popup.id) }
         popups = next
         PopupsV3Log.log("\(next.count) popup(s) armed, \(list.count - next.count) manual or inline")
         // Сначала — загрузка заранее: показ, сработавший сразу, лишь поднимет её приоритет.
@@ -269,6 +280,11 @@ final class PopupsV3Engine {
         screenOpenedAt = clock.now
         frequency.newScreen()
         cancelTimers()
+        // Отложенные на время игры — для экрана, с которого ушли; триггеры нового сработают ниже.
+        if !heldForGame.isEmpty {
+            PopupsV3Log.log("\(heldForGame.count) popup(s) held for a game dropped: the screen changed")
+            heldForGame.removeAll()
+        }
         guard started else { return }
         PopupsV3Log.log("screen \(name)")
         for popup in popups {
@@ -394,6 +410,7 @@ final class PopupsV3Engine {
                 return
             }
         }
+        guard !gameOnScreen() else { return holdForGame(popup, manual: manual) }
         let slot = presenter.canOpen(popup)
         guard slot.ok else {
             PopupsV3Log.log("popup \(id) postponed: \(slot.reason ?? "")")
@@ -471,6 +488,11 @@ final class PopupsV3Engine {
                 PopupsV3Log.log("popup \(id) skipped: screen \(currentScreen ?? "nil") is not in its target screens")
                 return
             }
+        }
+        // Пока ждали картинки и промокод, могла открыться игра.
+        guard !gameOnScreen() else {
+            showing.remove(id)
+            return holdForGame(popup, manual: manual)
         }
         // Пока ждали промокод, могла открыться другая модалка.
         let slot = presenter.canOpen(popup)
@@ -622,6 +644,30 @@ final class PopupsV3Engine {
 
     private func enqueue(_ id: Int) {
         if !queue.contains(id) { queue.append(id) }
+    }
+
+    private func holdForGame(_ popup: PopupV3, manual: Bool) {
+        PopupsV3Log.log("popup \(popup.id) postponed: a game is on the screen")
+        guard !heldForGame.contains(where: { $0.popup.id == popup.id }) else { return }
+        heldForGame.append((popup, manual))
+    }
+
+    /// Игра ушла с экрана: отложенные на её время — по порядку, если ещё подходят. Экран за игру
+    /// сменился — их уже нет (`screenOpened`); приложение в фоне — не показываются.
+    func gameLeftScreen() {
+        guard !heldForGame.isEmpty, !gameOnScreen() else { return }
+        let held = heldForGame
+        heldForGame.removeAll()
+        guard isForeground else {
+            PopupsV3Log.log("\(held.count) popup(s) held for a game skipped: the app is in the background")
+            return
+        }
+        for item in held {
+            // Попап по триггеру — из текущего списка: его могли обновить или снять.
+            let popup = item.manual ? item.popup : popups.first { $0.id == item.popup.id }
+            guard let popup else { continue }
+            show(popup, manual: item.manual)
+        }
     }
 
     /// Слот освободился (закрыт попап, в том числе старый): очередь — по порядку, если частота

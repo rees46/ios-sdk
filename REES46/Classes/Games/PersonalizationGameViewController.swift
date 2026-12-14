@@ -282,6 +282,7 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
         let blocks = afterDismissal
         afterDismissal = []
         blocks.forEach { $0() }
+        PersonalizationGames.leftScreenIfGone()
     }
 
     private func share(text: String, url: URL?) {

@@ -73,7 +73,7 @@ public final class PersonalizationPopups {
         onMain { $0.engine.screenOpened(name) }
     }
 
-    /// Ручной показ попапа по id: без триггера, экранов и частоты.
+    /// Ручной показ попапа по id: без триггера, экранов и частоты. Пока на экране игра — после неё.
     public func show(id: Int) {
         onMain { $0.engine.show(id: id) }
     }
@@ -141,6 +141,7 @@ public final class PersonalizationPopups {
             sid: { (sdkObject as? PersonalizationSDK)?.currentSessionId ?? "" }
         )
         engine.autoPresentation = { (sdkObject as? PersonalizationSDK)?.enableAutoPopupPresentation ?? true }
+        engine.gameOnScreen = { PersonalizationGames.isOnScreen }
         engine.onEvent = { id, event, channel in
             (sdkObject as? PersonalizationSDK)?.sdkEvents.emitPopup(event, popupId: id, channel: channel)
         }
@@ -162,6 +163,9 @@ public final class PersonalizationPopups {
             },
             center.addObserver(forName: .personalizationPopupsV3SlotFreed, object: nil, queue: .main) { [weak engine] _ in
                 engine?.processQueue()
+            },
+            center.addObserver(forName: .personalizationGameLeftScreen, object: nil, queue: .main) { [weak engine] _ in
+                engine?.gameLeftScreen()
             }
         ]
         return engine

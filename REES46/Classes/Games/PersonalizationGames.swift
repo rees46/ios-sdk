@@ -73,6 +73,7 @@ public enum PersonalizationGames {
             pending = nil
             current?.close()
             request?.finish()
+            if request != nil { leftScreenIfGone() }
         }
     }
 
@@ -82,6 +83,16 @@ public enum PersonalizationGames {
     static weak var current: PersonalizationGameViewController?
     /// Закрытая игра, которая ещё уходит с экрана: новую показываем после неё.
     static weak var leaving: PersonalizationGameViewController?
+
+    /// Игра на экране: открывается, открыта или закрытая ещё уходит с экрана. Пока она есть, попапы
+    /// v3 поверх приложения не показываются (`PopupsV3Engine`). На главном потоке.
+    static var isOnScreen: Bool { pending != nil || current != nil || leaving != nil }
+
+    /// Игры на экране не осталось: попапы v3, отложенные на её время, показываются. На главном потоке.
+    static func leftScreenIfGone() {
+        guard !isOnScreen else { return }
+        NotificationCenter.default.post(name: .personalizationGameLeftScreen, object: nil)
+    }
     /// Ожидающее открытие (личность посетителя или presenter); только на главном потоке.
     private final class OpenRequest {
         var onClose: (() -> Void)?
@@ -122,6 +133,7 @@ public enum PersonalizationGames {
         guard pending === request else { return }
         pending = nil
         request.finish()
+        leftScreenIfGone()
     }
 
     /// Игра из сторис, попапа или кода: страница с личностью посетителя после `did`.
@@ -205,6 +217,11 @@ public enum PersonalizationGames {
 
 /// Короткое имя, как в документации мобильных SDK: `Games.open(code)`.
 public typealias Games = PersonalizationGames
+
+extension Notification.Name {
+    /// Игра ушла с экрана, новой нет: попапы v3 всех инстансов показывают отложенное на её время.
+    static let personalizationGameLeftScreen = Notification.Name("PersonalizationGameLeftScreen")
+}
 
 /// Адрес страницы игры.
 enum GamePage {
