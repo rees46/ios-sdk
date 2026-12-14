@@ -176,6 +176,14 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
     /// Дольше ухода с экрана не ждём: UIKit не зовёт `completion`, если отказался закрывать.
     static var dismissalWait: TimeInterval = 2
 
+    /// Уровень своего окна игры — выше окон попапов v3 (баннер normal + 1, модалка и боттомшит + 2,
+    /// тост + 3): попапы, открытые до игры, остаются под ней и не закрываются.
+    static let windowLevel = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 4)
+    /// Своё окно игры, пока она на экране; когда игра ушла, оно снимается.
+    private(set) var gameWindow: UIWindow?
+    /// Ключевое окно до игры: им снова становится, когда игра ушла.
+    private weak var previousKeyWindow: UIWindow?
+
     init(url: URL, bridge: GameBridge) {
         self.url = url
         self.bridge = bridge
@@ -275,9 +283,52 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
         if isDismissing { afterDismissal.append(block) } else { block() }
     }
 
+    /// Показать игру в своём окне над окнами попапов, на сцене окна `anchor` (экран приложения).
+    /// Окно ключевое, пока игра на экране: ввод в странице и VoiceOver — у игры. Статус-бар — как у
+    /// `host`, экрана под игрой. `completion(false)` — UIKit игру не показал.
+    func presentInOwnWindow(over anchor: UIWindow, statusBarFrom host: UIViewController?, completion: @escaping (Bool) -> Void) {
+        let window = anchor.windowScene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: anchor.bounds)
+        window.frame = anchor.bounds
+        window.windowLevel = Self.windowLevel
+        window.backgroundColor = .clear
+        window.overrideUserInterfaceStyle = anchor.overrideUserInterfaceStyle
+        let root = GameWindowRoot(statusBarFrom: host)
+        window.rootViewController = root
+        previousKeyWindow = anchor.windowScene?.windows.first(where: \.isKeyWindow) ?? anchor
+        gameWindow = window
+        window.makeKeyAndVisible()
+        var answered = false
+        root.present(self, animated: true) { [weak self] in
+            guard !answered else { return }
+            answered = true
+            completion(self?.presentingViewController != nil)
+        }
+        // UIKit не вызывает completion, если отказался показывать контроллер.
+        if presentingViewController == nil, !answered {
+            answered = true
+            completion(false)
+        }
+    }
+
+    /// Игра ушла с экрана: окно снимается (касаний больше не берёт), ключевым — окно до игры или,
+    /// если его уже нет, видимое окно приложения.
+    private func releaseWindow() {
+        guard let window = gameWindow else { return }
+        gameWindow = nil
+        let wasKey = window.isKeyWindow
+        window.isHidden = true
+        window.rootViewController = nil
+        guard wasKey else { return }
+        let previous = previousKeyWindow.flatMap { $0.isHidden ? nil : $0 }
+            ?? window.windowScene?.windows.first { !$0.isHidden && $0.windowLevel == .normal }
+        previous?.makeKey()
+    }
+
     private func dismissed() {
         guard isDismissing else { return }
         isDismissing = false
+        // Сначала окно: попапы, ждавшие игру, ищут экран по ключевому окну.
+        releaseWindow()
         if PersonalizationGames.leaving === self { PersonalizationGames.leaving = nil }
         let blocks = afterDismissal
         afterDismissal = []
@@ -325,6 +376,29 @@ final class PersonalizationGameViewController: UIViewController, WKScriptMessage
         }
         decisionHandler(.cancel)
     }
+}
+
+/// Корень окна игры: прозрачный, игра показывается от него; статус-бар — как у экрана под игрой.
+private final class GameWindowRoot: UIViewController {
+    private weak var host: UIViewController?
+
+    init(statusBarFrom host: UIViewController?) {
+        self.host = host
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func loadView() {
+        let view = UIView()
+        view.backgroundColor = .clear
+        self.view = view
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { host?.preferredStatusBarStyle ?? .default }
+    override var prefersStatusBarHidden: Bool { host?.prefersStatusBarHidden ?? false }
 }
 
 /// Слабая ссылка на получателя сообщений страницы.

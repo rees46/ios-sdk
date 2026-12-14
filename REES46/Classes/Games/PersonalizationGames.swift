@@ -1,7 +1,8 @@
 import UIKit
 
 // Игры (DEV-4889, мобильная часть DEV-4968): игра — HTML5-страница на CDN, SDK открывает её во весь
-// экран в WKWebView и даёт ей возможности устройства. Настройки, попытку и приз страница получает
+// экран в WKWebView и даёт ей возможности устройства. Игра — в своём окне над окнами попапов v3:
+// попапы, открытые до неё, остаются под игрой; новые ждут, пока она не уйдёт (`PopupsV3Engine`). Настройки, попытку и приз страница получает
 // с сервера сама. Эталон — контейнер веба (`v3/src/games/container.ts`, `protocol.ts`).
 //
 //   https://{cdn}/games/index.html#shop_id=…&did=…&sid=…&code=…&api=https://{хост ЛК}
@@ -45,7 +46,7 @@ public enum PersonalizationGames {
     ///
     /// - Parameters:
     ///   - sdk: инстанс SDK; `nil` — по `shopId` (единственный зарегистрированный).
-    ///   - presenter: от кого показывать; `nil` — верхний экран приложения.
+    ///   - presenter: на сцене какого экрана показать; `nil` — верхний экран приложения.
     ///   - onClose: игра закрыта (крестиком игры, `close` страницы, `close()`).
     /// - Returns: `false` — пустой код или нет инстанса SDK; игра не открывается.
     @discardableResult
@@ -113,14 +114,16 @@ public enum PersonalizationGames {
         let deadline = Date().addingTimeInterval(PersonalizationStories.loadTimeout)
         PersonalizationStories.awaitPresenter(presenter, until: deadline, completion)
     }
+    /// Игра — в своём окне над окнами попапов v3, на сцене экрана `host`. Никогда — внутри окна
+    /// попапа: после касания его кнопки «Игра» ключевое окно — окно попапа, и `host` — его контроллер,
+    /// а попап тут же закрывается и снимает своё окно. Своё окно игры этого не замечает.
     static var present: (PersonalizationGameViewController, UIViewController, @escaping (Bool) -> Void) -> Void = { game, host, completion in
         let top = host.personalizationTopmost
-        guard top.viewIfLoaded?.window != nil else { return completion(false) }
-        top.present(game, animated: true) {
-            completion(game.presentingViewController != nil)
-        }
-        // UIKit не вызывает completion, если отказался показывать контроллер.
-        if game.presentingViewController == nil { completion(false) }
+        guard let anchor = top.viewIfLoaded?.window else { return completion(false) }
+        // Статус-бар — у экрана приложения, а не у окна попапа, которое вот-вот уйдёт.
+        let screen = anchor.windowLevel == .normal ? top
+            : anchor.windowScene?.windows.first { !$0.isHidden && $0.windowLevel == .normal }?.rootViewController?.personalizationTopmost ?? top
+        game.presentInOwnWindow(over: anchor, statusBarFrom: screen, completion: completion)
     }
 
     /// `block` — когда закрытая игра ушла с экрана; сразу, если уходящей нет.

@@ -481,6 +481,102 @@ final class GamesTests: XCTestCase {
         XCTAssertTrue(recorder.types.isEmpty)
     }
 
+    // MARK: - The window of the game: above the popups
+
+    func test_the_window_of_a_game_is_above_the_windows_of_popups() throws {
+        let popups = try ["banner", "modal", "fullscreen", "bottom_sheet", "toast"].map { layout in
+            try XCTUnwrap(PopupsTestDesigns.popup(1, ["layout": layout, "placement": layout == "toast" ? "top" : "center"]))
+        }
+        for popup in popups {
+            XCTAssertGreaterThan(PersonalizationGameViewController.windowLevel, PopupV3ViewController.windowLevel(popup), "\(popup.layout)")
+        }
+    }
+
+    /// A test process has no window scene, and UIKit does not finish a presentation there: the game
+    /// is answered as shown by hand and leaves the screen at once, as UIKit's dismissal would.
+    private func presentInOwnWindowAsShown() {
+        let own = savedPresent!
+        PersonalizationGames.present = { game, host, completion in
+            game.dismissAction = { _, done in done() }
+            own(game, host) { _ in }
+            completion(true)
+        }
+    }
+
+    /// The cross of the game, as a tap on it calls it.
+    private func tapCross(of game: PersonalizationGameViewController) {
+        game.loadViewIfNeeded()
+        for action in game.closeButton.actions(forTarget: game, forControlEvent: .touchUpInside) ?? [] {
+            _ = game.perform(NSSelectorFromString(action))
+        }
+    }
+
+    func test_the_window_of_a_game_is_the_key_one_while_it_is_on_the_screen_and_goes_with_it() throws {
+        let app = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        app.rootViewController = UIViewController()
+        app.makeKeyAndVisible()
+        defer { app.isHidden = true }
+        let page = try XCTUnwrap(URL(string: "https://cdn.test/games/index.html"))
+        let game = PersonalizationGameViewController(url: page, bridge: GameBridge(code: "spring_wheel", source: .sdk, sourceId: nil) { _, _ in })
+        game.dismissAction = { _, done in done() }
+        game.presentInOwnWindow(over: app, statusBarFrom: app.rootViewController) { _ in }
+        let window = try XCTUnwrap(game.gameWindow)
+        XCTAssertFalse(window === app)
+        XCTAssertEqual(window.windowLevel, PersonalizationGameViewController.windowLevel)
+        XCTAssertFalse(window.isHidden)
+        XCTAssertTrue(window.isKeyWindow, "the input and VoiceOver of the page are the game's")
+        XCTAssertTrue(game.presentingViewController === window.rootViewController)
+
+        game.close()
+        XCTAssertNil(game.gameWindow)
+        XCTAssertTrue(window.isHidden, "it takes no touches")
+        XCTAssertNil(window.rootViewController, "nor holds the game")
+        XCTAssertTrue(app.isKeyWindow, "the window of the app is the key one again")
+    }
+
+    /// The "Game" button of a popup: the tap made the popup's window the key one, so the key root the
+    /// game is opened from is the popup's controller; the popup then closes and takes its window away.
+    /// The game is not inside that window: it stays until its cross and reports its close.
+    func test_a_game_opened_from_a_popup_stays_when_the_popup_window_goes_and_closes_by_its_cross() throws {
+        let recorder = StoriesEventRecorder()
+        sdk.addEventListener(recorder, source: .game)
+        presentInOwnWindowAsShown()
+        PersonalizationGames.cdnHost = "cdn.test"
+        let app = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        app.rootViewController = UIViewController()
+        app.makeKeyAndVisible()
+        defer { app.isHidden = true }
+        let popup = PopupV3Window(frame: app.bounds)
+        popup.windowLevel = PopupV3ViewController.windowLevel(try XCTUnwrap(PopupsTestDesigns.popup(9050)))
+        let popupController = UIViewController()
+        popup.rootViewController = popupController
+        popup.makeKeyAndVisible()
+        PersonalizationGames.awaitPresenter = { _, completion in completion(popupController) }
+
+        PersonalizationGames.open("mock_game", sdk: sdk, source: .popup, sourceId: "9050", apiHost: nil, from: nil, onClose: nil)
+        wait(for: [expectation(for: NSPredicate { _, _ in recorder.types.contains("game_open") }, evaluatedWith: nil)], timeout: 5)
+        let game = try XCTUnwrap(PersonalizationGames.current)
+        let window = try XCTUnwrap(game.gameWindow)
+        XCTAssertFalse(window === popup, "not inside the window of the popup")
+        XCTAssertGreaterThan(window.windowLevel, popup.windowLevel)
+        XCTAssertTrue(game.presentingViewController === window.rootViewController)
+        // The popup closes after its game button: its window hides and lets its controller go.
+        popup.isHidden = true
+        popup.rootViewController = nil
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        XCTAssertTrue(Games.isOpen)
+        XCTAssertFalse(game.isClosed)
+        XCTAssertFalse(window.isHidden)
+        XCTAssertTrue(game.presentingViewController === window.rootViewController)
+
+        tapCross(of: game)
+        wait(for: [expectation(for: NSPredicate { _, _ in recorder.types.contains("game_close") }, evaluatedWith: nil)], timeout: 5)
+        XCTAssertEqual(recorder.types, ["game_open", "game_close"])
+        XCTAssertNil(game.gameWindow)
+        XCTAssertTrue(window.isHidden)
+        XCTAssertFalse(PersonalizationGames.isOnScreen)
+    }
+
     // MARK: - On the screen: popups v3 wait for the game
 
     /// Times the games said they have left the screen, while `body` runs.
