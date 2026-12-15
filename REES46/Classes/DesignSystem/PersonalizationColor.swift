@@ -3,7 +3,7 @@ import UIKit
 /// Цвета дизайн-системы.
 ///
 /// Figma Mobile SDK UI Kit (SSwS49L1fG1psWA7xbakV6), коллекция переменных Color,
-/// режимы Light и Dark. Сверено 2026-09-23.
+/// режимы Light и Dark. Сверено 2026-11-24.
 ///
 /// Читает действующую тему, поэтому хост может подменить любой цвет через
 /// `PersonalizationTheme.current.colors` — и подмена дойдёт до уже созданных вью.
@@ -16,6 +16,14 @@ public enum PersonalizationColor {
     // MARK: brand
 
     public static var brandPrimary: UIColor { PersonalizationTheme.current.colors.brandPrimary }
+    public static var brandPrimaryHeavy: UIColor { PersonalizationTheme.current.colors.brandPrimaryHeavy }
+    public static var brandPrimarySubtle: UIColor { PersonalizationTheme.current.colors.brandPrimarySubtle }
+    public static var brandSecondary: UIColor { PersonalizationTheme.current.colors.brandSecondary }
+    public static var brandSecondaryHeavy: UIColor { PersonalizationTheme.current.colors.brandSecondaryHeavy }
+    public static var brandSecondarySubtle: UIColor { PersonalizationTheme.current.colors.brandSecondarySubtle }
+    public static var brandWhite: UIColor { PersonalizationTheme.current.colors.brandWhite }
+    public static var brandBlack: UIColor { PersonalizationTheme.current.colors.brandBlack }
+    public static var brandBackground: UIColor { PersonalizationTheme.current.colors.brandBackground }
 
     // MARK: neutral
 
@@ -25,14 +33,49 @@ public enum PersonalizationColor {
     /// Neutral 100 — подложка таймера сторис.
     public static var neutral100: UIColor { PersonalizationTheme.current.colors.neutral100 }
 
-    /// Semantic/Neutral Subtle — кольцо просмотренной сторис.
+    /// Neutral 200 … 900 — полупрозрачные ступени от 20 до 90%.
+    public static var neutral200: UIColor { PersonalizationTheme.current.colors.neutral200 }
+    public static var neutral300: UIColor { PersonalizationTheme.current.colors.neutral300 }
+    public static var neutral400: UIColor { PersonalizationTheme.current.colors.neutral400 }
+    public static var neutral500: UIColor { PersonalizationTheme.current.colors.neutral500 }
+    public static var neutral600: UIColor { PersonalizationTheme.current.colors.neutral600 }
+    public static var neutral700: UIColor { PersonalizationTheme.current.colors.neutral700 }
+    public static var neutral800: UIColor { PersonalizationTheme.current.colors.neutral800 }
+    public static var neutral900: UIColor { PersonalizationTheme.current.colors.neutral900 }
+
+    /// Neutral Solid 50 … 900 — непрозрачные ступени.
+    public static var neutral50Solid: UIColor { PersonalizationTheme.current.colors.neutral50Solid }
+    public static var neutral100Solid: UIColor { PersonalizationTheme.current.colors.neutral100Solid }
+    public static var neutral200Solid: UIColor { PersonalizationTheme.current.colors.neutral200Solid }
+    public static var neutral300Solid: UIColor { PersonalizationTheme.current.colors.neutral300Solid }
+    public static var neutral400Solid: UIColor { PersonalizationTheme.current.colors.neutral400Solid }
+    public static var neutral500Solid: UIColor { PersonalizationTheme.current.colors.neutral500Solid }
+    public static var neutral600Solid: UIColor { PersonalizationTheme.current.colors.neutral600Solid }
+    public static var neutral700Solid: UIColor { PersonalizationTheme.current.colors.neutral700Solid }
+    public static var neutral800Solid: UIColor { PersonalizationTheme.current.colors.neutral800Solid }
+    public static var neutral900Solid: UIColor { PersonalizationTheme.current.colors.neutral900Solid }
+
+    /// Semantic/Neutral Subtle — кольцо просмотренной сторис, выключенный переключатель, пустая звезда.
     public static var neutralSubtle: UIColor { PersonalizationTheme.current.colors.neutralSubtle }
 
     // MARK: semantic
 
+    // Heavy — гуще основного цвета, Subtle — мягче; в тёмной теме они меняются местами.
+
     public static var semanticWarning: UIColor { PersonalizationTheme.current.colors.semanticWarning }
+    public static var semanticWarningHeavy: UIColor { PersonalizationTheme.current.colors.semanticWarningHeavy }
+    public static var semanticWarningSubtle: UIColor { PersonalizationTheme.current.colors.semanticWarningSubtle }
     public static var semanticDanger: UIColor { PersonalizationTheme.current.colors.semanticDanger }
+    public static var semanticDangerHeavy: UIColor { PersonalizationTheme.current.colors.semanticDangerHeavy }
+    public static var semanticDangerSubtle: UIColor { PersonalizationTheme.current.colors.semanticDangerSubtle }
     public static var semanticInfo: UIColor { PersonalizationTheme.current.colors.semanticInfo }
+    public static var semanticInfoHeavy: UIColor { PersonalizationTheme.current.colors.semanticInfoHeavy }
+    public static var semanticInfoSubtle: UIColor { PersonalizationTheme.current.colors.semanticInfoSubtle }
+    public static var semanticSuccess: UIColor { PersonalizationTheme.current.colors.semanticSuccess }
+    public static var semanticSuccessHeavy: UIColor { PersonalizationTheme.current.colors.semanticSuccessHeavy }
+    public static var semanticSuccessSubtle: UIColor { PersonalizationTheme.current.colors.semanticSuccessSubtle }
+    public static var semanticNeutral: UIColor { PersonalizationTheme.current.colors.semanticNeutral }
+    public static var semanticNeutralHeavy: UIColor { PersonalizationTheme.current.colors.semanticNeutralHeavy }
 
     // MARK: background
 
@@ -49,6 +92,9 @@ public enum PersonalizationColor {
     public static var backgroundTransparent: UIColor { PersonalizationTheme.current.colors.backgroundTransparent }
 
     public static var backgroundInputDisabled: UIColor { PersonalizationTheme.current.colors.backgroundInputDisabled }
+
+    /// Background/Survey — полупрозрачная подложка опроса.
+    public static var backgroundSurvey: UIColor { PersonalizationTheme.current.colors.backgroundSurvey }
 
     // MARK: button
 

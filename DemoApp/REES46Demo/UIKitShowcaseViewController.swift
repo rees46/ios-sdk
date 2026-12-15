@@ -6,6 +6,7 @@ import REES46
 ///
 /// "Components" walks through the primitives in every size, view and state the design file
 /// defines; "Blocks" shows the compositions built from them (product cards, the products block,
+/// the cards of the cart, the orders, the messages, the profile and the reviews, the product gallery,
 /// instant search, the catalogue, the filters screen, in-app popups, the toast, the loyalty card)
 /// and the data-bound recommender block of the demo shop (`RecommenderExhibits`).
 /// "Search" runs the two data-bound search widgets against the demo shop: the instant search
@@ -275,10 +276,12 @@ final class ShowcaseViewController: UIViewController {
 
 // MARK: - Exhibits
 
-private enum Exhibits {
+enum Exhibits {
 
+    /// Grouped by what they are for: buttons and fields, titles, controls and indicators of a value,
+    /// the parts of a screen, the icons.
     static func components() -> [ShowcaseViewController.Exhibit] {
-        [
+        let buttons: [ShowcaseViewController.Exhibit] = [
             ("Button — LG / MD / SM, primary · secondary · ghost", {
                 column([PersonalizationButton.Size.lg, .md, .sm].map { size in
                     scrollableRow([
@@ -298,23 +301,30 @@ private enum Exhibits {
                     disabled
                 ])
             }),
-            ("Button Group — MD and SM", {
-                row([buttonGroup(size: .md), buttonGroup(size: .sm)])
+            ("Button — icon only: LG / MD / SM, primary · secondary · ghost, rounded", {
+                column([PersonalizationButton.Size.lg, .md, .sm].map { size in
+                    let rounded = PersonalizationButton(size: size, view: .secondary, iconStart: PersonalizationIcons.crossLarge)
+                    rounded.rounded = true
+                    return row([PersonalizationButton.View.primary, .secondary, .ghost].map {
+                        PersonalizationButton(size: size, view: $0, iconStart: PersonalizationIcons.heart)
+                    } + [rounded])
+                })
             }),
-            ("Input Field — search LG, input MD, select SM, disabled", {
-                let filled = PersonalizationInputField(size: .md, type: .input)
-                filled.text = "Running shoes"
-                let select = PersonalizationInputField(size: .sm, type: .select)
-                select.text = "Size 42"
-                let disabled = PersonalizationInputField(size: .md, type: .input, placeholder: "Disabled")
-                disabled.isEnabled = false
-                return column([
-                    PersonalizationInputField(size: .lg, type: .search, placeholder: "Search"),
-                    filled,
-                    select,
-                    disabled
+            ("Button Group — icons: primary and secondary, MD and SM", {
+                row([
+                    buttonGroup(size: .md), buttonGroup(size: .sm),
+                    buttonGroup(size: .md, view: .secondary), buttonGroup(size: .sm, view: .secondary)
                 ])
             }),
+            ("Button Group — text: primary and secondary, MD and SM", {
+                column([PersonalizationButtonGroup.View.primary, .secondary].flatMap { view in
+                    [PersonalizationButtonGroup.Size.md, .sm].map { size in
+                        PersonalizationButtonGroup(items: [.init(text: "Delivery"), .init(text: "Pickup")], size: size, view: view)
+                    }
+                }, alignment: .leading)
+            })
+        ]
+        let titles: [ShowcaseViewController.Exhibit] = [
             ("Title — plain, with trailing action, with leading back", {
                 let withAction = PersonalizationTitle(text: "Recently viewed")
                 withAction.trailing = PersonalizationButton(text: "Show all", size: .sm, view: .ghost, iconEnd: PersonalizationIcons.angleLargeRight)
@@ -325,7 +335,13 @@ private enum Exhibits {
             ("Link — text action next to a field or a label", {
                 row([PersonalizationLink(text: "Cancel"), PersonalizationLink(text: "Clear")])
             }),
-            ("Search Results Title", { searchResultsTitle() }),
+            ("Search Results Title", { fullWidth(searchResultsTitle()) }),
+            ("Category title — with the arrow of subcategories", {
+                let title = searchResultsTitle()
+                title.text = "Subcategory"
+                title.onSubcategories = {}
+                return fullWidth(title)
+            }),
             ("Accordion — collapsed with count, expanded", {
                 column([
                     PersonalizationAccordion(text: "Brand", count: 12),
@@ -333,13 +349,12 @@ private enum Exhibits {
                 ])
             }),
             ("List Label", { PersonalizationListLabel(text: "Popular categories") }),
-            ("Badge — warning LG / MD / SM, danger", {
-                row([
-                    PersonalizationBadge(text: "New", size: .lg),
-                    PersonalizationBadge(text: "New", size: .md),
-                    PersonalizationBadge(text: "New", size: .sm),
-                    PersonalizationBadge(text: "-15%", size: .md, view: .danger)
-                ])
+            ("Badge — six themes, LG / MD / SM", {
+                column([PersonalizationBadge.Size.lg, .md, .sm].map { size in
+                    row([PersonalizationBadge.View.primary, .secondary, .success, .danger, .warning, .info].map { view in
+                        PersonalizationBadge(text: "5", size: size, view: view)
+                    })
+                })
             }),
             ("Tag — primary with remove, secondary", {
                 row([
@@ -347,27 +362,24 @@ private enum Exhibits {
                     PersonalizationTag(text: "Size 42", view: .secondary, onRemove: {}),
                     PersonalizationTag(text: "Running", view: .secondary)
                 ])
-            }),
-            ("Checkbox — unchecked, checked, indeterminate, disabled; with label", {
-                let disabled = PersonalizationCheckbox(state: .checked)
-                disabled.isEnabled = false
-                return column([
-                    row([
-                        PersonalizationCheckbox(state: .unchecked),
-                        PersonalizationCheckbox(state: .checked),
-                        PersonalizationCheckbox(state: .indeterminate),
-                        disabled
-                    ]),
-                    PersonalizationCheckboxWithLabel(text: "In stock only", state: .checked)
-                ])
-            }),
-            ("Dots, Count, Rating", {
+            })
+        ]
+        let counters: [ShowcaseViewController.Exhibit] = [
+            ("Dots, Count", {
                 let count = PersonalizationCount()
                 count.set(prefix: "Showing", shown: 12, separator: "of", total: 128)
-                let rating = PersonalizationRating()
-                rating.set(value: "4.7", reviews: 128)
-                return column([PersonalizationDots(count: 5, selectedIndex: 1), count, rating], alignment: .leading)
+                return column([PersonalizationDots(count: 5, selectedIndex: 1), count], alignment: .leading)
             }),
+            ("Dots — round; round and bars on dark", {
+                column([PersonalizationDots(count: 5, selectedIndex: 1, view: .round)] + [PersonalizationDots.View.round, .bar].map { view in
+                    let dots = PersonalizationDots(count: 5, selectedIndex: 1, view: view)
+                    dots.onDark = true
+                    dots.backgroundColor = PersonalizationColor.brandBlack
+                    return dots
+                })
+            })
+        ]
+        let others: [ShowcaseViewController.Exhibit] = [
             ("Loader, Pinned Badge", {
                 let loader = PersonalizationLoader()
                 loader.startAnimating()
@@ -381,11 +393,17 @@ private enum Exhibits {
                 ])
             }),
             ("Empty State", { PersonalizationEmptyState(message: "No results for your request.") }),
-            ("Barcode — Code 128", { row([barcodeBox(DemoLoyalty.code)]) }),
+            ("Barcode — Code 128", { row([barcodeBox(DemoLoyalty.code)]) })
+        ]
+        let icons: [ShowcaseViewController.Exhibit] = [
             ("Icons — the full set, 24 pt", {
-                scrollableRow(DemoIcons.all.map(icon))
+                column(stride(from: 0, to: DemoIcons.all.count, by: 9).map { start in
+                    row(DemoIcons.all[start..<min(start + 9, DemoIcons.all.count)].map(icon))
+                })
             })
         ]
+        let controls = KitControlExhibits.choices() + counters + KitControlExhibits.indicators()
+        return buttons + KitControlExhibits.fields() + titles + controls + others + KitScreenExhibits.all() + icons
     }
 
     static func blocks() -> [ShowcaseViewController.Exhibit] {
@@ -396,6 +414,16 @@ private enum Exhibits {
                 let grid = productCard(type: .grid, product: DemoProducts.all[1])
                 grid.widthAnchor.constraint(equalToConstant: 161).isActive = true
                 return column([carousel, grid, productCard(type: .list, product: DemoProducts.all[2])], alignment: .leading)
+            }),
+            ("Product Card — with a heart: carousel, grid, list", {
+                let cards = [PersonalizationProductCard.CardType.carousel, .grid, .list].enumerated().map { index, type -> UIView in
+                    let card = productCard(type: type, product: DemoProducts.all[index * 2])
+                    card.isFavorite = index == 1
+                    card.onFavoriteChange = { _ in }
+                    if type == .grid { card.widthAnchor.constraint(equalToConstant: 161).isActive = true }
+                    return card
+                }
+                return column(cards, alignment: .leading)
             }),
             ("Product Card — image 4:3, 1:1, 3:4 (carousel and list)", {
                 let aspects: [PersonalizationProductImage.Aspect] = [.landscape, .square, .portrait]
@@ -412,14 +440,20 @@ private enum Exhibits {
                 }
                 return column([scrollableRow(carousel)] + list)
             }),
-            ("Products Block — carousel", {
-                productsBlock(layout: .carousel, title: "Recommended for you", products: DemoProducts.all)
+            ("Products Block — carousel with bars, across the screen", {
+                let block = productsBlock(layout: .carousel, title: "Recommended for you", products: DemoProducts.all)
+                block.showAllText = "Show all"
+                block.showDots = true
+                return fullWidth(block)
             }),
-            ("Products Block — grid", {
-                productsBlock(layout: .grid, title: "Similar products", products: Array(DemoProducts.all.prefix(4)))
+            ("Products Block — grid with hearts", {
+                let block = productsBlock(layout: .grid, title: "Similar products", products: Array(DemoProducts.all.prefix(4)))
+                block.favoriteIds = ["2"]
+                block.onFavoriteChange = { _, _ in }
+                return fullWidth(block)
             }),
             ("Products Block — list", {
-                productsBlock(layout: .list, title: "Recently viewed", products: Array(DemoProducts.all.prefix(3)))
+                fullWidth(productsBlock(layout: .list, title: "Recently viewed", products: Array(DemoProducts.all.prefix(3))))
             })
         ]
         let others: [ShowcaseViewController.Exhibit] = [
@@ -450,7 +484,7 @@ private enum Exhibits {
             ("Loyalty Card — brand colour, stamps 4 of 5", { loyaltyCard(stamps: 4, brand: true) })
         ]
         // The data-bound recommender block of the demo shop goes right after its static exhibits.
-        return products + RecommenderExhibits.all() + others
+        return products + RecommenderExhibits.all() + KitCardExhibits.all() + others
     }
 
     /// The loyalty card as a host fills it: the SDK's loyalty status carries no balance, stamps
@@ -517,7 +551,6 @@ private enum Exhibits {
         popup.text = "Cheese ranch Philly roll pepperoni hand thin garlic bacon."
         popup.actionText = actionText
         popup.closeText = closeText
-        popup.icon = UIImage(systemName: "checkmark.shield.fill")
         popup.imageLoader = { image in DemoImageLoader.shared.load(DemoProducts.popupImage, into: image) }
         popup.translatesAutoresizingMaskIntoConstraints = false
         // Полноэкранному нужно больше места: отступы и кегли там на ступень крупнее.
@@ -527,7 +560,7 @@ private enum Exhibits {
 
     // MARK: Layout helpers
 
-    private static func row(_ views: [UIView]) -> UIView {
+    static func row(_ views: [UIView]) -> UIView {
         let stack = UIStackView(arrangedSubviews: views)
         stack.axis = .horizontal
         stack.alignment = .center
@@ -539,7 +572,7 @@ private enum Exhibits {
         return stack
     }
 
-    private static func scrollableRow(_ views: [UIView]) -> UIView {
+    static func scrollableRow(_ views: [UIView]) -> UIView {
         let stack = UIStackView(arrangedSubviews: views)
         stack.axis = .horizontal
         stack.alignment = .center
@@ -559,7 +592,22 @@ private enum Exhibits {
         return scroll
     }
 
-    private static func column(_ views: [UIView], alignment: UIStackView.Alignment = .fill) -> UIView {
+    /// A part of a screen with its own side paddings of 16 stands across the whole screen, as
+    /// on a page: the gallery's own margins of 16 are taken back.
+    static func fullWidth(_ view: UIView) -> UIView {
+        let box = UIView()
+        view.translatesAutoresizingMaskIntoConstraints = false
+        box.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.topAnchor.constraint(equalTo: box.topAnchor),
+            view.bottomAnchor.constraint(equalTo: box.bottomAnchor),
+            view.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: -PersonalizationSpacing.paddingX),
+            view.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: PersonalizationSpacing.paddingX)
+        ])
+        return box
+    }
+
+    static func column(_ views: [UIView], alignment: UIStackView.Alignment = .fill) -> UIView {
         let stack = UIStackView(arrangedSubviews: views)
         stack.axis = .vertical
         stack.alignment = alignment
@@ -569,11 +617,11 @@ private enum Exhibits {
 
     // MARK: Component factories
 
-    private static func buttonGroup(size: PersonalizationButtonGroup.Size) -> PersonalizationButtonGroup {
+    static func buttonGroup(size: PersonalizationButtonGroup.Size, view: PersonalizationButtonGroup.View = .primary) -> PersonalizationButtonGroup {
         PersonalizationButtonGroup(items: [
-            .init(icon: PersonalizationIcons.grid2x2, activeIcon: PersonalizationIcons.grid2x2Fill),
-            .init(icon: PersonalizationIcons.list, activeIcon: PersonalizationIcons.listFill)
-        ], size: size)
+            .init(icon: PersonalizationIcons.grid2x2, accessibilityLabel: "Grid"),
+            .init(icon: PersonalizationIcons.list, accessibilityLabel: "List")
+        ], size: size, view: view)
     }
 
     private static func icon(_ image: UIImage?) -> UIView {
@@ -734,13 +782,15 @@ private enum Exhibits {
     }
 
     /// Empty results: the same header, the empty state in place of the grid, nothing below.
-    private static func catalogEmpty() -> PersonalizationCatalog {
+    private static func catalogEmpty() -> UIView {
         let catalog = PersonalizationCatalog()
         catalog.isScrollEnabled = false
+        // Across the screen, as on the page: the title has its own side paddings, the rest the catalog's.
+        catalog.contentInset = UIEdgeInsets(top: 0, left: PersonalizationSpacing.paddingX, bottom: 0, right: PersonalizationSpacing.paddingX)
         catalog.header = searchResultsTitle(count: 0)
         catalog.emptyText = "No results for your request."
         catalog.products = []
-        return catalog
+        return fullWidth(catalog)
     }
 }
 
@@ -748,13 +798,23 @@ private enum Exhibits {
 
 private enum DemoIcons {
     static let all: [UIImage?] = [
-        PersonalizationIcons.angleDown, PersonalizationIcons.angleLargeRight, PersonalizationIcons.angleUp,
-        PersonalizationIcons.arrowLeft, PersonalizationIcons.arrowRotateCw, PersonalizationIcons.arrowsUpDown,
-        PersonalizationIcons.checkRosetteFill, PersonalizationIcons.copy, PersonalizationIcons.crossLarge,
-        PersonalizationIcons.cross, PersonalizationIcons.equalizerHorizontal, PersonalizationIcons.grid2x2Fill,
-        PersonalizationIcons.grid2x2, PersonalizationIcons.listFill, PersonalizationIcons.list,
-        PersonalizationIcons.magnifier, PersonalizationIcons.rosette, PersonalizationIcons.spacingMd,
-        PersonalizationIcons.starFill
+        PersonalizationIcons.angleDown, PersonalizationIcons.angleUp, PersonalizationIcons.angleRight,
+        PersonalizationIcons.angleLargeDown, PersonalizationIcons.angleLargeUp,
+        PersonalizationIcons.angleLargeLeft, PersonalizationIcons.angleLargeRight,
+        PersonalizationIcons.arrowLeft, PersonalizationIcons.arrowRight, PersonalizationIcons.arrowOutUpRight,
+        PersonalizationIcons.arrowToTopBar, PersonalizationIcons.arrowRotateCw, PersonalizationIcons.arrowsUpDown,
+        PersonalizationIcons.cross, PersonalizationIcons.crossLarge, PersonalizationIcons.minusLarge,
+        PersonalizationIcons.plusLarge, PersonalizationIcons.checkLarge, PersonalizationIcons.checkCircle,
+        PersonalizationIcons.checkRosette, PersonalizationIcons.checkRosetteFill, PersonalizationIcons.checkShield, PersonalizationIcons.rosette,
+        PersonalizationIcons.exclamationCircle, PersonalizationIcons.star, PersonalizationIcons.starFill,
+        PersonalizationIcons.heart, PersonalizationIcons.heartFill, PersonalizationIcons.shoppingCart,
+        PersonalizationIcons.bags, PersonalizationIcons.userHexagon, PersonalizationIcons.envelope,
+        PersonalizationIcons.messageCenter, PersonalizationIcons.messageLeftCheck, PersonalizationIcons.penPaper,
+        PersonalizationIcons.trashCanAlt, PersonalizationIcons.trashCanAltFill, PersonalizationIcons.logOut,
+        PersonalizationIcons.eyeSlash, PersonalizationIcons.copy, PersonalizationIcons.share,
+        PersonalizationIcons.equalizerHorizontal, PersonalizationIcons.grid2x2, PersonalizationIcons.grid2x2Fill,
+        PersonalizationIcons.list, PersonalizationIcons.listFill, PersonalizationIcons.magnifier,
+        PersonalizationIcons.spacingMd, PersonalizationIcons.speaker, PersonalizationIcons.speakerOff
     ]
 }
 

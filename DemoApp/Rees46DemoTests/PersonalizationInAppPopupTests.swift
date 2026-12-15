@@ -35,6 +35,44 @@ final class PersonalizationInAppPopupTests: XCTestCase {
         buttons(in: popup).first { $0.iconStart != nil }
     }
 
+    /// Popup/Modal and Popup/Fullscreen, view Icon: `check-shield` of 100 and 120, Semantic/Success.
+    func testTheIconViewShowsTheShieldOfTheDesignUnlessTheHostGivesAnother() throws {
+        for (presentation, side) in [(PersonalizationInAppPopup.Presentation.modal, CGFloat(100)), (.fullscreen, 120)] {
+            let popup = popup(.icon, presentation: presentation)
+            let icon = try XCTUnwrap(images(in: popup).first { $0.image == PersonalizationIcons.checkShield }, "\(presentation)")
+            XCTAssertEqual(icon.bounds.size, CGSize(width: side, height: side))
+            XCTAssertEqual(icon.tintColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)),
+                           PersonalizationColor.semanticSuccess.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)))
+            let own = UIImage(systemName: "star")
+            popup.icon = own
+            let hosts = try XCTUnwrap(images(in: popup).first { $0.image == own })
+            XCTAssertNotEqual(hosts.tintColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)),
+                              PersonalizationColor.semanticSuccess.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)),
+                              "the host's icon keeps its own colours")
+            popup.icon = nil
+            XCTAssertTrue(images(in: popup).contains { $0.image == PersonalizationIcons.checkShield })
+        }
+        XCTAssertNotNil(PersonalizationIcons.checkShield)
+    }
+
+    private func images(in view: UIView) -> [UIImageView] {
+        view.subviews.flatMap { subview -> [UIImageView] in
+            ((subview as? UIImageView).map { [$0] } ?? []) + images(in: subview)
+        }
+    }
+
+    /// Button/Close: the cross-large in Text/Secondary in every view; the backing stays round.
+    func testTheCrossIsTextSecondary() throws {
+        for view in views {
+            let popup = popup(view)
+            let cross = try XCTUnwrap(cross(of: popup), "\(view)")
+            let icon = try XCTUnwrap(images(in: cross).first)
+            XCTAssertEqual(icon.tintColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)),
+                           PersonalizationColor.textSecondary.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)), "\(view)")
+            XCTAssertTrue(cross.rounded)
+        }
+    }
+
     func testTheCrossIsARoundOverlayInTheCornerInEveryView() {
         for view in views {
             let popup = popup(view)

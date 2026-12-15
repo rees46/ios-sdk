@@ -67,9 +67,9 @@ public final class PersonalizationInAppPopup: UIView {
         didSet { applyButtons() }
     }
 
-    /// Иконка вида `.icon`.
+    /// Иконка вида `.icon` в своих цветах. `nil` — `check-shield` макета в Semantic/Success.
     public var icon: UIImage? {
-        didSet { iconView.image = icon }
+        didSet { applyIcon() }
     }
 
     /// Картинку грузит хост — кит не тянет сеть.
@@ -136,6 +136,7 @@ public final class PersonalizationInAppPopup: UIView {
         backgroundImageView.contentMode = .scaleAspectFill
         topImageView.contentMode = .scaleAspectFit
         iconView.contentMode = .scaleAspectFit
+        applyIcon()
 
         titleLabel.numberOfLines = 0
         textLabel.numberOfLines = 0
@@ -152,6 +153,8 @@ public final class PersonalizationInAppPopup: UIView {
         closeIcon.view = .secondary
         closeIcon.rounded = true
         closeIcon.iconStart = PersonalizationIcons.crossLarge
+        // Крестик как у Button/Close: Text/Secondary; круглая подложка — решение шага 1.
+        closeIcon.iconColor = PersonalizationColor.textSecondary
         closeIcon.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
 
         column.axis = .vertical
@@ -375,6 +378,12 @@ public final class PersonalizationInAppPopup: UIView {
             attributes[.paragraphStyle] = paragraph
         }
         label.attributedText = NSAttributedString(string: value, attributes: attributes)
+    }
+
+    /// Иконка хоста — как она нарисована, своя по умолчанию — в Semantic/Success.
+    private func applyIcon() {
+        iconView.image = icon ?? PersonalizationIcons.checkShield
+        iconView.tintColor = icon == nil ? PersonalizationColor.semanticSuccess : nil
     }
 
     private func applyShape(modal: Bool) {

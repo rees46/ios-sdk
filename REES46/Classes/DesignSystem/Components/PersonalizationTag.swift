@@ -76,9 +76,10 @@ public final class PersonalizationTag: UIView {
         backgroundColor = view == .primary
             ? PersonalizationColor.buttonPrimary
             : PersonalizationColor.buttonSecondary
+        // Крестик бледнее подписи: Text/Light Hint на синем, Text/Hint на сером.
         removeButton.tintColor = view == .primary
-            ? PersonalizationColor.textLightPrimary
-            : PersonalizationColor.textPrimary
+            ? PersonalizationColor.textLightHint
+            : PersonalizationColor.textHint
 
         // Справа отступ меньше, когда есть крестик: 8/4 против 8/8.
         NSLayoutConstraint.deactivate(stackInsets)

@@ -8,8 +8,7 @@ import UIKit
 /// Внимание: типографика 16/20 — кегль со ступени base, интерлиньяж со ступени sm.
 /// Ступень base — это 16/24, поэтому размеры заданы явно.
 ///
-/// Цвет заполненной звезды в макете не привязан к переменной, взят ближайший
-/// существующий токен Semantic/Warning — его стоит подтвердить у дизайнера.
+/// Звезда — Semantic/Warning Subtle, без отзывов — Semantic/Neutral Subtle.
 public final class PersonalizationRating: UIView {
 
     private let stack = UIStackView()
@@ -17,12 +16,13 @@ public final class PersonalizationRating: UIView {
     private let valueLabel = UILabel()
     private let reviewsLabel = UILabel()
 
-    private var textStyle: PersonalizationTextStyle {
+    /// 16/20: у оценки полужирный, у числа отзывов обычный.
+    private func textStyle(_ weight: UIFont.Weight) -> PersonalizationTextStyle {
         PersonalizationTextStyle(
             size: PersonalizationTypography.baseDefault.size,
             lineHeight: PersonalizationTypography.smDefault.lineHeight,
             tracking: PersonalizationTypography.baseDefault.tracking,
-            weight: PersonalizationTypography.baseDefault.weight
+            weight: weight
         )
     }
 
@@ -54,7 +54,7 @@ public final class PersonalizationRating: UIView {
         star.image = PersonalizationIcons.starFill
         // Ассет чёрный, а тинт ставится в set(_:reviews:). Без этой строки
         // компонент до первого вызова показывал бы чёрную звезду.
-        star.tintColor = PersonalizationColor.lineGeneric
+        star.tintColor = PersonalizationColor.neutralSubtle
         star.contentMode = .scaleAspectFit
         star.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
@@ -73,20 +73,11 @@ public final class PersonalizationRating: UIView {
 
     /// - Parameter value: уже отформатированная оценка: в макете «4,7» с запятой.
     public func set(value: String, reviews: Int) {
-        var valueAttributes = textStyle.attributes
-        valueAttributes[.font] = UIFont.systemFont(ofSize: textStyle.size, weight: .semibold)
-        valueAttributes[.foregroundColor] = PersonalizationColor.textSecondary
-        valueLabel.attributedText = NSAttributedString(string: value, attributes: valueAttributes)
-
-        var reviewsAttributes = textStyle.attributes
-        reviewsAttributes[.foregroundColor] = PersonalizationColor.textHint
-        reviewsLabel.attributedText = NSAttributedString(
-            string: "(\(reviews))",
-            attributes: reviewsAttributes
-        )
+        valueLabel.attributedText = textStyle(.semibold).attributed(value, color: PersonalizationColor.textSecondary)
+        reviewsLabel.attributedText = textStyle(.regular).attributed("(\(reviews))", color: PersonalizationColor.textHint)
 
         star.tintColor = reviews > 0
-            ? PersonalizationColor.semanticWarning
-            : PersonalizationColor.lineGeneric
+            ? PersonalizationColor.semanticWarningSubtle
+            : PersonalizationColor.neutralSubtle
     }
 }

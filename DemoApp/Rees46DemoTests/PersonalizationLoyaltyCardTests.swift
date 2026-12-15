@@ -156,6 +156,27 @@ final class PersonalizationLoyaltyCardTests: XCTestCase {
         XCTAssertEqual(card.codeSection.bounds.height, 24 + 20 + 42 + 20 + 24, accuracy: 0.5)
     }
 
+    /// Wallet/Label: the labels Regular 11/14 with +4 % tracking, in capitals; the values Regular
+    /// with −5 %, 24/24 in the header and 28/32 in the info; the logo 20 or more from the balance.
+    func testTheLabelsAndTheValuesHaveTheTypeOfTheDesign() throws {
+        let card = laidOut(filled())
+        let caption = try XCTUnwrap(KitTest.label("БОНУСЫ", in: card))
+        assertText(caption, 11, 14, .regular, PersonalizationColor.textPrimary)
+        XCTAssertEqual(caption.attributedText?.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat ?? 0, 0.44, accuracy: 0.01)
+        assertText(KitTest.label("ВЛАДЕЛЕЦ", in: card), 11, 14, .regular, PersonalizationColor.textPrimary)
+        let balance = try XCTUnwrap(KitTest.label("50 550", in: card))
+        assertText(balance, 24, 24, .regular, PersonalizationColor.textPrimary)
+        XCTAssertEqual(balance.attributedText?.attribute(.kern, at: 0, effectiveRange: nil) as? CGFloat ?? 0, -1.2, accuracy: 0.01)
+        assertText(KitTest.label("Олег", in: card), 28, 32, .regular, PersonalizationColor.textPrimary)
+        XCTAssertEqual(card.info.spacing, 20)
+
+        card.balanceValue = "123 456 789 012 345"
+        host.layoutIfNeeded()
+        let logo = card.logoView.convert(card.logoView.bounds, to: card)
+        let value = try XCTUnwrap(KitTest.label("123 456 789 012 345", in: card))
+        XCTAssertGreaterThanOrEqual(value.convert(value.bounds, to: card).minX - logo.maxX, 20 - 0.5, "Gap Modal")
+    }
+
     func testTheLogoIs33HighAndAsWideAsItsImage() {
         let card = laidOut(filled())
         XCTAssertEqual(card.logoView.bounds.height, 33, accuracy: 0.01)

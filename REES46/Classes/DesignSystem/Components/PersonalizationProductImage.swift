@@ -4,6 +4,7 @@ import UIKit
 ///
 /// Источник: Figma Mobile SDK UI Kit, секция Image (88:93), фрейм Product (88:94):
 /// три пропорции — 1:1, 4:3, 3:4. Ширину задаёт разметка, высота считается сама.
+/// Скругление Button LG (12); карточки, где картинка мельче, ставят своё.
 ///
 /// Картинку компонент не грузит: сеть — не его дело. Наружу отдан `imageView`,
 /// в который хост кладёт изображение своим загрузчиком. До загрузки виден
@@ -45,6 +46,7 @@ public final class PersonalizationProductImage: UIView {
 
     private func setup() {
         clipsToBounds = true
+        layer.cornerRadius = PersonalizationRadius.buttonLg  // 12
         // Заглушка до загрузки. В макете она нетокенный серый, здесь — Neutral 50:
         // полупрозрачная, поэтому видна и на карточке, и прямо на фоне экрана.
         backgroundColor = PersonalizationColor.neutral50

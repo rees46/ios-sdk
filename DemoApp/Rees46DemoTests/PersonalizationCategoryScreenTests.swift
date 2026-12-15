@@ -152,6 +152,31 @@ final class PersonalizationCategoryScreenTests: XCTestCase {
         XCTAssertTrue(sdk.storedSources.isEmpty)
     }
 
+    func testTheHeartOfACardHandsTheProductOver() {
+        var changes: [String] = []
+        screen.favoriteIds = ["0"]
+        open([page(total: 2, ids: 0..<2)])
+        XCTAssertNil(screen.catalog.onFavoriteChange, "no callback, no hearts")
+        screen.onFavoriteChange = { changes.append("\($0.id ?? "") \($1)") }
+
+        screen.catalog.onFavoriteChange?(screen.catalog.products[1], true)
+
+        XCTAssertEqual(changes, ["1 true"])
+        XCTAssertEqual(screen.catalog.favoriteIds, ["0"])
+        screen.onFavoriteChange = nil
+        XCTAssertNil(screen.catalog.onFavoriteChange)
+    }
+
+    func testSubcategories_openFromTheArrowOfTheTitle() {
+        var taps = 0
+        XCTAssertNil(screen.title.onSubcategories)
+        screen.onSubcategories = { taps += 1 }
+        screen.title.onSubcategories?()
+        XCTAssertEqual(taps, 1)
+        screen.onSubcategories = nil
+        XCTAssertNil(screen.title.onSubcategories)
+    }
+
     // MARK: - Filters
 
     func testFilterSections_comeFromTheCategoryResponse_withoutColorsAndSizes() {

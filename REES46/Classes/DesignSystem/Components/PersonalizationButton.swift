@@ -43,13 +43,12 @@ public final class PersonalizationButton: UIControl {
             }
         }
 
-        /// Горизонтальный отступ кнопки-иконки: у LG он 12 при вертикальном 8,
-        /// у остальных равен вертикальному.
+        /// Отступ кнопки-иконки со всех сторон: квадраты 48, 40 и 32. У SM в макете отступ 4
+        /// и наименьшая сторона 32 — иконка 20 стоит по центру.
         var paddingIconOnly: CGFloat {
             switch self {
-            case .lg: return PersonalizationSpacing.lg  // 12
-            case .md: return PersonalizationSpacing.md  // 8
-            case .sm: return PersonalizationSpacing.sm  // 4
+            case .lg, .md: return PersonalizationSpacing.md  // 8
+            case .sm: return 6
             }
         }
 
@@ -126,12 +125,32 @@ public final class PersonalizationButton: UIControl {
         didSet { applyContent() }
     }
 
+    /// Цвет иконок вместо цвета вида: крестик заголовка страницы в макете Text/Hint.
+    /// Подпись и выключенную кнопку не перекрашивает.
+    var iconColor: UIColor? {
+        didSet { applyStyle() }
+    }
+
+    /// Заливка вместо цвета вида: красная кнопка удаления у просмотра фото.
+    var fillColor: UIColor? {
+        didSet { applyStyle() }
+    }
+
     public override var isHighlighted: Bool {
         didSet { applyStyle() }
     }
 
     public override var isEnabled: Bool {
-        didSet { applyStyle() }
+        didSet {
+            applyStyle()
+            if isEnabled { accessibilityTraits.remove(.notEnabled) } else { accessibilityTraits.insert(.notEnabled) }
+        }
+    }
+
+    /// Подпись для VoiceOver: заданная хостом или текст кнопки.
+    public override var accessibilityLabel: String? {
+        get { super.accessibilityLabel ?? text }
+        set { super.accessibilityLabel = newValue }
     }
 
     private let stack = UIStackView()
@@ -164,6 +183,8 @@ public final class PersonalizationButton: UIControl {
 
     private func setup() {
         clipsToBounds = true
+        isAccessibilityElement = true
+        accessibilityTraits = .button
 
         stack.axis = .horizontal
         stack.alignment = .center
@@ -215,10 +236,10 @@ public final class PersonalizationButton: UIControl {
             trailing = iconEnd == nil ? size.paddingWide : size.paddingNarrow
             vertical = size.paddingVertical
         } else {
-            // Кнопка-иконка: по вертикали как у текстовой, по горизонтали своё — 12/8/4.
+            // Кнопка-иконка — квадрат: отступ один со всех сторон.
             leading = size.paddingIconOnly
             trailing = size.paddingIconOnly
-            vertical = size.paddingVertical
+            vertical = size.paddingIconOnly
         }
 
         NSLayoutConstraint.deactivate(stackInsets)
@@ -257,8 +278,9 @@ public final class PersonalizationButton: UIControl {
     private func applyStyle() {
         backgroundColor = backgroundColorForState()
         let foreground = foregroundColorForState()
-        iconStartView.tintColor = foreground
-        iconEndView.tintColor = foreground
+        let iconTint = isEnabled ? iconColor ?? foreground : foreground
+        iconStartView.tintColor = iconTint
+        iconEndView.tintColor = iconTint
 
         guard let text, !text.isEmpty else {
             label.attributedText = nil
@@ -276,6 +298,7 @@ public final class PersonalizationButton: UIControl {
     }
 
     private func backgroundColorForState() -> UIColor {
+        if let fillColor, isEnabled { return fillColor }
         if !isEnabled {
             switch view {
             case .primary: return PersonalizationColor.buttonPrimaryDisabled

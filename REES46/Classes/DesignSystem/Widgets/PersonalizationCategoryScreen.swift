@@ -20,6 +20,12 @@ public final class PersonalizationCategoryScreen: PersonalizationResultsScreen<C
         didSet { if oldValue != categoryId { scheduleReload() } }
     }
 
+    /// Нажатие на стрелку подкатегорий справа от заголовка. `nil` — без стрелки.
+    public var onSubcategories: (() -> Void)? {
+        get { title.onSubcategories }
+        set { title.onSubcategories = newValue }
+    }
+
     /// Категория, для которой уже ушло `categoryView`.
     private var trackedCategoryId: String?
 
@@ -38,6 +44,8 @@ public final class PersonalizationCategoryScreen: PersonalizationResultsScreen<C
 
     /// Счётчик — «N products», без «Found»: категорию не ищут.
     private func setDefaults() {
+        // Title/Page/Category: без поля снизу, в отличие от заголовка поиска.
+        title.bottomInset = 0
         foundPrefix = nil
         emptyText = "No products in this category yet."
     }

@@ -3,32 +3,53 @@ import UIKit
 /// Чекбокс с подписью.
 ///
 /// Источник: Figma Mobile SDK UI Kit, фрейм Checkbox with Label (205:10151).
-/// Зазор 8, подпись 16/20 обычного начертания; в disabled подпись уходит
-/// в Text/Hint.
+/// Зазор 8, подпись обычного начертания 16/20 (MD) или 14/20 (SM); в disabled подпись
+/// уходит в Text/Hint.
 public final class PersonalizationCheckboxWithLabel: UIControl {
+
+    public enum Size {
+        case md, sm
+
+        /// Подпись MD 16/20 — кегль Base, но интерлиньяж SM, как в макете.
+        var textStyle: PersonalizationTextStyle {
+            switch self {
+            case .md: return PersonalizationTextStyle(size: 16, lineHeight: 20, tracking: 0, weight: .regular)
+            case .sm: return PersonalizationTypography.smDefault
+            }
+        }
+    }
 
     public var text: String? {
         didSet { applyText() }
     }
 
+    public var size: Size = .md {
+        didSet { applyText() }
+    }
+
     public var checkState: PersonalizationCheckbox.State {
         get { checkbox.checkState }
-        set { checkbox.checkState = newValue }
+        set {
+            checkbox.checkState = newValue
+            applyAccessibility()
+        }
     }
 
     public override var isEnabled: Bool {
         didSet {
             checkbox.isEnabled = isEnabled
             applyText()
+            applyAccessibility()
         }
     }
 
     private let checkbox = PersonalizationCheckbox()
     private let label = UILabel()
 
-    public init(text: String? = nil, state: PersonalizationCheckbox.State = .unchecked) {
+    public init(text: String? = nil, state: PersonalizationCheckbox.State = .unchecked, size: Size = .md) {
         super.init(frame: .zero)
         self.text = text
+        self.size = size
         checkbox.checkState = state
         setup()
     }
@@ -55,26 +76,25 @@ public final class PersonalizationCheckboxWithLabel: UIControl {
         ])
 
         addTarget(self, action: #selector(toggle), for: .touchUpInside)
+        isAccessibilityElement = true
         applyText()
+        applyAccessibility()
     }
 
     @objc private func toggle() {
         guard isEnabled else { return }
-        checkbox.checkState = checkbox.checkState == .checked ? .unchecked : .checked
+        checkState = checkbox.checkState == .checked ? .unchecked : .checked
         sendActions(for: .valueChanged)
     }
 
     private func applyText() {
-        guard let text else {
-            label.attributedText = nil
-            return
+        accessibilityLabel = text
+        label.attributedText = text.map {
+            size.textStyle.attributed($0, color: isEnabled ? PersonalizationColor.textPrimary : PersonalizationColor.textHint)
         }
-        // Подпись 16/20 — кегль Base, но интерлиньяж SM, как в макете.
-        let style = PersonalizationTextStyle(size: 16, lineHeight: 20, tracking: 0, weight: .regular)
-        var attributes = style.attributes
-        attributes[.foregroundColor] = isEnabled
-            ? PersonalizationColor.textPrimary
-            : PersonalizationColor.textHint
-        label.attributedText = NSAttributedString(string: text, attributes: attributes)
+    }
+
+    private func applyAccessibility() {
+        accessibilityTraits = PersonalizationAccessibility.choiceTraits(selected: checkState == .checked, enabled: isEnabled)
     }
 }

@@ -6,6 +6,64 @@ import XCTest
 /// A grid card with long prices puts the old price above the price instead of cutting it.
 final class PersonalizationProductCardTests: XCTestCase {
 
+    /// The heights of the design file, 390, 327 and 120 with a rating; without it the row of 24 and its gap are gone.
+    func testTheCardsAreAsTallAsInTheDesign() {
+        let cards: [(PersonalizationProductCard.CardType, width: CGFloat, rated: CGFloat, plain: CGFloat)] = [
+            (.carousel, 220, 390, 358), (.grid, 161, 327, 295), (.list, 391, 120, 120)
+        ]
+        for (type, width, rated, plain) in cards {
+            for (rating, height) in [("4,7", rated), (nil, plain)] as [(String?, CGFloat)] {
+                let card = PersonalizationProductCard(type: type)
+                card.show(PersonalizationProduct(
+                    id: "1", name: "Product", price: "Price", brand: "Brand", ratingValue: rating, oldPrice: "Old price", discount: "-15%", actionText: "Action"
+                ))
+                XCTAssertEqual(KitTest.fit(card, width: width).height, height, accuracy: 0.5, "\(type), rating \(rating ?? "none")")
+            }
+        }
+    }
+
+    /// The master component of the design: the radius of the image, the discount at the bottom left
+    /// of the image (at the price in the list), the prices and the old price of 14/20.
+    func testTheCardsHaveTheLookOfTheDesign() throws {
+        let cards: [(PersonalizationProductCard.CardType, width: CGFloat, radius: CGFloat, price: (CGFloat, CGFloat))] = [
+            (.carousel, 220, 12, (20, 32)), (.grid, 161, 10, (18, 28)), (.list, 391, 8, (16, 24))
+        ]
+        for (type, width, radius, price) in cards {
+            let card = PersonalizationProductCard(type: type)
+            card.show(PersonalizationProduct(
+                id: "1", name: "Product", price: "Price", brand: "Brand", ratingValue: "4,7", reviews: 12, oldPrice: "Old price", discount: "-15%", actionText: "Action"
+            ))
+            KitTest.fit(card, width: width)
+            XCTAssertEqual(card.image.layer.cornerRadius, radius, "\(type)")
+            XCTAssertTrue(card.image.clipsToBounds)
+            let image = KitTest.frame(card.image, in: card)
+            let badge = try XCTUnwrap(KitTest.visible(PersonalizationBadge.self, in: card).first)
+            XCTAssertEqual(badge.view, .danger)
+            XCTAssertEqual(badge.size, .sm)
+            let priceLabel = try XCTUnwrap(KitTest.label("Price", in: card))
+            let old = try XCTUnwrap(KitTest.label("Old price", in: card))
+            assertText(priceLabel, price.0, price.1, .semibold, PersonalizationColor.textPrimary)
+            assertText(old, 14, 20, .regular, PersonalizationColor.textHint)
+            XCTAssertNotNil(old.attributedText?.attribute(.strikethroughStyle, at: 0, effectiveRange: nil), "struck through")
+            assertText(KitTest.label("Brand", in: card), 12, 16, .regular, PersonalizationColor.textSecondary)
+            assertText(KitTest.label("Product", in: card), type == .list ? 14 : 16, type == .list ? 20 : 24, .regular, PersonalizationColor.textPrimary)
+            let button = try XCTUnwrap(KitTest.visible(PersonalizationButton.self, in: card).first)
+            XCTAssertEqual(button.size, .md)
+            XCTAssertEqual(KitTest.frame(button, in: card).height, 40)
+            if type == .list {
+                XCTAssertEqual(KitTest.frame(badge, in: card).minX - KitTest.frame(priceLabel, in: card).maxX, 8, accuracy: 0.5, "next to the price")
+                XCTAssertEqual(KitTest.frame(badge, in: card).midY, KitTest.frame(priceLabel, in: card).midY, accuracy: 0.5)
+                XCTAssertEqual(KitTest.frame(old, in: card).minY, KitTest.frame(priceLabel, in: card).maxY, accuracy: 0.5, "under the price")
+                XCTAssertEqual(KitTest.frame(button, in: card).maxX, width, accuracy: 0.5, "at the end")
+            } else {
+                XCTAssertEqual(KitTest.frame(badge, in: card).minX, image.minX + 4, accuracy: 0.5, "\(type)")
+                XCTAssertEqual(KitTest.frame(badge, in: card).maxY, image.maxY - 4, accuracy: 0.5, "\(type)")
+                XCTAssertEqual(KitTest.frame(old, in: card).minX - KitTest.frame(priceLabel, in: card).maxX, 8, accuracy: 0.5)
+                XCTAssertEqual(KitTest.frame(button, in: card).width, width, "full width")
+            }
+        }
+    }
+
     func testWideListCardKeepsPriceAndButtonOnOneLine() {
         let card = listCard()
         layOut(card, width: 600)

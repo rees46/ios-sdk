@@ -73,8 +73,9 @@ final class PersonalizationRecommenderBlockTests: XCTestCase {
         wait(for: [turn], timeout: 2)
     }
 
-    private func titleRow(of block: PersonalizationRecommenderBlock) -> PersonalizationTitle? {
-        views(PersonalizationTitle.self, in: block).first
+    /// The row of the title: the title sits in it with the block's paddings.
+    private func titleRow(of block: PersonalizationRecommenderBlock) -> UIView? {
+        views(PersonalizationTitle.self, in: block).first?.superview
     }
 
     private func views<T: UIView>(_ type: T.Type, in root: UIView) -> [T] {
@@ -117,6 +118,25 @@ final class PersonalizationRecommenderBlockTests: XCTestCase {
         XCTAssertTrue(sdk.recommendCalls.isEmpty)
         XCTAssertEqual(block.products.map(\.id), ["0", "1"])
         XCTAssertEqual(titleRow(of: block)?.isHidden, true)
+    }
+
+    // MARK: - Favourites
+
+    func testFavourites_reachTheCards_andTheTapReachesTheHost() {
+        var changes: [String] = []
+        sdk.recommendResults = [recommendations(2)]
+        let block = makeBlock {
+            $0.favoriteIds = ["1"]
+            $0.onFavoriteChange = { changes.append("\($0.id) \($1)") }
+        }
+        window.layoutIfNeeded()
+
+        let hearts = views(PersonalizationHeartBadge.self, in: block)
+        XCTAssertEqual(hearts.filter { $0.checked && !$0.isHidden }.count, 1)
+        hearts.first { !$0.checked }?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(changes, ["0 true"])
+        XCTAssertEqual(block.favoriteIds, ["0", "1"])
+        XCTAssertTrue(sdk.storedSources.isEmpty, "a heart sends nothing")
     }
 
     // MARK: - Request, states, callbacks
@@ -394,15 +414,83 @@ final class PersonalizationRecommenderBlockTests: XCTestCase {
 
     func testProductsBlock_dropsTheTitleRow_onlyWithoutTextAndShowAll() {
         let block = PersonalizationProductsBlock(layout: .carousel)
-        let row = { self.views(PersonalizationTitle.self, in: block)[0] }
-        XCTAssertTrue(row().isHidden)
+        let shown = { !KitTest.visible(PersonalizationTitle.self, in: block).isEmpty }
+        XCTAssertFalse(shown())
 
         block.text = "Similar"
-        XCTAssertFalse(row().isHidden)
+        XCTAssertTrue(shown())
         block.text = ""
-        XCTAssertTrue(row().isHidden)
+        XCTAssertFalse(shown())
         block.showAllText = "Show all"
-        XCTAssertFalse(row().isHidden, "the row still holds the show-all button")
+        XCTAssertTrue(shown(), "the row still holds the show-all button")
+    }
+
+    /// Product/Recommender/Carousel (90:655): paddings of 16, the title, the cards and the bars
+    /// 16 apart, the cards 16 apart; the band of cards runs from edge to edge.
+    func testProductsBlock_theCarouselHasThePaddingsOfTheDesign() throws {
+        let block = PersonalizationProductsBlock(layout: .carousel)
+        block.text = "We also recommend"
+        block.showAllText = "Show all"
+        block.showDots = true
+        block.products = (0..<5).map {
+            PersonalizationProduct(id: "\($0)", name: "Product", price: "9 999", brand: "Brand", ratingValue: "4,7", reviews: 3, oldPrice: "15 999", discount: "-15%", actionText: "Action")
+        }
+        block.translatesAutoresizingMaskIntoConstraints = false
+        window.addSubview(block)
+        NSLayoutConstraint.activate([
+            block.topAnchor.constraint(equalTo: window.topAnchor),
+            block.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+            block.widthAnchor.constraint(equalToConstant: 402)
+        ])
+        window.layoutIfNeeded()
+        window.layoutIfNeeded()
+        XCTAssertEqual(block.bounds.height, 506, "16 + 32 + 16 + 390 + 16 + 20 + 16")
+        XCTAssertEqual(block.fittingHeight(forWidth: 402), 506)
+
+        let title = try XCTUnwrap(KitTest.visible(PersonalizationTitle.self, in: block).first)
+        XCTAssertEqual(KitTest.frame(title, in: block), CGRect(x: 16, y: 16, width: 370, height: 32))
+        let list = try XCTUnwrap(KitTest.visible(PersonalizationProductsList.self, in: block).first)
+        XCTAssertEqual(KitTest.frame(list, in: block), CGRect(x: 0, y: 64, width: 402, height: 390))
+        let cards = KitTest.visible(PersonalizationProductCard.self, in: list)
+            .map { KitTest.frame($0, in: list).offsetBy(dx: list.collectionView.contentOffset.x, dy: 0) }
+            .sorted { $0.minX < $1.minX }
+        XCTAssertEqual(cards.first?.minX, 16)
+        XCTAssertEqual(cards[1].minX - cards[0].maxX, 16)
+        let dots = try XCTUnwrap(KitTest.visible(PersonalizationDots.self, in: block).first)
+        XCTAssertEqual(dots.view, .bar)
+        XCTAssertEqual(KitTest.frame(dots, in: block), CGRect(x: 16, y: 470, width: 370, height: 20))
+
+    }
+
+    /// Product/Recommender/Grid (126:1944) and List (126:2551): the same paddings of 16, the title
+    /// 16 above the products, the products inside the paddings.
+    func testProductsBlock_theGridAndTheListHaveThePaddingsOfTheDesign() throws {
+        for layout in [PersonalizationProductsList.Layout.grid, .list] {
+            let block = PersonalizationProductsBlock(layout: layout)
+            block.text = "We also recommend"
+            block.showDots = true
+            block.products = (0..<6).map { PersonalizationProduct(id: "\($0)", name: "Product", price: "9 999", actionText: "Action") }
+            block.translatesAutoresizingMaskIntoConstraints = false
+            window.addSubview(block)
+            NSLayoutConstraint.activate([
+                block.topAnchor.constraint(equalTo: window.topAnchor),
+                block.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+                block.widthAnchor.constraint(equalToConstant: 402)
+            ])
+            window.layoutIfNeeded()
+            window.layoutIfNeeded()
+            let title = try XCTUnwrap(KitTest.visible(PersonalizationTitle.self, in: block).first)
+            XCTAssertEqual(KitTest.frame(title, in: block), CGRect(x: 16, y: 16, width: 370, height: 32), "\(layout)")
+            let list = try XCTUnwrap(KitTest.visible(PersonalizationProductsList.self, in: block).first)
+            let frame = KitTest.frame(list, in: block)
+            XCTAssertEqual(frame.minX, 16, "\(layout)")
+            XCTAssertEqual(frame.width, 370, "\(layout)")
+            XCTAssertEqual(frame.minY, 64, "\(layout)")
+            XCTAssertEqual(block.bounds.height, frame.maxY + 16, "\(layout)")
+            XCTAssertEqual(block.fittingHeight(forWidth: 402), block.bounds.height, "\(layout)")
+            XCTAssertTrue(KitTest.visible(PersonalizationDots.self, in: block).isEmpty, "no dots without a carousel")
+            block.removeFromSuperview()
+        }
     }
 
     func testProductsBlock_passesTheRatingFlagToItsCards() {

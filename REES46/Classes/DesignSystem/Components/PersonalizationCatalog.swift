@@ -8,11 +8,12 @@ import UIKit
 /// `PersonalizationSearchResultsTitle`, у категории `PersonalizationTitle` с
 /// переключателем вида. Поэтому заголовок здесь — слот, а не вариант.
 /// Три нижних элемента в макете скрываемые (showLoader, showCount, showLoadMore).
-/// Шаг блока 12, внутри плитки — 16 по обеим осям.
+/// Шаги как в макете: от заголовка до товаров 16, от товаров до нижних строк 32 (поля 16
+/// плитки и 16 рамки под ней), между нижними строками 16; внутри плитки — 16 по обеим осям.
 ///
 /// Пустая выдача — страница SearchResultsScreen, Search Results/Empty State (319:7743):
-/// заголовок тот же, вместо плитки `PersonalizationEmptyState`. Показывается, когда
-/// задан `emptyText` и товаров нет. Ошибка загрузки (`errorText`) в макете не нарисована:
+/// заголовок тот же, вместо плитки `PersonalizationState` — лупа 80 Semantic/Neutral Subtle
+/// и текст. Показывается, когда задан `emptyText` и товаров нет. Ошибка загрузки (`errorText`) в макете не нарисована:
 /// на том же месте тот же `PersonalizationEmptyState`, но с кнопкой повтора под текстом.
 ///
 /// Весь каталог — одна лента `UICollectionView`: заголовок, карточки и нижние элементы —
@@ -91,6 +92,16 @@ public final class PersonalizationCatalog: UIView {
     /// Нажатие на карточку — открыть товар.
     public var onProductTap: ((PersonalizationProduct) -> Void)?
 
+    /// Id товаров в избранном. Нажатие на сердце меняет набор само, заданное хостом главнее.
+    public var favoriteIds: Set<String> = [] {
+        didSet { if oldValue != favoriteIds { applyFavorites() } }
+    }
+
+    /// Нажатие на сердце карточки: товар и новое значение. `nil` — карточки без сердец.
+    public var onFavoriteChange: ((PersonalizationProduct, Bool) -> Void)? {
+        didSet { if (oldValue == nil) != (onFavoriteChange == nil) { applyFavorites() } }
+    }
+
     /// Пропорция картинок карточек, см. `PersonalizationProductCard.imageAspect`.
     public var imageAspect: PersonalizationProductImage.Aspect = .square {
         didSet { if oldValue != imageAspect { reload(.products) } }
@@ -137,7 +148,13 @@ public final class PersonalizationCatalog: UIView {
         didSet { invalidatePlan() }
     }
 
-    private let emptyState = PersonalizationEmptyState()
+    /// Заголовок выдачи лежит во всю ширину каталога, поверх боковых полей ленты: поля 16 по
+    /// бокам у него свои, как в макете.
+    private var headerSpansInsets: Bool {
+        header is PersonalizationSearchResultsTitle
+    }
+
+    private let emptyState = PersonalizationState(icon: PersonalizationIcons.magnifier)
     private let errorState = PersonalizationEmptyState()
     private let loaderRow = UIView()
     private let loader = PersonalizationLoader()
@@ -353,10 +370,37 @@ public final class PersonalizationCatalog: UIView {
         card.show(product)
         card.onAction = { [weak self] in self?.onProductAction?(product) }
         card.onTap = { [weak self] in self?.onProductTap?(product) }
+        showFavorite(card, at: indexPath)
         // Карточка переиспользуется: картинка прошлого товара не должна в ней мелькнуть.
         card.image.imageView.image = nil
         imageLoader?(card.image.imageView, product)
         return cell
+    }
+
+    /// Сердца уже созданных карточек — без перезагрузки: их картинки не грузятся заново.
+    private func applyFavorites() {
+        for path in collectionView.indexPathsForVisibleItems {
+            if let cell = collectionView.cellForItem(at: path) as? ProductCell { showFavorite(cell.card, at: path) }
+        }
+    }
+
+    private func showFavorite(_ card: PersonalizationProductCard, at indexPath: IndexPath) {
+        guard products.indices.contains(indexPath.item) else { return }
+        let product = products[indexPath.item]
+        card.isFavorite = favoriteIds.contains(product.id)
+        card.onFavoriteChange = onFavoriteChange == nil ? nil : { [weak self] favorite in
+            self?.favoriteChanged(product, favorite)
+        }
+    }
+
+    private func favoriteChanged(_ product: PersonalizationProduct, _ favorite: Bool) {
+        if favorite { favoriteIds.insert(product.id) } else { favoriteIds.remove(product.id) }
+        onFavoriteChange?(product, favorite)
+    }
+
+    /// Ячейка, заготовленная заранее, могла не застать смену избранного.
+    private func willDisplay(_ cell: UICollectionViewCell, at indexPath: IndexPath) {
+        if let cell = cell as? ProductCell { showFavorite(cell.card, at: indexPath) }
     }
 
     /// Следующая страница — за полэкрана до конца ленты.
@@ -398,26 +442,30 @@ public final class PersonalizationCatalog: UIView {
             let frames = Section.allCases.map { Array(repeating: CGRect.zero, count: numberOfItems(in: $0)) }
             return Plan(width: width, frames: frames, height: 0)
         }
-        let block = PersonalizationSpacing.lg  // 12
         let tile = PersonalizationSpacing.xl   // 16
         var frames: [[CGRect]] = Section.allCases.map { _ in [] }
         var y: CGFloat = 0
-        var placed = false
+        var previous: Section?
 
-        // Шаг блока — только между строками, которые есть: скрытый элемент места не держит.
-        func row(_ view: UIView) -> CGRect {
-            if placed { y += block }
-            placed = true
-            let frame = CGRect(x: 0, y: y, width: width, height: measure(view, width: width))
+        // Шаг — только между строками, которые есть: скрытый элемент места не держит.
+        func gap(before section: Section) {
+            if let previous { y += Self.gap(from: previous, to: section) }
+            previous = section
+        }
+
+        func row(_ view: UIView, in section: Section, spansInsets: Bool = false) -> CGRect {
+            gap(before: section)
+            let left = spansInsets ? contentInset.left : 0
+            let rowWidth = spansInsets ? width + contentInset.left + contentInset.right : width
+            let frame = CGRect(x: -left, y: y, width: rowWidth, height: measure(view, width: rowWidth))
             y = frame.maxY
             return frame
         }
 
-        frames[Section.header.rawValue] = rowViews(in: .header).map(row)
+        frames[Section.header.rawValue] = rowViews(in: .header).map { row($0, in: .header, spansInsets: headerSpansInsets) }
 
         if !products.isEmpty {
-            if placed { y += block }
-            placed = true
+            gap(before: .products)
             let columns = self.columns
             let cellWidth = columns == 1 ? width : floor((width - tile) / 2)
             let heights = cardHeights(width: cellWidth)
@@ -438,8 +486,13 @@ public final class PersonalizationCatalog: UIView {
             frames[Section.products.rawValue] = cards
         }
 
-        frames[Section.footer.rawValue] = rowViews(in: .footer).map(row)
+        frames[Section.footer.rawValue] = rowViews(in: .footer).map { row($0, in: .footer) }
         return Plan(width: width, frames: frames, height: y)
+    }
+
+    /// Шаги макета: от заголовка 16, от товаров до нижних строк 32, между нижними строками 16.
+    private static func gap(from previous: Section, to next: Section) -> CGFloat {
+        previous == .products ? 2 * PersonalizationSpacing.xl : PersonalizationSpacing.xl
     }
 
     private func measure(_ view: UIView, width: CGFloat) -> CGFloat {
@@ -463,7 +516,7 @@ public final class PersonalizationCatalog: UIView {
         } else {
             planned = nil
         }
-        guard let planned, measure(view, width: plan.width) != planned.height else { return }
+        guard let planned, measure(view, width: planned.width) != planned.height else { return }
         invalidatePlan()
     }
 
@@ -592,6 +645,10 @@ public final class PersonalizationCatalog: UIView {
                 return collectionView.dequeueReusableCell(withReuseIdentifier: ProductCell.reuseId, for: indexPath)
             }
             return catalog.cell(collectionView, at: indexPath)
+        }
+
+        func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+            catalog?.willDisplay(cell, at: indexPath)
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {

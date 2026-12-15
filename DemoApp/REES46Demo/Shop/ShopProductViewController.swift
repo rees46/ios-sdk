@@ -6,8 +6,8 @@ import REES46
 /// and popular, each titled by the server and hidden while it has no products; and a bar pinned to
 /// the bottom with the price and "Add to cart". Opening the page sends `productView`.
 ///
-/// The page has no navigation bar and no search: the card runs under the status bar, a round back
-/// button floats over it, the swipe back works too. While the product loads the page shows the
+/// The page has no navigation bar and no search: the shop's header sits on the card's surface, the
+/// card goes on under it, a round back button floats over the photo, the swipe back works too. While the product loads the page shows the
 /// kit's loader in the middle; a failed request — the kit's empty state with the error text and
 /// "Retry".
 final class ShopProductViewController: UIViewController {
@@ -29,8 +29,8 @@ final class ShopProductViewController: UIViewController {
     /// Fills the space above the card when the page is pulled down, so the card never shows its top.
     private let heroBackdrop = UIView()
     private let photo = UIImageView()
-    /// The photo starts under the status bar: the page scrolls under it and sets the gap itself.
-    private lazy var photoTop = photo.topAnchor.constraint(equalTo: hero.topAnchor)
+    /// The photo starts 8 below the header.
+    private lazy var photoTop = photo.topAnchor.constraint(equalTo: hero.topAnchor, constant: PersonalizationSpacing.md)
     private let brandLabel = UILabel()
     private let nameLabel = UILabel()
     private let priceLabel = UILabel()
@@ -73,12 +73,6 @@ final class ShopProductViewController: UIViewController {
             sdk.tracking.productView(itemId: self.productId)
             self.load()
         }
-    }
-
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        photoTop.constant = view.safeAreaInsets.top + PersonalizationSpacing.md
-        scroll.verticalScrollIndicatorInsets.top = view.safeAreaInsets.top
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -162,7 +156,7 @@ final class ShopProductViewController: UIViewController {
 
     @objc private func cartTapped() {
         guard let product else { return }
-        Shop.addToCart(productId: product.id, price: product.price)
+        Shop.addToCart(product.cartProduct)
     }
 
     @objc private func backTapped() {
@@ -175,10 +169,12 @@ final class ShopProductViewController: UIViewController {
 private extension ShopProductViewController {
 
     func setupLayout() {
+        // The header on the card's colour: the card goes on under it.
+        let header = shopAddHeader(surface: PersonalizationColor.backgroundCard)
         setupCartBar()
 
-        // The card runs under the status bar, so the scroll does not shift its content by the
-        // safe area: the photo keeps the gap itself (`photoTop`).
+        // The page starts under the header, so the scroll does not shift its content by the safe
+        // area: the photo keeps the gap itself (`photoTop`).
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.alwaysBounceVertical = true
         scroll.translatesAutoresizingMaskIntoConstraints = false
@@ -188,13 +184,13 @@ private extension ShopProductViewController {
 
         let blocksColumn = UIStackView(arrangedSubviews: blocks)
         blocksColumn.axis = .vertical
-        // A block with no products is hidden, and the stack skips it along with its gap.
-        blocksColumn.spacing = PersonalizationSpacing.xl3
-        let blocksRow = blocksColumn.shopInset()
+        // A block with no products is hidden, and the stack skips it along with its gap. The
+        // carousels have their own paddings of 16 and run from edge to edge: 32 between them.
+        let blocksRow = blocksColumn.shopInset(horizontal: 0)
 
         let column = UIStackView(arrangedSubviews: [hero, blocksRow])
         column.axis = .vertical
-        column.spacing = PersonalizationSpacing.xl3
+        column.spacing = PersonalizationSpacing.md  // 8, and 16 of the carousel's own padding
         column.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(column)
         heroBackdrop.backgroundColor = PersonalizationColor.backgroundCard
@@ -202,7 +198,7 @@ private extension ShopProductViewController {
         scroll.insertSubview(heroBackdrop, belowSubview: column)
 
         NSLayoutConstraint.activate([
-            scroll.topAnchor.constraint(equalTo: view.topAnchor),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor),
             scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             // The content ends 24 above the bar.
@@ -227,20 +223,17 @@ private extension ShopProductViewController {
             loader.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             loader.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             // The empty state centres its text and "Retry" in itself.
-            errorState.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            errorState.topAnchor.constraint(equalTo: header.bottomAnchor),
             errorState.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             errorState.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
             errorState.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor)
         ])
 
-        // The card's colour: invisible over the card, a plain bar over the blocks scrolled under it.
-        shopCoverStatusBar(with: PersonalizationColor.backgroundCard)
-
         // Over everything, in every state: the way back while the product loads or fails too.
         backButton.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(backButton)
         NSLayoutConstraint.activate([
-            backButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            backButton.topAnchor.constraint(equalTo: header.bottomAnchor),
             backButton.leadingAnchor.constraint(
                 equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: PersonalizationSpacing.paddingX
             )
@@ -340,7 +333,9 @@ private extension ShopProductViewController {
         for block in blocks {
             block.actionText = Shop.actionText
             block.onProductTap = { [weak self] product in self?.openShopProduct(product.id) }
-            block.onProductAction = { product in Shop.addToCart(productId: product.id) }
+            block.onProductAction = { [weak self, weak block] product in
+                Shop.addToCart(recommended: product, source: block?.trackingSource, from: self)
+            }
         }
     }
 }

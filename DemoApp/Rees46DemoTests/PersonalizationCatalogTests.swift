@@ -152,14 +152,19 @@ final class PersonalizationCatalogTests: XCTestCase {
         let count = frame(list, section: 2, item: 0)
 
         XCTAssertEqual(top.height, 40)
-        XCTAssertEqual(first.minY, top.maxY + 12)
+        XCTAssertEqual(first.minY, top.maxY + 16, "16 below the title, as the grid's padding")
         XCTAssertEqual(second.minY, first.minY)
         XCTAssertEqual(second.height, first.height, "a grid row is as tall as its tallest card")
         XCTAssertEqual(second.minX - first.maxX, 16, accuracy: 1)
         XCTAssertEqual(second.maxX, catalog.bounds.width, accuracy: 0.5)
         XCTAssertEqual(third.minY, first.maxY + 16)
         XCTAssertEqual(third.minX, 0)
-        XCTAssertEqual(count.minY, third.maxY + 12)
+        XCTAssertEqual(count.minY, third.maxY + 32, "the paddings of the grid and of the frame below it")
+
+        catalog.loadMoreText = "Load more"
+        window.layoutIfNeeded()
+        XCTAssertEqual(frame(list, section: 2, item: 1).minY, frame(list, section: 2, item: 0).maxY + 16, "the rows below are 16 apart")
+        catalog.loadMoreText = nil
 
         catalog.isLoading = true
         XCTAssertEqual(list.numberOfItems(inSection: 2), 1, "while loading the loader replaces count and load more")
@@ -220,7 +225,21 @@ final class PersonalizationCatalogTests: XCTestCase {
         settle()
 
         XCTAssertGreaterThan(frame(list, section: 1, item: 0).minY, before + 20)
-        XCTAssertEqual(frame(list, section: 1, item: 0).minY, frame(list, section: 0, item: 0).maxY + 12)
+        XCTAssertEqual(frame(list, section: 1, item: 0).minY, frame(list, section: 0, item: 0).maxY + 16)
+    }
+
+    /// Search Results/Empty State (319:7743): the magnifier of 80 in Semantic/Neutral Subtle above the text.
+    func testTheEmptyResultsShowTheMagnifierAboveTheText() throws {
+        let catalog = PersonalizationCatalog()
+        catalog.isScrollEnabled = false
+        catalog.emptyText = "No results for your request."
+        catalog.products = []
+        KitTest.fit(catalog, width: 370)
+        let state = try XCTUnwrap(KitTest.views(PersonalizationState.self, in: catalog).first)
+        let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: state).first)
+        XCTAssertEqual(icon.bounds.size, CGSize(width: 80, height: 80))
+        assertColor(icon.tintColor, PersonalizationColor.neutralSubtle)
+        assertText(KitTest.label("No results for your request.", in: state), 18, 28, .regular, PersonalizationColor.textSecondary)
     }
 
     // MARK: - Inside another scroll view
