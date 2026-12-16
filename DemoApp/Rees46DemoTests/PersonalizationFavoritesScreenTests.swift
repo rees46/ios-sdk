@@ -1,0 +1,321 @@
+import XCTest
+@testable import REES46
+
+/// The favorites screen over a store of its own and a fake SDK whose `recommend` answers are
+/// scripted: the device's list at once, the loader rather than the empty state while the first
+/// request goes, no request without a block code, the merge of the answer, an error or an empty
+/// answer that leave the list, the heart that takes a product away, the screen following the store,
+/// and the screen's code for popups v3. Nothing reaches a server.
+final class PersonalizationFavoritesScreenTests: XCTestCase {
+
+    private let suite = "PersonalizationFavoritesScreenTests"
+    private var window: UIWindow!
+    private var sdk: FakeSDK!
+    private var favorites: PersonalizationFavorites!
+    private var screen: PersonalizationFavoritesScreen!
+    private var reported: [String] = []
+    private var errors: [SdkError] = []
+
+    override func setUp() {
+        super.setUp()
+        // Never shown: the screen lays out the same in a hidden window.
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        UserDefaults().removePersistentDomain(forName: suite)
+        sdk = FakeSDK(shopId: "favorites-screen-tests")
+        favorites = PersonalizationFavorites(shopId: sdk.shopId, defaults: UserDefaults(suiteName: suite) ?? .standard)
+        favorites.bind(sdk)
+        PersonalizationFavorites.use(favorites, forShop: sdk.shopId)
+        reported = []
+        errors = []
+        screen = PersonalizationFavoritesScreen()
+        screen.frame = window.bounds
+        screen.reportScreen = { [weak self] _, name in self?.reported.append(name) }
+        screen.onError = { [weak self] error in self?.errors.append(error) }
+    }
+
+    override func tearDown() {
+        screen = nil
+        PersonalizationFavorites.use(nil, forShop: "favorites-screen-tests")
+        UserDefaults().removePersistentDomain(forName: suite)
+        favorites = nil
+        sdk = nil
+        window = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    /// An explicit instance and the screen on the window: one show.
+    private func open(blockCode: String? = nil) {
+        screen.blockCode = blockCode
+        screen.attach(sdk)
+        window.addSubview(screen)
+        window.layoutIfNeeded()
+    }
+
+    private func product(_ id: String) -> PersonalizationProduct {
+        PersonalizationProduct(id: id, name: "Product \(id)", price: "10 ₽", brand: "Brand", ratingValue: "4,7", reviews: 257)
+    }
+
+    private func answer(_ ids: [String]) -> Result<RecommenderResponse, SdkError> {
+        let items: [[String: Any]] = ids.map { ["id": $0, "name": "Server \($0)", "price": 9.0, "price_formatted": "9 ₽"] }
+        return .success(RecommenderResponse(json: ["title": "Favorites", "recommends": items]))
+    }
+
+    private var shownIds: [String] {
+        screen.products.map(\.id)
+    }
+
+    private var showsEmptyState: Bool {
+        !screen.emptyState.isHidden && screen.catalog.isHidden
+    }
+
+    private var hearts: [PersonalizationHeartBadge] {
+        KitTest.visible(PersonalizationHeartBadge.self, in: screen.catalog)
+    }
+
+    private var events: [String] {
+        sdk.trackedEvents.map { event -> String in
+            switch event {
+            case .productAddedToFavorites(let id): return "wish \(id)"
+            case .productRemovedFromFavorites(let id): return "remove_wish \(id)"
+            case .synchronizeFavorites(let ids): return "full_wish \(ids)"
+            default: return "other"
+            }
+        }
+    }
+
+    // MARK: - Without a block code
+
+    func testWithoutABlockCodeTheServerIsNotAsked() {
+        favorites.add(product("1"))
+        open()
+        XCTAssertTrue(sdk.recommendCalls.isEmpty)
+        XCTAssertEqual(shownIds, ["1"])
+        XCTAssertFalse(screen.catalog.isLoading)
+        XCTAssertFalse(showsEmptyState)
+
+        screen.blockCode = "   "
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        XCTAssertTrue(sdk.recommendCalls.isEmpty, "a blank code is none")
+    }
+
+    func testAnEmptyListWithoutABlockCodeShowsTheEmptyStateAtOnce() {
+        open()
+        XCTAssertTrue(showsEmptyState)
+        XCTAssertFalse(screen.catalog.isLoading)
+        XCTAssertEqual(KitTest.texts(in: screen.emptyState), ["You have not added any products to favorites yet."])
+        XCTAssertEqual(screen.title.text, "Favorites")
+    }
+
+    // MARK: - With a block code
+
+    func testTheLoaderAndNotTheEmptyStateWhileTheFirstRequestGoes() {
+        sdk.holdsRecommend = true
+        open(blockCode: "favorites-block")
+
+        XCTAssertEqual(sdk.recommendCalls.count, 1)
+        XCTAssertEqual(sdk.recommendCalls.first?.blockId, "favorites-block")
+        XCTAssertEqual(sdk.recommendCalls.first?.extended, true)
+        XCTAssertNil(sdk.recommendCalls.first?.itemId)
+        XCTAssertTrue(screen.catalog.isLoading)
+        XCTAssertTrue(screen.isLoading)
+        XCTAssertFalse(showsEmptyState)
+
+        sdk.heldRecommend[0](answer([]))
+        XCTAssertFalse(screen.catalog.isLoading)
+        XCTAssertTrue(showsEmptyState)
+    }
+
+    func testTheDevicesListShowsAtOnceWhileTheBlockLoads() {
+        favorites.add(product("1"))
+        sdk.holdsRecommend = true
+        open(blockCode: "favorites-block")
+
+        XCTAssertEqual(shownIds, ["1"])
+        XCTAssertFalse(screen.catalog.isLoading, "no loader over the device's list")
+
+        sdk.heldRecommend[0](answer(["2", "1"]))
+        XCTAssertEqual(shownIds, ["1", "2"])
+        XCTAssertEqual(screen.products[0].price, "9 ₽", "the local card takes the fresher price")
+        XCTAssertEqual(favorites.items.map(\.origin), [.local, .server])
+        XCTAssertEqual(events, ["wish 1"], "the merge sends nothing")
+    }
+
+    func testTheAnswerIsMergedByTheRules() {
+        favorites.add(product("1"))
+        favorites.add(product("3"))
+        favorites.remove("3")
+        favorites.add(product("2"))
+        sdk.recommendResults = [answer(["3", "4", "1", "5"])]
+        open(blockCode: "favorites-block")
+
+        XCTAssertEqual(shownIds, ["2", "1", "4", "5"])
+        XCTAssertEqual(events, ["wish 1", "wish 3", "remove_wish 3", "wish 2"])
+    }
+
+    func testAnErrorLeavesTheListWithoutAnErrorScreen() {
+        favorites.add(product("1"))
+        sdk.recommendResults = [.failure(.networkOfflineError)]
+        open(blockCode: "favorites-block")
+
+        XCTAssertEqual(shownIds, ["1"])
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertFalse(screen.catalog.isLoading)
+        XCTAssertNil(screen.catalog.errorText)
+        XCTAssertFalse(showsEmptyState)
+    }
+
+    func testAnErrorOnAnEmptyListShowsTheEmptyState() {
+        sdk.recommendResults = [.failure(.networkOfflineError)]
+        open(blockCode: "favorites-block")
+        XCTAssertTrue(showsEmptyState)
+        XCTAssertEqual(errors.count, 1)
+    }
+
+    func testAnEmptyAnswerLeavesTheList() {
+        favorites.add(product("1"))
+        sdk.recommendResults = [answer([])]
+        open(blockCode: "favorites-block")
+        XCTAssertEqual(shownIds, ["1"])
+        XCTAssertEqual(screen.products[0].price, "10 ₽")
+        XCTAssertTrue(errors.isEmpty)
+    }
+
+    func testOneRequestPerShow() {
+        sdk.recommendResults = [answer(["1"]), answer(["2"])]
+        open(blockCode: "favorites-block")
+        window.layoutIfNeeded()
+        XCTAssertEqual(sdk.recommendCalls.count, 1)
+
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        XCTAssertEqual(sdk.recommendCalls.count, 2)
+        XCTAssertEqual(shownIds, ["1", "2"])
+    }
+
+    // MARK: - Hearts and the store
+
+    func testEveryHeartIsFilledAndATapTakesTheProductAway() {
+        favorites.add(product("1"))
+        favorites.add(product("2"))
+        open()
+        XCTAssertEqual(hearts.count, 2)
+        XCTAssertTrue(hearts.allSatisfy(\.checked))
+
+        hearts[0].sendActions(for: .touchUpInside)
+        window.layoutIfNeeded()
+
+        XCTAssertEqual(screen.products.count, 1)
+        XCTAssertEqual(favorites.items.count, 1)
+        XCTAssertEqual(shownIds, favorites.items.map(\.id))
+        XCTAssertEqual(hearts.count, 1)
+        XCTAssertTrue(hearts.allSatisfy(\.checked))
+        XCTAssertEqual(events.filter { $0.hasPrefix("remove_wish") }.count, 1)
+        XCTAssertFalse(events.contains { $0.hasPrefix("full_wish") })
+    }
+
+    func testTheScreenFollowsTheStore() {
+        open()
+        XCTAssertTrue(showsEmptyState)
+
+        favorites.add(product("5"))
+        XCTAssertEqual(shownIds, ["5"])
+        XCTAssertFalse(showsEmptyState)
+
+        favorites.remove("5")
+        XCTAssertTrue(shownIds.isEmpty)
+        XCTAssertTrue(showsEmptyState)
+    }
+
+    func testTheScreenUsesTheStoreOfItsShop() {
+        open()
+        XCTAssertTrue(screen.favorites === favorites)
+    }
+
+    // MARK: - Taps and texts
+
+    func testATappedProductGoesToTheHostWithoutASource() {
+        favorites.add(product("1"))
+        var tapped: [String] = []
+        var actions: [String] = []
+        screen.onProductTap = { tapped.append($0.id) }
+        screen.onProductAction = { actions.append($0.id) }
+        screen.productActionText = "Add to cart"
+        open()
+
+        XCTAssertEqual(screen.products.map(\.actionText), ["Add to cart"])
+        screen.catalog.onProductTap?(screen.products[0])
+        screen.catalog.onProductAction?(screen.products[0])
+        XCTAssertEqual(tapped, ["1"])
+        XCTAssertEqual(actions, ["1"])
+        XCTAssertTrue(sdk.storedSources.isEmpty)
+    }
+
+    func testContinueShoppingOnlyWithAHandler() {
+        open()
+        XCTAssertTrue(KitTest.visible(PersonalizationButton.self, in: screen.emptyState).isEmpty)
+
+        var continued = 0
+        screen.onContinueShopping = { continued += 1 }
+        let buttons = KitTest.visible(PersonalizationButton.self, in: screen.emptyState)
+        XCTAssertEqual(buttons.count, 1)
+        XCTAssertEqual(buttons.first?.text, "Continue shopping")
+        buttons.first?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(continued, 1)
+    }
+
+    func testTheBackArrowOnlyWithAHandler() {
+        open()
+        let back = { KitTest.visible(PersonalizationButton.self, in: self.screen.title) }
+        XCTAssertTrue(back().isEmpty)
+        screen.onBack = {}
+        XCTAssertEqual(back().count, 1)
+    }
+
+    func testTheTextsAreTheHosts() {
+        screen.titleText = "Избранное"
+        screen.emptyText = "Вы еще не добавляли товары в избранное."
+        screen.continueShoppingText = "К покупкам"
+        screen.onContinueShopping = {}
+        open()
+        XCTAssertEqual(screen.title.text, "Избранное")
+        XCTAssertEqual(KitTest.texts(in: screen.emptyState), ["Вы еще не добавляли товары в избранное.", "К покупкам"])
+    }
+
+    // MARK: - Popups v3
+
+    func testTheScreenNameGoesOnEveryShow() {
+        open()
+        XCTAssertEqual(reported, ["favorites"])
+        screen.removeFromSuperview()
+        XCTAssertEqual(reported, ["favorites"])
+        window.addSubview(screen)
+        XCTAssertEqual(reported, ["favorites", "favorites"])
+    }
+
+    func testAScreenNameOfTheHost() {
+        screen.screenName = "wishlist"
+        open()
+        XCTAssertEqual(reported, ["wishlist"])
+    }
+
+    func testNoScreenNameNoReport() {
+        screen.screenName = nil
+        open()
+        XCTAssertTrue(reported.isEmpty)
+    }
+
+    func testNothingIsReportedBeforeTheScreenIsShown() {
+        screen.attach(sdk)
+        XCTAssertTrue(reported.isEmpty)
+        XCTAssertTrue(sdk.recommendCalls.isEmpty)
+    }
+
+    func testTheDefaultScreenNameIsFavorites() {
+        let screen = PersonalizationFavoritesScreen()
+        XCTAssertEqual(screen.screenName, "favorites")
+        XCTAssertEqual(PersonalizationFavoritesScreen.defaultScreenName, "favorites")
+    }
+}
