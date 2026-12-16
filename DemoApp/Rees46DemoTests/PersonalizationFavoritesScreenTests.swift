@@ -372,14 +372,47 @@ final class PersonalizationFavoritesScreenTests: XCTestCase {
         XCTAssertTrue(sdk.recommendCalls.isEmpty)
     }
 
-    func testTheCardsSayAddToCartByDefaultAndNoneWithoutAText() {
+    /// The texts of the cards' action buttons on screen.
+    private var cardButtons: [String] {
+        KitTest.visible(PersonalizationProductCard.self, in: screen.catalog).flatMap { card in
+            KitTest.visible(PersonalizationButton.self, in: card).map { $0.text ?? "" }
+        }
+    }
+
+    func testWithoutAHandlerTheCardsHaveNoButton() {
         favorites.add(product("1"))
         open()
-        XCTAssertEqual(screen.products.map(\.actionText), ["Add to cart"])
-        XCTAssertNil(favorites.items.first?.product.actionText, "the store keeps no button text")
+        XCTAssertEqual(screen.productActionText, "Add to cart", "the text is there")
+        XCTAssertEqual(screen.products.map(\.actionText), [nil], "but a button without a handler leads nowhere")
+        XCTAssertTrue(cardButtons.isEmpty)
+    }
 
-        screen.productActionText = nil
+    func testAHandlerBringsTheButtonWithTheDefaultTextAndTakingItAwayRemovesIt() {
+        favorites.add(product("1"))
+        open()
+        var actions: [String] = []
+        screen.onProductAction = { actions.append($0.id) }
+        window.layoutIfNeeded()
+
+        XCTAssertEqual(screen.products.map(\.actionText), ["Add to cart"])
+        XCTAssertEqual(cardButtons, ["Add to cart"])
+        XCTAssertNil(favorites.items.first?.product.actionText, "the store keeps no button text")
+        screen.catalog.onProductAction?(screen.products[0])
+        XCTAssertEqual(actions, ["1"])
+
+        screen.onProductAction = nil
+        window.layoutIfNeeded()
         XCTAssertEqual(screen.products.map(\.actionText), [nil])
+        XCTAssertTrue(cardButtons.isEmpty)
+    }
+
+    func testWithoutATextTheCardsHaveNoButtonEvenWithAHandler() {
+        favorites.add(product("1"))
+        screen.onProductAction = { _ in }
+        screen.productActionText = nil
+        open()
+        XCTAssertEqual(screen.products.map(\.actionText), [nil])
+        XCTAssertTrue(cardButtons.isEmpty)
     }
 
     func testTheDefaultScreenNameIsFavorites() {

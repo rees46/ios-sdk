@@ -69,7 +69,8 @@ public final class PersonalizationFavoritesScreen: UIView {
         didSet { applyEmpty() }
     }
 
-    /// Подпись кнопки на карточке («в корзину»); `nil` — без кнопки. Нажатие — `onProductAction`.
+    /// Подпись кнопки на карточке («в корзину»). Кнопка есть, только когда заданы и подпись, и
+    /// `onProductAction`; `nil` — без кнопки.
     public var productActionText: String? = "Add to cart" {
         didSet { render() }
     }
@@ -99,8 +100,10 @@ public final class PersonalizationFavoritesScreen: UIView {
 
     public var onProductTap: ((PersonalizationProduct) -> Void)?
 
-    /// Кнопка карточки (`productActionText`) — например, в корзину.
-    public var onProductAction: ((PersonalizationProduct) -> Void)?
+    /// Кнопка карточки (`productActionText`) — например, в корзину; `nil` — карточки без кнопки.
+    public var onProductAction: ((PersonalizationProduct) -> Void)? {
+        didSet { if (oldValue == nil) != (onProductAction == nil) { render() } }
+    }
 
     /// Кнопка пустого состояния; `nil` — без кнопки.
     public var onContinueShopping: (() -> Void)? {
@@ -315,7 +318,9 @@ public final class PersonalizationFavoritesScreen: UIView {
     /// устройстве пусто, пустое состояние — когда пусто и ждать нечего.
     private func render() {
         let items = favorites?.items ?? []
-        let next = items.map { $0.product.with(actionText: productActionText) }
+        // Кнопка без обработчика никуда не ведёт: её нет.
+        let actionText = onProductAction == nil ? nil : productActionText
+        let next = items.map { $0.product.with(actionText: actionText) }
         // Тот же список не перерисовывается: картинки карточек не грузятся заново.
         if !Self.sameCards(next, products) {
             products = next
