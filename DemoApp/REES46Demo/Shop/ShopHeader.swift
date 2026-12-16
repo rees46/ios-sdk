@@ -1,19 +1,21 @@
 import UIKit
 import REES46
 
-/// The kit's header on top of every shop screen: the shop's title and the cart with the number of
-/// units in it. The menu and the account are hidden: their screens come later.
+/// The kit's header on top of every shop screen: the shop's title, the cart with the number of units
+/// in it and the account, which opens the favorites for now. The menu is hidden: its screen comes
+/// later.
 ///
-/// The counter follows the cart on every screen. The cart button opens the cart on the shop's stack;
-/// the cart screen itself passes `opensCart: false`, and there the button does nothing.
+/// The counter follows the cart on every screen. The cart button opens the cart on the shop's stack,
+/// the account button the favorites; the cart screen passes `opensCart: false` and the favorites
+/// screen `opensFavorites: false`, and there their button does nothing.
 final class ShopHeaderView: UIView {
 
-    let header = PersonalizationHeader(text: "Shop", showMenu: false, showAccount: false)
+    let header = PersonalizationHeader(text: "Shop", showMenu: false, showAccount: true)
 
     private weak var host: UIViewController?
     private var observer: NSObjectProtocol?
 
-    init(host: UIViewController, opensCart: Bool) {
+    init(host: UIViewController, opensCart: Bool, opensFavorites: Bool) {
         self.host = host
         super.init(frame: .zero)
         header.translatesAutoresizingMaskIntoConstraints = false
@@ -26,6 +28,10 @@ final class ShopHeaderView: UIView {
         ])
         if opensCart {
             header.onCart = { [weak self] in self?.host?.openShopCart() }
+        }
+        header.accountLabel = "Favorites"
+        if opensFavorites {
+            header.onAccount = { [weak self] in self?.host?.openShopFavorites() }
         }
         header.cartCount = Shop.cart.totalUnits
         observer = NotificationCenter.default.addObserver(
@@ -47,8 +53,8 @@ extension UIViewController {
     /// The shop's header under the status bar, on `surface` that also fills the strip over the
     /// status bar — the screen's top surface. The screen puts its content under the header's bottom.
     @discardableResult
-    func shopAddHeader(surface: UIColor, opensCart: Bool = true) -> ShopHeaderView {
-        let header = ShopHeaderView(host: self, opensCart: opensCart)
+    func shopAddHeader(surface: UIColor, opensCart: Bool = true, opensFavorites: Bool = true) -> ShopHeaderView {
+        let header = ShopHeaderView(host: self, opensCart: opensCart, opensFavorites: opensFavorites)
         let backing = UIView()
         backing.backgroundColor = surface
         for part in [backing, header] {
@@ -70,5 +76,10 @@ extension UIViewController {
     /// The cart on the shop's stack.
     func openShopCart() {
         navigationController?.pushViewController(ShopCartViewController(), animated: true)
+    }
+
+    /// The favorites on the shop's stack.
+    func openShopFavorites() {
+        navigationController?.pushViewController(ShopFavoritesViewController(), animated: true)
     }
 }

@@ -53,16 +53,14 @@ extension ShopCartProduct {
     }
 }
 
-/// The events of the cart and of the favorites. In the app — the SDK's public tracking calls
-/// (`ShopSDKEvents`), in the tests — a fake that records them.
+/// The events of the cart. In the app — the SDK's public tracking calls (`ShopSDKEvents`), in the
+/// tests — a fake that records them. The favorites send theirs from the kit's store.
 protocol ShopCartEvents: AnyObject {
     /// `source` — the block the tap came from, when the add started there.
     func addToCart(_ item: TrackingItem, source: TrackingSource?)
     func syncCart(_ items: [TrackingItem])
     func removeFromCart(_ id: String)
     func purchase(_ request: PurchaseTrackingRequest)
-    func addToFavorites(_ id: String)
-    func removeFromFavorites(_ id: String)
 }
 
 /// The cart on the server and its products, for the restore at launch.
@@ -350,47 +348,6 @@ final class ShopCartStore {
             return line
         }
         return merged(lines)
-    }
-}
-
-/// The demo shop's favorites: product ids, kept the way the cart is. Turning the heart on sends
-/// `addToFavorites`, off — `removeFromFavorites`.
-final class ShopFavoritesStore {
-
-    static let key = "demo_shop_favorites"
-    static let didChange = Notification.Name("ShopFavoritesStore.didChange")
-
-    private(set) var ids: Set<String>
-
-    private let defaults: UserDefaults
-    private let events: ShopCartEvents
-
-    init(defaults: UserDefaults = .standard, events: ShopCartEvents) {
-        self.defaults = defaults
-        self.events = events
-        let value = defaults.object(forKey: Self.key)
-        let data = (value as? String)?.data(using: .utf8) ?? (value as? Data)
-        if let data, let list = (try? JSONSerialization.jsonObject(with: data)) as? [Any] {
-            ids = Set(list.compactMap { $0 as? String }.filter { !$0.isEmpty })
-        } else {
-            if value != nil {
-                print("[demo shop] the stored favorites do not read: they start empty")
-                defaults.removeObject(forKey: Self.key)
-            }
-            ids = []
-        }
-    }
-
-    func contains(_ id: String) -> Bool { ids.contains(id) }
-
-    func set(_ favorite: Bool, for id: String) {
-        guard !id.isEmpty, ids.contains(id) != favorite else { return }
-        if favorite { ids.insert(id) } else { ids.remove(id) }
-        if let data = try? JSONEncoder().encode(ids.sorted()), let json = String(data: data, encoding: .utf8) {
-            defaults.set(json, forKey: Self.key)
-        }
-        NotificationCenter.default.post(name: Self.didChange, object: self)
-        if favorite { events.addToFavorites(id) } else { events.removeFromFavorites(id) }
     }
 }
 

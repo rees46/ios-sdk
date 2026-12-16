@@ -1,11 +1,11 @@
 import UIKit
 import REES46
 
-/// The cart and the favorites of the shop, wired to the SDK: one of each for the shop.
+/// The cart of the shop, wired to the SDK: one for the shop. The favorites are the kit's store, see
+/// `ShopFavorites`.
 extension Shop {
 
     static let cart = ShopCartStore(events: ShopSDKEvents.shared)
-    static let favorites = ShopFavoritesStore(events: ShopSDKEvents.shared)
 
     /// "Add to cart" from a card or a page: one more of the product in the cart and the toast.
     static func addToCart(_ product: ShopCartProduct) {
@@ -90,14 +90,6 @@ final class ShopSDKEvents: ShopCartEvents {
         Shop.withSDK { sdk in sdk.tracking.purchase(request, completion: Self.log("purchase")) }
     }
 
-    func addToFavorites(_ id: String) {
-        Shop.withSDK { sdk in sdk.tracking.addToFavorites(itemId: id, completion: Self.log("addToFavorites")) }
-    }
-
-    func removeFromFavorites(_ id: String) {
-        Shop.withSDK { sdk in sdk.tracking.removeFromFavorites(itemId: id, completion: Self.log("removeFromFavorites")) }
-    }
-
     private static func log(_ name: String) -> (Result<Void, SdkError>) -> Void {
         { result in
             if case .failure(let error) = result { print("[demo shop] \(name) failed: \(error)") }
@@ -137,24 +129,23 @@ extension ProductInfo {
     var cartProduct: ShopCartProduct { ShopProductMapper.cartProduct(shopFields) }
 }
 
-extension CategoryProduct {
-    var cartProduct: ShopCartProduct {
-        ShopProductMapper.cartProduct(ShopProductMapper.Fields(
-            id: id ?? "", name: name ?? "", price: price ?? 0, priceFormatted: priceFormatted, currency: currency,
-            oldPrice: oldPrice, oldPriceFormatted: oldPriceFormatted,
-            discount: discount, discountFormatted: discountFormatted, discountPercent: discountPercent,
-            picture: picture, imageUrl: imageUrl, brand: brand, url: url, deeplink: deeplinkIos
-        ))
+extension ShopCartLine {
+    /// The line as the card the favorites keep: the texts the row shows.
+    var favoriteCard: PersonalizationProduct {
+        PersonalizationProduct(
+            id: id,
+            name: name,
+            price: priceText,
+            imageUrl: imageUrl,
+            oldPrice: oldPriceText == priceText ? nil : oldPriceText
+        )
     }
 }
 
+extension CategoryProduct {
+    var cartProduct: ShopCartProduct { ShopProductMapper.cartProduct(shopFields) }
+}
+
 extension Product {
-    var cartProduct: ShopCartProduct {
-        ShopProductMapper.cartProduct(ShopProductMapper.Fields(
-            id: id, name: name, price: price, priceFormatted: priceFormatted, currency: currency,
-            oldPrice: oldPrice, oldPriceFormatted: oldPriceFormatted,
-            discount: discount, discountFormatted: discountFormatted, discountPercent: discountPercent,
-            picture: resizedImageUrl, imageUrl: imageUrl, brand: brand, url: url, deeplink: deeplinkIos
-        ))
-    }
+    var cartProduct: ShopCartProduct { ShopProductMapper.cartProduct(shopFields) }
 }
