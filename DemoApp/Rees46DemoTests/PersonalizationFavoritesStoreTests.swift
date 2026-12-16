@@ -361,6 +361,59 @@ final class PersonalizationFavoritesStoreTests: XCTestCase {
         observation.cancel()
     }
 
+    // MARK: - deleteUserCredentials
+
+    func testAWipeEmptiesTheListAndTheMarksWithoutEventsAndIsHeard() {
+        let favorites = store()
+        PersonalizationFavorites.use(favorites, forShop: sdk.shopId)
+        defer { PersonalizationFavorites.use(nil, forShop: sdk.shopId) }
+        favorites.add(product("1"))
+        favorites.add(product("2"))
+        favorites.remove("2")
+        var heard: [[String]] = []
+        let observation = favorites.observe { heard.append($0.map(\.id)) }
+        defer { observation.cancel() }
+
+        PersonalizationFavorites.forget(shopId: sdk.shopId, defaults: defaults, keyScope: nil)
+
+        XCTAssertTrue(favorites.items.isEmpty)
+        XCTAssertTrue(favorites.removedIds.isEmpty, "the removal marks were the deleted customer's too")
+        XCTAssertNil(stored)
+        XCTAssertEqual(heard, [[]])
+        XCTAssertEqual(events, ["wish 1", "wish 2", "remove_wish 2"], "a wipe sends nothing")
+        XCTAssertTrue(store().items.isEmpty, "nothing comes back on the next launch")
+
+        favorites.merge([product("2")])
+        XCTAssertEqual(favorites.items.map(\.id), ["2"], "a product removed before the wipe is no longer held back")
+    }
+
+    func testAWipeOfAShopWhoseStoreWasNotTakenClearsTheDevice() {
+        let favorites = store()
+        favorites.add(product("1"))
+        favorites.remove("1")
+        favorites.add(product("2"))
+        XCTAssertNotNil(stored)
+
+        PersonalizationFavorites.forget(shopId: sdk.shopId, defaults: defaults, keyScope: nil)
+
+        XCTAssertNil(stored)
+        let next = store()
+        XCTAssertTrue(next.items.isEmpty)
+        XCTAssertTrue(next.removedIds.isEmpty)
+    }
+
+    func testAWipeTakesOnlyItsShopsKey() {
+        let mine = PersonalizationFavorites(shopId: sdk.shopId, defaults: defaults, keyScope: "mine")
+        let other = PersonalizationFavorites(shopId: "other", defaults: defaults, keyScope: "other")
+        mine.merge([product("1")])
+        other.merge([product("2")])
+
+        PersonalizationFavorites.forget(shopId: sdk.shopId, defaults: defaults, keyScope: "mine")
+
+        XCTAssertTrue(PersonalizationFavorites(shopId: sdk.shopId, defaults: defaults, keyScope: "mine").items.isEmpty)
+        XCTAssertEqual(PersonalizationFavorites(shopId: "other", defaults: defaults, keyScope: "other").items.map(\.id), ["2"])
+    }
+
     func testOneStorePerShop() {
         let shop = "favorites-of-\(UUID().uuidString)"
         let other = "favorites-of-\(UUID().uuidString)"
@@ -380,5 +433,28 @@ final class PersonalizationFavoritesStoreTests: XCTestCase {
         store.add(product("1"))
         XCTAssertEqual(second.trackedEvents.count, 1, "the events go with the instance it was last taken with")
         XCTAssertEqual(first.trackedEvents.count, 0)
+    }
+}
+
+/// For the tests that import the SDK the way an app does (`PersonalizationFavoritesPublicApiTests`):
+/// what they may not reach themselves.
+enum FavoritesTestSupport {
+
+    /// The favorites events `sdk` was asked to send, in order; any other event is "other".
+    static func events(of sdk: FakeSDK) -> [String] {
+        sdk.trackedEvents.map { event -> String in
+            switch event {
+            case .productAddedToFavorites(let id): return "wish \(id)"
+            case .productRemovedFromFavorites(let id): return "remove_wish \(id)"
+            case .synchronizeFavorites(let ids): return "full_wish \(ids)"
+            default: return "other"
+            }
+        }
+    }
+
+    /// Forgets the shop's store and its partition on the device.
+    static func forget(shop: String) {
+        PersonalizationFavorites.use(nil, forShop: shop)
+        UserDefaults().removePersistentDomain(forName: StoragePartition.suiteName(for: shop))
     }
 }

@@ -19,7 +19,9 @@ import Foundation
 /// снимает метку.
 ///
 /// Всё хранится в разделе магазина на устройстве, тем же механизмом, что остальное SDK; битые
-/// данные выбрасываются со строкой в лог. Подписчики (`observe`) узнают о каждом изменении на
+/// данные выбрасываются со строкой в лог. `deleteUserCredentials()` стирает избранное магазина
+/// вместе с метками удаления, как историю поиска кита: они принадлежали удалённому покупателю.
+/// Подписчики (`observe`) узнают о каждом изменении на
 /// главной очереди. Методы можно звать с любой очереди.
 public final class PersonalizationFavorites {
 
@@ -175,12 +177,20 @@ public final class PersonalizationFavorites {
 
     // MARK: - Слияние с сервером
 
-    /// Ответ блока «Избранное», по порядку: товар с меткой удаления пропускается (сервер мог ещё
-    /// не обработать `remove_wish`); товар, который уже есть, получает свежий снимок и остаётся на
-    /// месте; новый встаёт в конец с происхождением `server`. Локальные товары, которых в ответе
-    /// нет, остаются: блок отдаёт только то, что в наличии, без корзины и купленного, не больше
-    /// 100. Событий слияние не шлёт.
-    func merge(_ products: [PersonalizationProduct]) {
+    /// Слить с избранным товары с сервера — ответ блока «Избранное» (его зовёт
+    /// `PersonalizationFavoritesScreen`) или своё серверное избранное хоста.
+    ///
+    /// Каждый товар по порядку:
+    /// 1. есть метка удаления — пропускается: сервер мог ещё не обработать `remove_wish`;
+    /// 2. уже в избранном — получает свежий снимок (цена, старая цена и скидка — из ответа;
+    ///    название, картинка, бренд, рейтинг и ссылки — из ответа, если они там есть) и остаётся
+    ///    на своём месте;
+    /// 3. иначе — встаёт в конец списка с происхождением `server`.
+    ///
+    /// Товары без id пропускаются. Локальные товары, которых в ответе нет, остаются: блок отдаёт
+    /// только то, что в наличии, без корзины и купленного, не больше 100, — он дополняет список, но
+    /// не урезает его. Событий слияние не шлёт: ни `wish`, ни `full_wish`.
+    public func merge(_ products: [PersonalizationProduct]) {
         lock.lock()
         pruneRemovals()
         var changed = false
@@ -222,6 +232,20 @@ public final class PersonalizationFavorites {
             url: server.url ?? old.url,
             deeplink: server.deeplink ?? old.deeplink
         )
+    }
+
+    // MARK: - Стирание
+
+    /// `deleteUserCredentials`: избранное и метки удаления принадлежали удалённому покупателю.
+    /// Список пустеет без событий, подписчики слышат пустой список, ключ уходит с устройства.
+    func wipe() {
+        lock.lock()
+        let changed = !entries.isEmpty
+        entries.removeAll()
+        removals.removeAll()
+        defaults.removeObject(forKey: key)
+        lock.unlock()
+        if changed { notify([]) }
     }
 
     /// Одинаковы ли снимки двух товаров (подпись кнопки не в счёт).
@@ -319,6 +343,17 @@ extension PersonalizationFavorites {
             defaults: StoragePartition.store(ofShop: sdk.shopId),
             keyScope: StoragePartition.keyScope(shopId: sdk.shopId, storageKey: storageKey)
         )
+    }
+
+    /// `deleteUserCredentials` магазина: избранное его покупателя стирается вместе с метками
+    /// удаления — и у хранилища, которое уже взяли (живой экран показывает пустое состояние), и на
+    /// устройстве, если его ещё не брали. Событий нет.
+    static func forget(shopId: String, defaults: UserDefaults, keyScope: String?) {
+        storesLock.lock()
+        let store = stores[shopId]
+        storesLock.unlock()
+        store?.wipe()
+        defaults.removeObject(forKey: StoragePartition.scoped(storageKey, keyScope))
     }
 
     /// Тесты: своё хранилище магазина вместо раздела на устройстве; `nil` — забыть.

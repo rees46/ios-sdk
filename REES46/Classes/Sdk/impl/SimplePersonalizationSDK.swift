@@ -1851,8 +1851,8 @@ class SimplePersonalizationSDK: PersonalizationSDK {
     /// Forgets the customer (`sdk/core/storage.md`): the did, the session and its last activity — in
     /// storage and in this instance, and in the places an older SDK kept them (`.standard`, the suite
     /// `storageKey` named in full) — the saved init answer and its keychain backup, `refused`, the
-    /// source the app set, the dates the push token last went to the shop, the shop's recent searches,
-    /// and on the new core the queue of their events. The device's push token, A/B group and advertising
+    /// source the app set, the dates the push token last went to the shop, the shop's recent searches
+    /// and the kit's favorites with their removal marks, and on the new core the queue of their events. The device's push token, A/B group and advertising
     /// id stay, and so do the stories state and the migration flags.
     ///
     /// The instance stays registered and sends `/init` again, without a device id: requests made
@@ -1908,6 +1908,9 @@ class SimplePersonalizationSDK: PersonalizationSDK {
         // Where an older SDK kept the customer, so neither a downgrade nor a pending shop's push finds it.
         StorageMigrations.forgetCustomer(storageKey: storageKey, partitionName: StoragePartition.suiteName(for: shopId, storageKey: storageKey))
         RecentSearches.forget(shopKey: shopId)
+        // The kit's favorites and their removal marks were the deleted customer's too; a screen that
+        // shows them goes empty.
+        PersonalizationFavorites.forget(shopId: shopId, defaults: storage.partition, keyScope: storage.keyScope)
         // The contacts given at creation were the deleted customer's: the next /init does not send
         // them to the profile of the new device id.
         userEmail = nil
