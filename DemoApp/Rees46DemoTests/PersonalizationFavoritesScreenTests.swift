@@ -229,9 +229,68 @@ final class PersonalizationFavoritesScreenTests: XCTestCase {
         XCTAssertTrue(showsEmptyState)
     }
 
+    func testAWipeOfTheShopsFavoritesShowsTheEmptyState() {
+        favorites.add(product("1"))
+        favorites.add(product("2"))
+        open()
+        XCTAssertEqual(shownIds, ["2", "1"])
+
+        // What `deleteUserCredentials()` of the shop does to its favorites.
+        PersonalizationFavorites.forget(shopId: sdk.shopId, defaults: UserDefaults(suiteName: suite) ?? .standard, keyScope: nil)
+        window.layoutIfNeeded()
+
+        XCTAssertTrue(shownIds.isEmpty)
+        XCTAssertTrue(showsEmptyState)
+        XCTAssertEqual(screen.title.text, "Favorites")
+        XCTAssertFalse(screen.title.isHidden)
+    }
+
     func testTheScreenUsesTheStoreOfItsShop() {
         open()
         XCTAssertTrue(screen.favorites === favorites)
+    }
+
+    // MARK: - Layout
+
+    func testTheTitleScrollsWithTheGridLikeTheCategoryAndTheSearch() {
+        favorites.add(product("1"))
+        open()
+        XCTAssertTrue(screen.catalog.header === screen.title, "the title is the feed's first row")
+        XCTAssertTrue(screen.title.isDescendant(of: screen.catalog))
+    }
+
+    func testTheTitleStandsOverTheEmptyStateAndGoesBackIntoTheFeed() {
+        open()
+        XCTAssertTrue(showsEmptyState)
+        XCTAssertNil(screen.catalog.header)
+        XCTAssertFalse(screen.title.isDescendant(of: screen.catalog))
+        let title = KitTest.frame(screen.title, in: screen)
+        let state = KitTest.frame(screen.emptyState, in: screen)
+        XCTAssertGreaterThan(title.height, 0)
+        XCTAssertEqual(state.minY, title.maxY, accuracy: 0.5, "the empty state starts under the title")
+
+        favorites.add(product("1"))
+        window.layoutIfNeeded()
+        XCTAssertTrue(screen.catalog.header === screen.title)
+        XCTAssertTrue(screen.title.isDescendant(of: screen.catalog))
+
+        favorites.remove("1")
+        window.layoutIfNeeded()
+        XCTAssertFalse(screen.title.isDescendant(of: screen.catalog))
+        XCTAssertEqual(KitTest.frame(screen.emptyState, in: screen).minY, KitTest.frame(screen.title, in: screen).maxY, accuracy: 0.5)
+    }
+
+    func testTheLastCardOfAnOddRowKeepsHalfTheWidth() {
+        for id in ["1", "2", "3"] { favorites.add(product(id)) }
+        open()
+        let cards = KitTest.visible(PersonalizationProductCard.self, in: screen.catalog)
+            .map { KitTest.frame($0, in: screen) }
+            .sorted { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
+        XCTAssertEqual(cards.count, 3)
+        guard cards.count == 3 else { return }
+        XCTAssertEqual(cards[2].width, cards[0].width, accuracy: 0.5, "the third card is as wide as the others")
+        XCTAssertEqual(cards[2].minX, cards[0].minX, accuracy: 0.5, "and stands in the first column")
+        XCTAssertLessThan(cards[2].width, screen.bounds.width / 2)
     }
 
     // MARK: - Taps and texts
@@ -311,6 +370,16 @@ final class PersonalizationFavoritesScreenTests: XCTestCase {
         screen.attach(sdk)
         XCTAssertTrue(reported.isEmpty)
         XCTAssertTrue(sdk.recommendCalls.isEmpty)
+    }
+
+    func testTheCardsSayAddToCartByDefaultAndNoneWithoutAText() {
+        favorites.add(product("1"))
+        open()
+        XCTAssertEqual(screen.products.map(\.actionText), ["Add to cart"])
+        XCTAssertNil(favorites.items.first?.product.actionText, "the store keeps no button text")
+
+        screen.productActionText = nil
+        XCTAssertEqual(screen.products.map(\.actionText), [nil])
     }
 
     func testTheDefaultScreenNameIsFavorites() {

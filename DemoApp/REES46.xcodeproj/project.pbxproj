@@ -212,6 +212,7 @@
 		FA70000000000000000000A1 /* ShopFavorites.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA70000000000000000000A0 /* ShopFavorites.swift */; };
 		FA70000000000000000000A3 /* PersonalizationFavoritesStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA70000000000000000000A2 /* PersonalizationFavoritesStoreTests.swift */; };
 		FA70000000000000000000A5 /* PersonalizationFavoritesScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA70000000000000000000A4 /* PersonalizationFavoritesScreenTests.swift */; };
+		FA70000000000000000000A7 /* PersonalizationFavoritesPublicApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA70000000000000000000A6 /* PersonalizationFavoritesPublicApiTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -475,6 +476,7 @@
 		FA70000000000000000000A0 /* ShopFavorites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopFavorites.swift; sourceTree = "<group>"; };
 		FA70000000000000000000A2 /* PersonalizationFavoritesStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationFavoritesStoreTests.swift; sourceTree = "<group>"; };
 		FA70000000000000000000A4 /* PersonalizationFavoritesScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationFavoritesScreenTests.swift; sourceTree = "<group>"; };
+		FA70000000000000000000A6 /* PersonalizationFavoritesPublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationFavoritesPublicApiTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -745,6 +747,7 @@
 				C0DE5EED0000000000000473 /* PersonalizationFavoritesTests.swift */,
 				FA70000000000000000000A2 /* PersonalizationFavoritesStoreTests.swift */,
 				FA70000000000000000000A4 /* PersonalizationFavoritesScreenTests.swift */,
+				FA70000000000000000000A6 /* PersonalizationFavoritesPublicApiTests.swift */,
 				C0DE5EED0000000000000475 /* PersonalizationCartAndOrdersTests.swift */,
 				C0DE5EED0000000000000477 /* PersonalizationMessagesTests.swift */,
 				C0DE5EED0000000000000479 /* PersonalizationProductGalleryTests.swift */,
@@ -1254,6 +1257,7 @@
 				C0DE5EED0000000000000472 /* PersonalizationFavoritesTests.swift in Sources */,
 				FA70000000000000000000A3 /* PersonalizationFavoritesStoreTests.swift in Sources */,
 				FA70000000000000000000A5 /* PersonalizationFavoritesScreenTests.swift in Sources */,
+				FA70000000000000000000A7 /* PersonalizationFavoritesPublicApiTests.swift in Sources */,
 				C0DE5EED0000000000000474 /* PersonalizationCartAndOrdersTests.swift in Sources */,
 				C0DE5EED0000000000000476 /* PersonalizationMessagesTests.swift in Sources */,
 				C0DE5EED0000000000000478 /* PersonalizationProductGalleryTests.swift in Sources */,

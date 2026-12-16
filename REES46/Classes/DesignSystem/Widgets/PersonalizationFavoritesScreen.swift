@@ -2,6 +2,8 @@ import UIKit
 
 /// Экран избранного: заголовок страницы, плитка товаров в две колонки с залитыми сердцами и пустое
 /// состояние с кнопкой «к покупкам» — подключаемый экран кита, сосед экранов категории и выдачи.
+/// Как у них, заголовок — первая строка ленты и прокручивается вместе с плиткой; пустое избранное
+/// ленты не показывает, и заголовок стоит над пустым состоянием.
 ///
 /// Макет: страница PersonalAccount, фреймы «PersonalAccount / Favorites» и «PersonalAccount /
 /// Favorites / No favorites». Собран из деталей кита: `PersonalizationPageTitle`,
@@ -29,7 +31,8 @@ public final class PersonalizationFavoritesScreen: UIView {
     /// Код экрана по умолчанию для попапов v3.
     public static let defaultScreenName = "favorites"
 
-    /// Заголовок страницы; «назад» — только с `onBack`.
+    /// Заголовок страницы; «назад» — только с `onBack`. Первая строка ленты, а у пустого
+    /// избранного — над пустым состоянием.
     public let title = PersonalizationPageTitle()
 
     /// Плитка товаров с лоадером.
@@ -66,8 +69,8 @@ public final class PersonalizationFavoritesScreen: UIView {
         didSet { applyEmpty() }
     }
 
-    /// Подпись кнопки на карточке («в корзину»); `nil` — без кнопки.
-    public var productActionText: String? {
+    /// Подпись кнопки на карточке («в корзину»); `nil` — без кнопки. Нажатие — `onProductAction`.
+    public var productActionText: String? = "Add to cart" {
         didSet { render() }
     }
 
@@ -119,6 +122,9 @@ public final class PersonalizationFavoritesScreen: UIView {
     /// Сообщить попапам v3 об открытом экране; тесты подставляют свой.
     var reportScreen: (PersonalizationSDK, String) -> Void = { sdk, name in sdk.popups.screenOpened(name) }
 
+    /// Страница пустого избранного: заголовок и под ним пустое состояние.
+    private let emptyPage = UIView()
+
     private var instanceHandle: Cancellable?
     private var observation: Cancellable?
     private var requestSeq = 0
@@ -147,14 +153,13 @@ public final class PersonalizationFavoritesScreen: UIView {
         title.text = titleText
         title.showBack = false
         title.onBack = { [weak self] in self?.onBack?() }
-        title.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(title)
 
-        // Без своего заголовка: он стоит над лентой. Пустой и ошибочной выдачи у каталога нет —
-        // пустое избранное рисует `emptyState`.
+        // Как у экранов категории и выдачи: лента во весь экран, поля 16 по бокам и снизу, заголовок
+        // — её первая строка. Пустой и ошибочной выдачи у каталога нет — пустое избранное рисует
+        // `emptyState`.
         catalog.layout = .grid
         catalog.showRating = true
-        catalog.contentInset = UIEdgeInsets(top: padding, left: padding, bottom: padding, right: padding)
+        catalog.contentInset = UIEdgeInsets(top: 0, left: padding, bottom: padding, right: padding)
         catalog.imageLoader = { [weak self] imageView, product in self?.loadImage(imageView, url: product.imageUrl) }
         catalog.onProductTap = { [weak self] product in self?.onProductTap?(product) }
         catalog.onProductAction = { [weak self] product in self?.onProductAction?(product) }
@@ -165,25 +170,56 @@ public final class PersonalizationFavoritesScreen: UIView {
         catalog.translatesAutoresizingMaskIntoConstraints = false
         addSubview(catalog)
 
+        emptyPage.isHidden = true
+        emptyPage.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(emptyPage)
         emptyState.onAction = { [weak self] in self?.onContinueShopping?() }
         emptyState.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(emptyState)
+        emptyPage.addSubview(emptyState)
+        // Пока заголовок в ленте, пустое состояние держится за верх страницы; над ним заголовок
+        // встаёт своим ограничением, обязательным.
+        let emptyTop = emptyState.topAnchor.constraint(equalTo: emptyPage.topAnchor)
+        emptyTop.priority = .defaultLow
 
         NSLayoutConstraint.activate([
-            title.topAnchor.constraint(equalTo: topAnchor),
-            title.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: padding),
-            title.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -padding),
-            catalog.topAnchor.constraint(equalTo: title.bottomAnchor),
+            catalog.topAnchor.constraint(equalTo: topAnchor),
             catalog.bottomAnchor.constraint(equalTo: bottomAnchor),
             catalog.leadingAnchor.constraint(equalTo: leadingAnchor),
             catalog.trailingAnchor.constraint(equalTo: trailingAnchor),
-            emptyState.topAnchor.constraint(equalTo: title.bottomAnchor),
-            emptyState.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
-            emptyState.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
-            emptyState.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor)
+            emptyPage.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
+            emptyPage.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+            emptyPage.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            emptyPage.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
+            emptyTop,
+            emptyState.bottomAnchor.constraint(equalTo: emptyPage.bottomAnchor),
+            emptyState.leadingAnchor.constraint(equalTo: emptyPage.leadingAnchor),
+            emptyState.trailingAnchor.constraint(equalTo: emptyPage.trailingAnchor)
         ])
+        placeTitle(inFeed: true)
         applyEmpty()
         render()
+    }
+
+    /// Заголовок — в ленту (первой строкой, прокручивается с плиткой) или над пустым состоянием.
+    private func placeTitle(inFeed: Bool) {
+        if inFeed {
+            guard catalog.header !== title else { return }
+            title.removeFromSuperview()
+            catalog.header = title
+        } else {
+            guard title.superview !== emptyPage else { return }
+            catalog.header = nil
+            title.removeFromSuperview()
+            title.translatesAutoresizingMaskIntoConstraints = false
+            emptyPage.addSubview(title)
+            let padding = PersonalizationSpacing.xl
+            NSLayoutConstraint.activate([
+                title.topAnchor.constraint(equalTo: emptyPage.topAnchor),
+                title.leadingAnchor.constraint(equalTo: emptyPage.leadingAnchor, constant: padding),
+                title.trailingAnchor.constraint(equalTo: emptyPage.trailingAnchor, constant: -padding),
+                emptyState.topAnchor.constraint(equalTo: title.bottomAnchor)
+            ])
+        }
     }
 
     // MARK: - Инстанс и показ
@@ -290,6 +326,8 @@ public final class PersonalizationFavoritesScreen: UIView {
         let loads = empty && isLoading
         if catalog.isLoading != loads { catalog.isLoading = loads }
         let showsEmpty = favorites != nil && empty && !isLoading
+        placeTitle(inFeed: !showsEmpty)
+        emptyPage.isHidden = !showsEmpty
         emptyState.isHidden = !showsEmpty
         catalog.isHidden = showsEmpty
     }
