@@ -237,7 +237,19 @@ final class PersonalizationOrderScreenTests: XCTestCase {
     func testTheButtonsShareThePanelAboveTheSafeArea() {
         screen.onRepeat = { _ in }
         screen.onReturn = { _ in }
-        open()
+        // A home indicator's inset at the bottom: the buttons stand above it, the panel goes on under it.
+        let host = UIViewController()
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 0)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        host.view.frame = window.bounds
+        screen.attach(sdk)
+        host.view.addSubview(screen)
+        window.layoutIfNeeded()
+        let inset = screen.safeAreaInsets.bottom
+        XCTAssertGreaterThanOrEqual(inset, 34, "the inset reaches the screen")
+
         let repeatFrame = KitTest.frame(screen.repeatButton, in: screen)
         let returnFrame = KitTest.frame(screen.returnButton, in: screen)
         XCTAssertEqual(repeatFrame.minX, 16, accuracy: 0.5)
@@ -245,8 +257,9 @@ final class PersonalizationOrderScreenTests: XCTestCase {
         XCTAssertEqual(returnFrame.minX - repeatFrame.maxX, 16, accuracy: 0.5)
         XCTAssertEqual(repeatFrame.width, returnFrame.width, accuracy: 0.5)
         let panel = KitTest.frame(screen.panel, in: screen)
-        XCTAssertEqual(panel.maxY, 844, accuracy: 0.5)
+        XCTAssertEqual(panel.maxY, 844, accuracy: 0.5, "the panel goes down to the bottom edge")
         XCTAssertEqual(repeatFrame.minY - panel.minY, 16, accuracy: 0.5)
+        XCTAssertEqual(repeatFrame.maxY, 844 - inset - 16, accuracy: 0.5, "16 above the safe area")
         XCTAssertEqual(screen.safeAreaLayoutGuide.layoutFrame.maxY - repeatFrame.maxY, 16, accuracy: 0.5)
         XCTAssertEqual(KitTest.frame(screen.scroll, in: screen).maxY, panel.minY, accuracy: 0.5, "the content never goes under the panel")
     }
