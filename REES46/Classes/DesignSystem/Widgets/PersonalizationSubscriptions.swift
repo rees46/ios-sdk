@@ -264,15 +264,34 @@ struct SubscriptionsSource {
         ]
     }
 
-    /// Флаги ответа ядра на `subscriptions/check`: успешный ответ без тела — без подписок.
+    /// Флаги ответа ядра на `subscriptions/check`: успешный ответ без тела — без подписок; устройство,
+    /// которого сервер не знает (`isUnknownClient`), — тоже без подписок, а не ошибка.
     static func flags(of response: CoreResponse) -> Result<[SubscriptionFlag: Bool], SdkError> {
         if let status = response.status, (200..<300).contains(status) {
             return flags(ofBody: response.body.isEmpty ? Data("{}".utf8) : response.body)
+        }
+        if isUnknownClient(response) {
+            return flags(ofBody: Data("{}".utf8))
         }
         switch response.result {
         case .failure(let error): return .failure(error)
         case .success: return .failure(.invalidResponse)
         }
+    }
+
+    /// `message` ответа сервера про устройство, которого он не знает.
+    static let unknownClientMessage = "Client not found"
+
+    /// Ответ `subscriptions/check` для устройства, которого сервер ещё не знает (новый покупатель):
+    /// HTTP 400 и в теле `message` «Client not found». Покупатель ни на что не подписан — экран
+    /// рабочий, всё выключено. Любой другой отказ, 400 с другим текстом тоже, — ошибка.
+    static func isUnknownClient(_ response: CoreResponse) -> Bool {
+        guard response.status == 400,
+              !response.body.isEmpty,
+              let json = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] else {
+            return false
+        }
+        return json["message"] as? String == unknownClientMessage
     }
 
     static func flags(ofBody body: Data) -> Result<[SubscriptionFlag: Bool], SdkError> {
