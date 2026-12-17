@@ -20,6 +20,10 @@ final class PersonalizationOrdersPublicApiTests: XCTestCase {
             total: PersonalizationOrderTotals.Row(label: "To pay", value: "500 ₽")
         )
         XCTAssertNil(PersonalizationOrderTotals.Row(label: "Subtotal", value: "1 ₽").note)
+        let tones: [PersonalizationOrderTotals.Tone] = [.neutral, .success, .warning, .danger]
+        let toned = tones.map { PersonalizationOrderTotals.Row(label: "Discount", value: "−500 ₽", note: nil, tone: $0) }
+        XCTAssertEqual(toned.map(\.tone), tones)
+        XCTAssertEqual(PersonalizationOrderTotals.Row(label: "Subtotal", value: "1 ₽").tone, .neutral)
         let empty = PersonalizationOrderTotals()
         XCTAssertNil(empty.title)
         XCTAssertTrue(empty.rows.isEmpty)

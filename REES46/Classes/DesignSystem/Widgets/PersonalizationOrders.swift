@@ -70,17 +70,26 @@ public struct PersonalizationOrderItem: Equatable {
 /// хоста.
 public struct PersonalizationOrderTotals: Equatable {
 
+    /// Тон значения строки — его цвет: `neutral` — Text/Primary, остальные — Semantic/* кита. В макете
+    /// скидка и «Free» доставки — `success`, бонусы — `warning`.
+    public enum Tone: Equatable {
+        case neutral, success, warning, danger
+    }
+
     /// Строка итогов: подпись слева, значение справа, пояснение — перед значением.
     public struct Row: Equatable {
         public var label: String
         public var value: String
         /// Перед значением («Courier:»); `nil` или пусто — без него.
         public var note: String?
+        /// Цвет значения; по умолчанию `neutral`.
+        public var tone: Tone
 
-        public init(label: String, value: String, note: String? = nil) {
+        public init(label: String, value: String, note: String? = nil, tone: Tone = .neutral) {
             self.label = label
             self.value = value
             self.note = note
+            self.tone = tone
         }
     }
 

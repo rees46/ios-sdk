@@ -6,9 +6,10 @@ import UIKit
 ///
 /// Источник: страница PersonalAccount макета, фреймы «PersonalAccount / Orders / Order details»
 /// (686:7267, 686:7568). Вертикально с шагом 8; разделители 1 Line/Generic во всю ширину; всё —
-/// 18/28: заголовок и подписи Text/Primary, пояснение (`note`) перед значением Text/Hint, значения и
-/// строка итога — полужирные (LG/Emphasized). Подпись слева забирает свободную ширину и переносится,
-/// пояснение и значение — справа, шаг 8.
+/// 18/28: заголовок — LG/Emphasized Text/Primary, подписи — LG/Default Text/Primary, пояснение (`note`)
+/// перед значением — LG/Default Text/Hint, значения и строка итога — LG/Emphasized. Цвет значения —
+/// тон строки (`PersonalizationOrderTotals.Tone`): Text/Primary или Semantic/* кита. Подпись слева
+/// забирает свободную ширину и переносится, пояснение и значение — справа, шаг 8.
 ///
 /// Чего нет — того нет на экране: без заголовка и строк нет второго разделителя, без итога — его
 /// строки; пустые итоги — блок нулевой высоты. Тип данных называется `PersonalizationOrderTotals`,
@@ -75,7 +76,7 @@ public final class PersonalizationOrderTotalsView: UIView {
         let total = totals?.total
         let body = !title.isEmpty || !rows.isEmpty
 
-        titleLabel.attributedText = PersonalizationTypography.lgDefault.attributed(title, color: PersonalizationColor.textPrimary)
+        titleLabel.attributedText = PersonalizationTypography.lgEmphasized.attributed(title, color: PersonalizationColor.textPrimary)
         titleLabel.isHidden = title.isEmpty
 
         rowsStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -137,7 +138,19 @@ final class OrderTotalsRow: UIView {
         let noteText = row.note ?? ""
         note.attributedText = PersonalizationTypography.lgDefault.attributed(noteText, color: PersonalizationColor.textHint)
         note.isHidden = noteText.isEmpty
-        value.attributedText = PersonalizationTypography.lgEmphasized.attributed(row.value, color: PersonalizationColor.textPrimary)
+        value.attributedText = PersonalizationTypography.lgEmphasized.attributed(row.value, color: row.tone.color)
         accessibilityLabel = [row.label, noteText, row.value].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+extension PersonalizationOrderTotals.Tone {
+    /// Цвет значения строки.
+    var color: UIColor {
+        switch self {
+        case .neutral: return PersonalizationColor.textPrimary
+        case .success: return PersonalizationColor.semanticSuccess
+        case .warning: return PersonalizationColor.semanticWarning
+        case .danger: return PersonalizationColor.semanticDanger
+        }
     }
 }

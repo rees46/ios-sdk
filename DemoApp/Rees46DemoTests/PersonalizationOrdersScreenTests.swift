@@ -185,6 +185,23 @@ final class PersonalizationOrdersScreenTests: XCTestCase {
         XCTAssertEqual(screen.tabEmpty.message, "No finished orders", "an empty text is the default")
     }
 
+    func testAnEmptyTabIsAHintTextInTheMiddleOfTheListArea() {
+        open()
+        answer([order("1")])
+        tapTab(1)
+        assertText(screen.tabEmpty.label, 18, 28, .regular, PersonalizationColor.textHint)
+        XCTAssertEqual(screen.tabEmpty.label.attributedText?.string, "No finished orders")
+        XCTAssertTrue(KitTest.visible(UIImageView.self, in: screen.tabEmpty).isEmpty, "no icon")
+        XCTAssertTrue(KitTest.visible(UIControl.self, in: screen.tabEmpty).isEmpty, "no button")
+        let area = KitTest.frame(screen.tabEmpty, in: screen)
+        let text = KitTest.frame(screen.tabEmpty.label, in: screen)
+        XCTAssertEqual(text.midY, area.midY, accuracy: 0.5, "in the middle of the list area")
+        XCTAssertEqual(text.minX, 16, accuracy: 0.5)
+        XCTAssertEqual(text.width, 390 - 32, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(screen.tabEmpty, in: screen.page).maxY, screen.page.bounds.height - 16, accuracy: 0.5, "it fills what is left of the page")
+        XCTAssertEqual(screen.page.bounds.height, screen.scroll.safeAreaLayoutGuide.layoutFrame.height, accuracy: 1, "and the page the visible height")
+    }
+
     func testAnEmptyCurrentTabHasItsOwnText() {
         screen.noCurrentText = "Нет текущих"
         open()

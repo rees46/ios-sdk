@@ -7,8 +7,8 @@ import UIKit
 /// Макет: страница PersonalAccount, фреймы «PersonalAccount / Orders / Current», «… / Finished» и
 /// «… / No orders». Собран из деталей кита: `PersonalizationPageTitle`, `PersonalizationButtonGroup`
 /// (secondary MD с подписями, во всю ширину), `PersonalizationOrderCard`, `PersonalizationState`,
-/// `PersonalizationLoader` и `PersonalizationEmptyState` (пустая вкладка, ошибка с «Retry»). Заголовок —
-/// первая строка прокрутки; под ним поля 16 и шаг 16.
+/// `PersonalizationLoader` и `PersonalizationEmptyState` (ошибка с «Retry»). Заголовок — первая строка
+/// прокрутки; под ним поля 16 и шаг 16.
 ///
 /// Данные — только от хоста: история заказов (`orders/by_user`) требует секрет магазина, а кит его не
 /// хранит и не шлёт. Заказы отдаёт `loader` хоста — на **каждый** показ (статусы меняются):
@@ -18,8 +18,9 @@ import UIKit
 ///
 /// Вкладки раскладывают заказы по `finished`, порядок — как отдал хост. Вкладка по умолчанию — Current;
 /// нет текущих, а завершённые есть — Finished. Выбранную пользователем вкладку экран помнит и при
-/// следующих загрузках. Пустая вкладка (в другой заказы есть) — короткий текст по центру
-/// (`noCurrentText`, `noFinishedText`). Заказов нет совсем — без вкладок, состояние кита: иконка
+/// следующих загрузках. Пустая вкладка (в другой заказы есть) — короткий текст по центру области
+/// списка, LG/Default Text/Hint, без иконки и кнопки (`noCurrentText`, `noFinishedText`). Заказов нет
+/// совсем — без вкладок, состояние кита: иконка
 /// `bags`, `emptyText` и кнопка `startShoppingText` — только с `onStartShopping`.
 ///
 /// Карточка: полоса статуса, `statusText`, `delivery`, лента товаров с бейджем количества
@@ -219,7 +220,7 @@ public final class PersonalizationOrdersScreen: UIView {
     /// Карточки открытой вкладки.
     private(set) var cards: [PersonalizationOrderCard] = []
     /// Пустая вкладка.
-    let tabEmpty = PersonalizationEmptyState()
+    let tabEmpty = OrdersTabEmpty()
     let spinner = PersonalizationLoader()
     let loaderRow = UIView()
     /// Вкладки, карточки и пустая вкладка; поля 16, шаг 16.
@@ -572,4 +573,36 @@ public final class PersonalizationOrdersScreen: UIView {
         guard let sdk, let name = OrderScreenParts.reported(screenName) else { return }
         reportScreen(sdk, name)
     }
+}
+
+/// Пустая вкладка экрана заказов: короткий текст по центру области списка — LG/Default Text/Hint, без
+/// иконки и кнопки. Не растянутая — поля 24 над текстом и под ним.
+final class OrdersTabEmpty: UIView {
+
+    let label = UILabel()
+
+    var message: String? {
+        didSet {
+            label.attributedText = message.map {
+                PersonalizationTypography.lgDefault.attributed($0, color: PersonalizationColor.textHint, alignment: .center)
+            }
+        }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        label.numberOfLines = 0
+        label.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(label)
+        let padding = PersonalizationSpacing.xl3  // 24
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: padding),
+            label.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -padding)
+        ])
+    }
+
+    required init?(coder: NSCoder) { nil }
 }

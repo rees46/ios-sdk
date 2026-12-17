@@ -251,6 +251,39 @@ final class PersonalizationOrderScreenTests: XCTestCase {
         XCTAssertEqual(KitTest.frame(screen.scroll, in: screen).maxY, panel.minY, accuracy: 0.5, "the content never goes under the panel")
     }
 
+    func testThreeButtonsFitAt360And402WithTheIconNextToTheText() throws {
+        for width in [CGFloat(360), 402] {
+            let screen = PersonalizationOrderScreen(order: Self.received)
+            screen.screenName = nil
+            screen.onRepeat = { _ in }
+            screen.onReturn = { _ in }
+            screen.onCancel = { _ in }
+            screen.frame = CGRect(x: 0, y: 0, width: width, height: 844)
+            let window = UIWindow(frame: screen.frame)
+            window.addSubview(screen)
+            window.layoutIfNeeded()
+
+            let buttons = [screen.repeatButton, screen.returnButton, screen.cancelButton]
+            let frames = buttons.map { KitTest.frame($0, in: screen) }
+            XCTAssertEqual(frames[0].minX, 16, accuracy: 0.5, "\(width)")
+            XCTAssertEqual(frames[2].maxX, width - 16, accuracy: 0.5, "\(width)")
+            XCTAssertEqual(frames[1].minX - frames[0].maxX, 16, accuracy: 0.5, "\(width)")
+            XCTAssertEqual(frames[2].minX - frames[1].maxX, 16, accuracy: 0.5, "\(width)")
+            for (button, frame) in zip(buttons, frames) {
+                XCTAssertEqual(frame.width, frames[0].width, accuracy: 0.5, "\(width): equal widths")
+                let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: button).first { $0.image != nil })
+                let label = try XCTUnwrap(KitTest.visible(UILabel.self, in: button).first)
+                let iconFrame = KitTest.frame(icon, in: screen)
+                let labelFrame = KitTest.frame(label, in: screen)
+                XCTAssertEqual(labelFrame.minX - iconFrame.maxX, 8, accuracy: 0.5, "\(width) \(button.text ?? ""): next to the text")
+                XCTAssertGreaterThanOrEqual(iconFrame.minX, frame.minX + 12 - 0.5, "\(width) \(button.text ?? "")")
+                XCTAssertLessThanOrEqual(labelFrame.maxX, frame.maxX - 16 + 0.5, "\(width) \(button.text ?? ""): inside the button")
+                XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
+                XCTAssertEqual(label.numberOfLines, 1)
+            }
+        }
+    }
+
     func testWithoutAScrollOfItsOwnTheHeightIsTheContentAndThePanel() {
         screen.onRepeat = { _ in }
         screen.onCancel = { _ in }
@@ -355,7 +388,7 @@ final class PersonalizationOrderTotalsViewTests: XCTestCase {
     func testTheLook() {
         let view = PersonalizationOrderTotalsView(totals: full)
         KitTest.fit(view, width: 358)
-        assertText(view.titleLabel, 18, 28, .regular, PersonalizationColor.textPrimary)
+        assertText(view.titleLabel, 18, 28, .semibold, PersonalizationColor.textPrimary)
         assertText(view.rowViews[0].label, 18, 28, .regular, PersonalizationColor.textPrimary)
         assertText(view.rowViews[0].value, 18, 28, .semibold, PersonalizationColor.textPrimary)
         assertText(view.rowViews[2].note, 18, 28, .regular, PersonalizationColor.textHint)
@@ -363,6 +396,32 @@ final class PersonalizationOrderTotalsViewTests: XCTestCase {
         assertText(view.totalRow.value, 18, 28, .semibold, PersonalizationColor.textPrimary)
         assertColor(view.topDivider.backgroundColor, PersonalizationColor.lineGeneric)
         assertColor(view.bottomDivider.backgroundColor, PersonalizationColor.lineGeneric)
+    }
+
+    func testTheToneColoursTheValueOnly() {
+        let view = PersonalizationOrderTotalsView(totals: PersonalizationOrderTotals(
+            rows: [
+                .init(label: "Subtotal", value: "2 000 ₽"),
+                .init(label: "Discount", value: "−500 ₽", tone: .success),
+                .init(label: "Bonuses", value: "−500", tone: .warning),
+                .init(label: "Refund", value: "−1 ₽", tone: .danger),
+                .init(label: "Delivery", value: "Free", note: "Courier:", tone: .success)
+            ],
+            total: .init(label: "Paid", value: "1 250 ₽", tone: .success)
+        ))
+        KitTest.fit(view, width: 358)
+        let tokens = [
+            PersonalizationColor.textPrimary, PersonalizationColor.semanticSuccess, PersonalizationColor.semanticWarning,
+            PersonalizationColor.semanticDanger, PersonalizationColor.semanticSuccess
+        ]
+        for (row, token) in zip(view.rowViews, tokens) {
+            assertText(row.value, 18, 28, .semibold, token)
+            assertText(row.label, 18, 28, .regular, PersonalizationColor.textPrimary)
+        }
+        assertText(view.rowViews[4].note, 18, 28, .regular, PersonalizationColor.textHint)
+        assertText(view.totalRow.value, 18, 28, .semibold, PersonalizationColor.semanticSuccess)
+        assertText(view.totalRow.label, 18, 28, .semibold, PersonalizationColor.textPrimary)
+        XCTAssertEqual(PersonalizationOrderTotals.Row(label: "Subtotal", value: "1 ₽").tone, .neutral, "neutral by default")
     }
 
     func testATotalAloneHasOnlyTheTopDivider() {
