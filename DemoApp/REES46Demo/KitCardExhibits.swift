@@ -308,15 +308,16 @@ private final class PhotoViewerExhibit: UIStackView {
 }
 
 /// The account's orders screens with the layout's data (PersonalAccount / Orders): the list — two
-/// current orders and three finished, "Rate products" on the received ones — and the details of a
-/// received order (Repeat and Return) and of an expected one (Repeat and Cancel). They sit in the
+/// current orders and three finished, "Rate products" on every card as in the layout — and the details
+/// of a received order (Repeat and Return) and of an expected one (Repeat and Cancel), the discount and
+/// the free delivery in the success tone, the bonuses in the warning one. They sit in the
 /// showcase's scroll at the height of their content, report no screen to popups v3 (`screenName =
 /// nil`, so they look no SDK up) and send nothing; a tap shows a toast. Pictures ship with the demo.
 enum KitOrderExhibits {
 
     static func all() -> [ShowcaseViewController.Exhibit] {
         [
-            ("Orders screen — Current and Finished, “Rate products” on the received orders", { Exhibits.fullWidth(ordersScreen()) }),
+            ("Orders screen — Current and Finished, “Rate products” on every card", { Exhibits.fullWidth(ordersScreen()) }),
             ("Order details — received: Repeat and Return", { Exhibits.fullWidth(orderScreen(received, finished: true)) }),
             ("Order details — expected: Repeat and Cancel", { Exhibits.fullWidth(orderScreen(expected, finished: false)) })
         ]
@@ -338,8 +339,8 @@ enum KitOrderExhibits {
             title: "2 items",
             rows: [
                 .init(label: "Subtotal", value: "2 000 ₽"),
-                .init(label: "Discount", value: "−500 ₽"),
-                .init(label: "Bonuses", value: "−500"),
+                .init(label: "Discount", value: "−500 ₽", tone: .success),
+                .init(label: "Bonuses", value: "−500", tone: .warning),
                 .init(label: "Delivery", value: "250 ₽", note: "Courier:")
             ],
             total: .init(label: "Paid", value: "1 250 ₽")
@@ -355,9 +356,9 @@ enum KitOrderExhibits {
             title: "5 items",
             rows: [
                 .init(label: "Subtotal", value: "27 350 ₽"),
-                .init(label: "Discount", value: "−500 ₽"),
-                .init(label: "Bonuses", value: "−500"),
-                .init(label: "Delivery", value: "Free", note: "Pickup point:")
+                .init(label: "Discount", value: "−500 ₽", tone: .success),
+                .init(label: "Bonuses", value: "−500", tone: .warning),
+                .init(label: "Delivery", value: "Free", note: "Pickup point:", tone: .success)
             ],
             total: .init(label: "To pay", value: "25 000 ₽")
         )
@@ -366,17 +367,23 @@ enum KitOrderExhibits {
     /// The list of the layout: Current — being assembled and expected; Finished — two received and
     /// a cancelled one.
     static let orders: [PersonalizationOrder] = [
-        PersonalizationOrder(id: "360", number: "360", statusText: "Being assembled", delivery: "Courier", status: .neutral, items: fourItems),
+        PersonalizationOrder(
+            id: "360", number: "360", statusText: "Being assembled", delivery: "Courier", status: .neutral, items: fourItems,
+            actionText: "Rate products"
+        ),
         PersonalizationOrder(
             id: "358", number: "358", statusText: "Expected on October 7", delivery: "Pickup point", status: .info,
-            items: [item("jacket", "500 ₽", 2)]
+            items: [item("jacket", "500 ₽", 2)], actionText: "Rate products"
         ),
         received,
         PersonalizationOrder(
             id: "331", number: "331", statusText: "Received on September 15", delivery: "Pickup point", status: .success, finished: true,
             items: fourItems, actionText: "Rate products"
         ),
-        PersonalizationOrder(id: "327", number: "327", statusText: "Cancelled on September 3", delivery: "Courier", status: .warning, finished: true, items: fourItems)
+        PersonalizationOrder(
+            id: "327", number: "327", statusText: "Cancelled on September 3", delivery: "Courier", status: .warning, finished: true,
+            items: fourItems, actionText: "Rate products"
+        )
     ]
 
     private static func ordersScreen() -> PersonalizationOrdersScreen {

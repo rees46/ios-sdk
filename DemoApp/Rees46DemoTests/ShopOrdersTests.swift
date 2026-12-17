@@ -161,9 +161,9 @@ final class ShopOrdersTests: XCTestCase {
     // MARK: - A placed order as the kit's order
 
     func testAPlacedOrderAsTheKitShowsIt() {
-        let order = ShopOrders.order(placed("demo-1", [line("1", price: 1_500, quantity: 2), line("2", price: 350)]), timeZone: utc)
-        XCTAssertEqual(order.id, "demo-1")
-        XCTAssertNil(order.number, "the title shows the id")
+        let order = ShopOrders.order(placed("demo-1797501600000", [line("1", price: 1_500, quantity: 2), line("2", price: 350)]), timeZone: utc)
+        XCTAssertEqual(order.id, "demo-1797501600000")
+        XCTAssertEqual(order.number, "600000", "the last 6 characters of the id, as on every demo")
         XCTAssertEqual(order.statusText, "Placed on December 17")
         XCTAssertEqual(order.delivery, "Courier")
         XCTAssertEqual(order.status, .info)
@@ -177,11 +177,11 @@ final class ShopOrdersTests: XCTestCase {
             title: "3 items",
             rows: [
                 .init(label: "Subtotal", value: "3\u{00A0}350\u{00A0}₽"),
-                .init(label: "Delivery", value: "Free", note: "Courier:")
+                .init(label: "Delivery", value: "Free", note: "Courier:", tone: .success)
             ],
             total: .init(label: "To pay", value: "3\u{00A0}350\u{00A0}₽")
         ))
-        XCTAssertEqual(PersonalizationOrderScreen.title(of: order), "Order #demo-1")
+        XCTAssertEqual(PersonalizationOrderScreen.title(of: order), "Order #600000")
     }
 
     func testOneUnitIsOneItem() {
@@ -199,6 +199,11 @@ final class ShopOrdersTests: XCTestCase {
             expectation.fulfill()
         }
         wait(for: [expectation], timeout: 2)
+    }
+
+    func testTheNumberIsTheLastSixCharactersOfTheId() {
+        XCTAssertEqual(ShopOrders.number(of: "demo-1797522999614"), "999614")
+        XCTAssertEqual(ShopOrders.number(of: "42"), "42", "a short id is the whole number")
     }
 
     func testTheDayIsInEnglish() {

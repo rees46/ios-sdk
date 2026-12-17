@@ -98,15 +98,17 @@ enum ShopOrders {
         history.orders.map { order($0) }
     }
 
-    /// A placed order as the kit shows it: current, "Placed on <date>" in the info colour, by
-    /// courier, the lines with their prices and pictures, and the totals — "N items", the subtotal,
-    /// free delivery by courier, "To pay".
+    /// A placed order as the kit shows it: the short number — the last 6 characters of its id, as on
+    /// every demo ("Order #123456") — current, "Placed on <date>" in the info colour, by courier, the
+    /// lines with their prices and pictures, and the totals — "N items", the subtotal, free delivery by
+    /// courier in the success tone, "To pay".
     static func order(_ placed: ShopPlacedOrder, timeZone: TimeZone = .current) -> PersonalizationOrder {
         let units = placed.lines.reduce(0) { $0 + $1.quantity }
         let currency = placed.lines.lazy.compactMap(\.currency).first { !$0.isEmpty }
         let sum = ShopPriceFormat.text(placed.lines.reduce(0) { $0 + $1.price * Double($1.quantity) }, currency: currency)
         return PersonalizationOrder(
             id: placed.id,
+            number: number(of: placed.id),
             statusText: "Placed on \(day(placed.date, timeZone: timeZone))",
             delivery: delivery,
             status: .info,
@@ -118,7 +120,7 @@ enum ShopOrders {
                 title: units == 1 ? "1 item" : "\(units) items",
                 rows: [
                     .init(label: "Subtotal", value: sum),
-                    .init(label: "Delivery", value: "Free", note: "\(delivery):")
+                    .init(label: "Delivery", value: "Free", note: "\(delivery):", tone: .success)
                 ],
                 total: .init(label: "To pay", value: sum)
             )
@@ -138,6 +140,11 @@ enum ShopOrders {
             }
             cart.add(product, quantity: item.quantity)
         }
+    }
+
+    /// The order's number on the screens: the last 6 characters of the id.
+    static func number(of id: String) -> String {
+        String(id.suffix(6))
     }
 
     /// "December 17".
