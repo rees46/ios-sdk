@@ -49,7 +49,8 @@ import UIKit
 ///
 /// Каналов звонков в API нет: их, если нужны, хост добавляет своими строками (`customRows`) — они
 /// стоят в своей секции после строк кита, их изменения уходят в `onSaveCustom` вместе с запросом
-/// подписок.
+/// подписок и с этого момента считаются сохранёнными: сбой запроса подписок их хосту второй раз не
+/// отдаёт.
 ///
 /// Попапы v3: на каждый показ экран сообщает `sdk.popups.screenOpened(screenName)`; `nil` — не
 /// сообщает.
@@ -218,7 +219,8 @@ public final class PersonalizationSubscriptionsScreen: UIView {
     }
 
     /// Изменённые строки хоста (`id` → новое значение) — вместе с запросом подписок по «Save
-    /// changes». Сохраняет их хост.
+    /// changes». Сохраняет их хост; для экрана они с этого момента сохранены, как бы ни кончился
+    /// запрос подписок.
     public var onSaveCustom: (([String: Bool]) -> Void)?
 
     // MARK: - Состояние
@@ -731,9 +733,14 @@ public final class PersonalizationSubscriptionsScreen: UIView {
         guard !changes.isEmpty || !custom.isEmpty else { return }
         isSaving = true
         render()
-        if !custom.isEmpty { onSaveCustom?(custom) }
+        if !custom.isEmpty {
+            // Строки хоста с этого момента у хоста — сохранены, как бы ни кончился `manage`: его сбой
+            // не отдаст их хосту второй раз. До вызова: хост может тут же задать новые `customRows`.
+            customSaved.merge(custom) { _, new in new }
+            onSaveCustom?(custom)
+        }
         guard !changes.isEmpty else {
-            return saved(changes, custom)
+            return saved(changes)
         }
         let seq = requestSeq
         let shop = sdk?.shopId
@@ -742,7 +749,7 @@ public final class PersonalizationSubscriptionsScreen: UIView {
                 guard let self, seq == self.requestSeq, self.isSaving else { return }
                 switch result {
                 case .success:
-                    self.saved(changes, custom)
+                    self.saved(changes)
                 case .failure(let error):
                     SdkLogger.area(.ui, .warning, "subscriptions save failed: \(error.logKind), the changes stay", shopId: shop)
                     self.isSaving = false
@@ -755,9 +762,8 @@ public final class PersonalizationSubscriptionsScreen: UIView {
     }
 
     /// Сохранённое — теперь загруженное; то, что поменяли, пока запрос шёл, остаётся изменением.
-    private func saved(_ changes: [SubscriptionFlag: Bool], _ custom: [String: Bool]) {
+    private func saved(_ changes: [SubscriptionFlag: Bool]) {
         loaded.merge(changes) { _, new in new }
-        customSaved.merge(custom) { _, new in new }
         isSaving = false
         render()
         if let text = savedText, !text.isEmpty { showToast(text) }

@@ -467,6 +467,66 @@ final class PersonalizationSubscriptionsScreenTests: XCTestCase {
         XCTAssertEqual(custom, [["offers_call": false, "news": false]])
     }
 
+    func testTheHostsRowsAreSavedWhenTheyGoToTheHostEvenIfTheRequestFails() {
+        var custom: [[String: Bool]] = []
+        screen.onSaveCustom = { custom.append($0) }
+        screen.customRows = [PersonalizationSubscriptionRow(id: "calls", section: .promo, title: "Calls", value: false)]
+        loaded()
+        tap(.mailings)
+        tapCustom("calls")
+        tapSave()
+        XCTAssertEqual(custom, [["calls": true]])
+        scripted.manages[0].completion(.failure(.networkOfflineError))
+
+        XCTAssertTrue(screen.hasChanges, "the flags are still to save")
+        XCTAssertTrue(screen.customChanges.isEmpty, "the host's rows went to the host already")
+        XCTAssertEqual(screen.customRowViews["calls"]?.isOn, true, "and stay as the user left them")
+
+        tapSave()
+        XCTAssertEqual(custom, [["calls": true]], "a failed request does not hand the host its rows again")
+        XCTAssertEqual(scripted.manages.count, 2)
+        XCTAssertEqual(lastRequest, ["email_bulk": true, "sms_bulk": true, "mobile_push_bulk": true])
+    }
+
+    func testANewValueOfTheHostReplacesTheSavedOne() {
+        var custom: [[String: Bool]] = []
+        screen.onSaveCustom = { custom.append($0) }
+        let row = PersonalizationSubscriptionRow(id: "calls", section: .promo, title: "Calls", value: false)
+        screen.customRows = [row]
+        loaded()
+        tapCustom("calls")
+        tapSave()
+        XCTAssertEqual(custom, [["calls": true]])
+        XCTAssertFalse(screen.hasChanges)
+
+        // The host learned elsewhere that the calls are off again.
+        var off = row
+        off.value = false
+        screen.customRows = [off]
+        XCTAssertEqual(screen.customRowViews["calls"]?.isOn, false, "the host's newer value, not the one saved here")
+        XCTAssertFalse(screen.hasChanges)
+
+        var on = row
+        on.value = true
+        screen.customRows = [on]
+        XCTAssertEqual(screen.customRowViews["calls"]?.isOn, true)
+        XCTAssertFalse(screen.hasChanges)
+    }
+
+    func testANewValueOfTheHostWhileTheRequestGoesStays() {
+        let row = PersonalizationSubscriptionRow(id: "calls", section: .promo, title: "Calls", value: false)
+        screen.customRows = [row]
+        loaded()
+        tapCustom("calls")
+        tap(.email)
+        tapSave()
+        // The host changes its mind while `manage` goes.
+        screen.customRows = [row]
+        scripted.manages[0].completion(.success(()))
+        XCTAssertEqual(screen.customRowViews["calls"]?.isOn, false, "the answer does not bring the sent value back")
+        XCTAssertFalse(screen.hasChanges)
+    }
+
     // MARK: - Loading
 
     func testTheLoaderWhileTheCheckGoesThenTheForm() {
