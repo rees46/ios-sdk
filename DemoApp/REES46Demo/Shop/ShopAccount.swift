@@ -1,10 +1,18 @@
 import UIKit
 import REES46
 
-/// Account: a temporary demo screen until the kit has the account's main screen — the kit's page title
-/// and a list of the kit's menu items, one per section of the account that the kit already has.
-/// Opened by the header's account button.
+/// Account (the layout's PersonalAccount / Main): the kit's `PersonalizationAccountScreen` under the
+/// shop's header, opened by the header's account button. The menu has the account screens the kit
+/// has — "Favorites" opens the kit's favorites screen, "Subscriptions" the kit's subscriptions screen.
+/// No orders, messages or reviews yet, and no sign-in — so no profile, no loyalty card and no
+/// "Log out": the screen shows only the items it has handlers for. It reports itself to popups v3 as
+/// `account` on its own.
+///
+/// The kit's screen has no title of its own, as in the layout; the demo puts the kit's page title with
+/// "back" over it, as on the other account screens.
 final class ShopAccountViewController: UIViewController {
+
+    private let screen = PersonalizationAccountScreen(shopId: AppEnvironments.shopId)
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -13,32 +21,18 @@ final class ShopAccountViewController: UIViewController {
 
         let title = PersonalizationPageTitle(text: "Account")
         title.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
-        let favorites = PersonalizationMenuItem(text: "Favorites", icon: PersonalizationIcons.heart) { [weak self] in
-            self?.openShopFavorites()
-        }
-        let subscriptions = PersonalizationMenuItem(text: "Subscriptions", icon: PersonalizationIcons.envelope) { [weak self] in
-            self?.openShopSubscriptions()
-        }
-
-        let menu = UIStackView(arrangedSubviews: [favorites, subscriptions])
-        menu.axis = .vertical
-        menu.spacing = PersonalizationSpacing.xl3  // 24
-        let page = UIStackView(arrangedSubviews: [title, menu])
-        page.axis = .vertical
-        page.spacing = PersonalizationSpacing.xl  // 16
-        page.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(page)
+        title.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(title)
         let padding = PersonalizationSpacing.xl
         NSLayoutConstraint.activate([
-            page.topAnchor.constraint(equalTo: header.bottomAnchor),
-            page.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: padding),
-            page.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -padding)
+            title.topAnchor.constraint(equalTo: header.bottomAnchor),
+            title.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: padding),
+            title.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -padding)
         ])
-    }
 
-    override func viewDidAppear(_ animated: Bool) {
-        super.viewDidAppear(animated)
-        DemoScreen.opened(DemoScreen.account)
+        screen.onFavorites = { [weak self] in self?.openShopFavorites() }
+        screen.onSubscriptions = { [weak self] in self?.openShopSubscriptions() }
+        screen.shopPinScreen(to: view, under: title)
     }
 }
 

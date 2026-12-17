@@ -49,8 +49,6 @@ enum DemoScreen {
     static let search = "search"
     static let cart = "cart"
     static let orderPlaced = "order_placed"
-    /// The demo's account screen; the kit's screens under it report their own names.
-    static let account = "account"
     /// Tabs of the full demo.
     static let api = "api"
     static let uiKit = "ui_kit"

@@ -7,8 +7,8 @@ import REES46
 /// "Components" walks through the primitives in every size, view and state the design file
 /// defines; "Blocks" shows the compositions built from them (product cards, the products block,
 /// the cards of the cart, the orders, the messages, the profile and the reviews, the product gallery,
-/// instant search, the catalogue, the filters screen, in-app popups, the toast, the loyalty card)
-/// and the data-bound recommender block of the demo shop (`RecommenderExhibits`).
+/// instant search, the catalogue, the filters screen, in-app popups, the toast, the loyalty card, the
+/// account's main screen) and the data-bound recommender block of the demo shop (`RecommenderExhibits`).
 /// "Search" runs the two data-bound search widgets against the demo shop: the instant search
 /// field, and the results screen it opens on submit.
 /// "Stories" keeps the stories block through the SDK's SwiftUI wrapper, the counterpart of the
@@ -481,7 +481,8 @@ enum Exhibits {
             ("In App Popup, fullscreen — icon", { inAppPopup(.icon, fullscreen: true) }),
             ("Toast — top and bottom", { ToastExhibit() }),
             ("Loyalty Card — light, stamps 0 of 5", { loyaltyCard(stamps: 0) }),
-            ("Loyalty Card — brand colour, stamps 4 of 5", { loyaltyCard(stamps: 4, brand: true) })
+            ("Loyalty Card — brand colour, stamps 4 of 5", { loyaltyCard(stamps: 4, brand: true) }),
+            ("Account screen — profile, loyalty card, every item with badges 2 and 33", { fullWidth(accountScreen()) })
         ]
         // The data-bound recommender block of the demo shop goes right after its static exhibits.
         return products + RecommenderExhibits.all() + KitCardExhibits.all() + others
@@ -515,6 +516,44 @@ enum Exhibits {
         card.stamps = stamps
         card.code = DemoLoyalty.code
         return card
+    }
+
+    /// The account's main screen with the layout's data: the profile, the loyalty card and every item
+    /// of the menu. It sits in the showcase's scroll at the height of its content, reports no screen to
+    /// popups v3 (`screenName = nil`, so it looks no SDK up) and sends nothing; a tap shows a toast.
+    private static func accountScreen() -> PersonalizationAccountScreen {
+        let screen = PersonalizationAccountScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        let toast: (String) -> () -> Void = { text in { PersonalizationToast.show(text) } }
+        screen.profile = PersonalizationAccountProfile(
+            name: "User Name",
+            details: "+7 (123) 123-45-67",
+            onEdit: toast("Edit the profile")
+        )
+        screen.loyalty = PersonalizationAccountLoyalty(
+            balance: "50 550",
+            level: "Basic",
+            code: DemoLoyalty.code,
+            stamps: 2,
+            stampsTotal: 5,
+            logoLoader: { view in
+                // Black artwork: drawn as a template in the card's text colour, as on the card's exhibit.
+                view.image = UIImage(named: DemoLoyalty.logo)?.withRenderingMode(.alwaysTemplate)
+                view.tintColor = PersonalizationColor.textPrimary
+            },
+            stripeLoader: { view in DemoImageLoader.shared.load(DemoLoyalty.stripe, into: view) },
+            emblemLoader: { view in DemoImageLoader.shared.load(DemoLoyalty.emblem, into: view) }
+        )
+        screen.onOrders = toast(PersonalizationAccountScreen.defaultOrdersText)
+        screen.onFavorites = toast(PersonalizationAccountScreen.defaultFavoritesText)
+        screen.onMessages = toast(PersonalizationAccountScreen.defaultMessagesText)
+        screen.onReviews = toast(PersonalizationAccountScreen.defaultReviewsText)
+        screen.onSubscriptions = toast(PersonalizationAccountScreen.defaultSubscriptionsText)
+        screen.onLogout = toast(PersonalizationAccountScreen.defaultLogoutText)
+        screen.ordersBadge = 2
+        screen.reviewsBadge = 33
+        return screen
     }
 
     /// The barcode has no background of its own — scanners need white in both themes, so it sits
