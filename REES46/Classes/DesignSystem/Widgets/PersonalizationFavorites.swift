@@ -21,8 +21,8 @@ import Foundation
 /// Всё хранится в разделе магазина на устройстве, тем же механизмом, что остальное SDK; битые
 /// данные выбрасываются со строкой в лог. `deleteUserCredentials()` стирает избранное магазина
 /// вместе с метками удаления, как историю поиска кита: они принадлежали удалённому покупателю.
-/// Подписчики (`observe`) узнают о каждом изменении на
-/// главной очереди. Методы можно звать с любой очереди.
+/// Подписчики (`observe`) узнают об изменениях на главной очереди и получают список, каким он стал
+/// к моменту доставки: последний полученный — всегда текущий. Методы можно звать с любой очереди.
 public final class PersonalizationFavorites {
 
     /// Откуда товар в избранном.
@@ -68,6 +68,9 @@ public final class PersonalizationFavorites {
     private var removals: [String: Int64] = [:]
     private var listeners: [(token: Int, call: ([Item]) -> Void)] = []
     private var nextToken = 0
+    /// Номер изменения списка и номер того, что уже доставлено подписчикам.
+    private var version = 0
+    private var deliveredVersion = 0
     /// Сколько раз хранилище стёрли (`deleteUserCredentials`).
     private var wipes = 0
     /// Инстанс SDK, через который уходят события: последний, с которым хранилище взяли.
@@ -134,9 +137,9 @@ public final class PersonalizationFavorites {
             entries.insert(Item(id: id, product: snapshot, addedAt: nowMillis, origin: .local), at: 0)
             removals[id] = nil
         }
-        let items = finishChange(changed)
+        let notifies = finishChange(changed)
         lock.unlock()
-        if let items { notify(items) }
+        if notifies { notify() }
         if added { track { $0.addToFavorites(itemId: id) } }
     }
 
@@ -149,9 +152,9 @@ public final class PersonalizationFavorites {
         }
         entries.remove(at: index)
         removals[id] = nowMillis
-        let items = finishChange(true)
+        let notifies = finishChange(true)
         lock.unlock()
-        if let items { notify(items) }
+        if notifies { notify() }
         track { $0.removeFromFavorites(itemId: id) }
     }
 
@@ -160,8 +163,9 @@ public final class PersonalizationFavorites {
         if favorite { add(product) } else { remove(product.id) }
     }
 
-    /// Подписка на изменения: `listener` получает новый список на главной очереди. Отписка —
-    /// `cancel()` результата.
+    /// Подписка на изменения: `listener` получает список на главной очереди — каким он стал к
+    /// доставке. Несколько изменений подряд с других очередей могут прийти одним вызовом; последний
+    /// вызов — всегда текущий список. Отписка — `cancel()` результата.
     @discardableResult
     public func observe(_ listener: @escaping ([Item]) -> Void) -> Cancellable {
         lock.lock()
@@ -230,9 +234,9 @@ public final class PersonalizationFavorites {
                 changed = true
             }
         }
-        let items = finishChange(changed)
+        let notifies = finishChange(changed)
         lock.unlock()
-        if let items { notify(items) }
+        if notifies { notify() }
         return true
     }
 
@@ -268,8 +272,9 @@ public final class PersonalizationFavorites {
         removals.removeAll()
         defaults.removeObject(forKey: key)
         wipes += 1
+        if changed { version += 1 }
         lock.unlock()
-        if changed { notify([]) }
+        if changed { notify() }
     }
 
     /// Одинаковы ли снимки двух товаров (подпись кнопки не в счёт).
@@ -283,13 +288,14 @@ public final class PersonalizationFavorites {
         Int64((now().timeIntervalSince1970 * 1000).rounded())
     }
 
-    /// Под замком: изменение записывается на устройство; новый список для подписчиков или `nil`,
-    /// если ничего не поменялось.
-    private func finishChange(_ changed: Bool) -> [Item]? {
-        guard changed else { return nil }
+    /// Под замком: изменение записывается на устройство и получает номер; `false` — ничего не
+    /// поменялось, подписчикам сказать нечего.
+    private func finishChange(_ changed: Bool) -> Bool {
+        guard changed else { return false }
         pruneRemovals()
         save()
-        return entries
+        version += 1
+        return true
     }
 
     /// Под замком: метки старше 30 дней уходят, из оставшихся — не больше 500 самых новых.
@@ -301,12 +307,33 @@ public final class PersonalizationFavorites {
         removals = Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
     }
 
-    private func notify(_ items: [Item]) {
+    /// Подписчикам — на главной очереди и список, каким он стал к доставке, а не каким был при
+    /// изменении: доставка с фоновой очереди приходит позже, и захваченный список мог бы оказаться
+    /// старше уже доставленного.
+    private func notify() {
+        MainThread.run { self.deliver() }
+    }
+
+    /// На главной очереди: текущий список тем, кто подписан сейчас, если его ещё не доставляли.
+    private func deliver() {
         lock.lock()
+        guard version > deliveredVersion else {
+            lock.unlock()
+            return
+        }
+        let current = version
+        deliveredVersion = current
+        let items = entries
         let calls = listeners.map(\.call)
         lock.unlock()
-        guard !calls.isEmpty else { return }
-        MainThread.run { calls.forEach { $0(items) } }
+        for call in calls {
+            call(items)
+            // Подписчик поменял список: новый уже доставлен всем, этот дальше не идёт.
+            lock.lock()
+            let stale = version != current
+            lock.unlock()
+            if stale { return }
+        }
     }
 
     private func track(_ send: @escaping (TrackingAPI) -> Void) {

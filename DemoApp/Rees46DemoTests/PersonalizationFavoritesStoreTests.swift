@@ -361,6 +361,74 @@ final class PersonalizationFavoritesStoreTests: XCTestCase {
         observation.cancel()
     }
 
+    func testAListenerNeverEndsOnAStaleList() {
+        let favorites = store()
+        var heard: [[String]] = []
+        let observation = favorites.observe { heard.append($0.map(\.id)) }
+        defer { observation.cancel() }
+
+        // A change from a background queue: its delivery waits for the main queue, which is busy here.
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            favorites.merge([self.product("server")])
+            done.signal()
+        }
+        XCTAssertEqual(done.wait(timeout: .now() + 2), .success)
+        // A later change on the main queue is heard at once.
+        favorites.add(product("tapped"))
+        XCTAssertEqual(heard.last, ["tapped", "server"])
+
+        // The background change's delivery comes now: no older list after the newer one.
+        spin(until: { false }, seconds: 0.2)
+        XCTAssertEqual(heard.last, favorites.items.map(\.id))
+        XCTAssertFalse(heard.contains(["server"]), "a list older than one heard already: \(heard)")
+    }
+
+    func testAListenerThatChangesTheListLeavesTheOthersOnTheNewOne() {
+        let favorites = store()
+        var first: [[String]] = []
+        var second: [[String]] = []
+        let one = favorites.observe { items in
+            first.append(items.map(\.id))
+            if items.count == 1 { favorites.add(self.product("2")) }
+        }
+        let two = favorites.observe { second.append($0.map(\.id)) }
+        defer { one.cancel(); two.cancel() }
+
+        favorites.add(product("1"))
+
+        XCTAssertEqual(first.last, ["2", "1"])
+        XCTAssertEqual(second.last, ["2", "1"], "not the list the first listener changed: \(second)")
+    }
+
+    func testEveryChangeFromTheMainQueueIsHeardInOrder() {
+        let favorites = store()
+        var heard: [[String]] = []
+        let observation = favorites.observe { heard.append($0.map(\.id)) }
+        defer { observation.cancel() }
+        favorites.add(product("1"))
+        favorites.add(product("2"))
+        favorites.remove("1")
+        XCTAssertEqual(heard, [["1"], ["2", "1"], ["2"]])
+    }
+
+    func testChangesFromOtherQueuesEndOnTheCurrentList() {
+        let favorites = store()
+        var heard: [[String]] = []
+        let observation = favorites.observe { heard.append($0.map(\.id)) }
+        defer { observation.cancel() }
+        let group = DispatchGroup()
+        for index in 0..<20 {
+            DispatchQueue.global().async(group: group) {
+                favorites.add(self.product("\(index)"))
+            }
+        }
+        XCTAssertEqual(group.wait(timeout: .now() + 5), .success)
+        XCTAssertTrue(spin(until: { heard.last.map(Set.init) == Set((0..<20).map(String.init)) }))
+        XCTAssertEqual(heard.last, favorites.items.map(\.id))
+        XCTAssertEqual(Set(heard.map(\.count)).count, heard.count, "every list heard is newer than the one before")
+    }
+
     // MARK: - deleteUserCredentials
 
     func testAWipeEmptiesTheListAndTheMarksWithoutEventsAndIsHeard() {
