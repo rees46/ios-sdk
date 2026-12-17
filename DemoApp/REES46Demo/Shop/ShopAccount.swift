@@ -3,10 +3,10 @@ import REES46
 
 /// Account (the layout's PersonalAccount / Main): the kit's `PersonalizationAccountScreen` under the
 /// shop's header, opened by the header's account button. The menu has the account screens the kit
-/// has — "Favorites" opens the kit's favorites screen, "Subscriptions" the kit's subscriptions screen.
-/// No orders, messages or reviews yet, and no sign-in — so no profile, no loyalty card and no
-/// "Log out": the screen shows only the items it has handlers for. It reports itself to popups v3 as
-/// `account` on its own.
+/// has — "Orders" opens the kit's orders screen, "Favorites" the kit's favorites screen,
+/// "Subscriptions" the kit's subscriptions screen. No messages or reviews yet, and no sign-in — so no
+/// profile, no loyalty card and no "Log out": the screen shows only the items it has handlers for. It
+/// reports itself to popups v3 as `account` on its own.
 ///
 /// The kit's screen has no title of its own, as in the layout; the demo puts the kit's page title with
 /// "back" over it, as on the other account screens.
@@ -30,6 +30,7 @@ final class ShopAccountViewController: UIViewController {
             title.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -padding)
         ])
 
+        screen.onOrders = { [weak self] in self?.openShopOrders() }
         screen.onFavorites = { [weak self] in self?.openShopFavorites() }
         screen.onSubscriptions = { [weak self] in self?.openShopSubscriptions() }
         screen.shopPinScreen(to: view, under: title)

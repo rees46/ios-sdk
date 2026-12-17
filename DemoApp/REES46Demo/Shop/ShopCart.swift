@@ -1,11 +1,12 @@
 import UIKit
 import REES46
 
-/// The cart of the shop, wired to the SDK: one for the shop. The favorites are the kit's store, see
+/// The cart of the shop, wired to the SDK: one for the shop. Its purchases go into the device's order
+/// history, which the account's orders show (`ShopOrders`). The favorites are the kit's store, see
 /// `ShopFavorites`.
 extension Shop {
 
-    static let cart = ShopCartStore(events: ShopSDKEvents.shared)
+    static let cart = ShopCartStore(events: ShopSDKEvents.shared, history: ShopOrders.history)
 
     /// "Add to cart" from a card or a page: one more of the product in the cart and the toast.
     static func addToCart(_ product: ShopCartProduct) {

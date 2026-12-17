@@ -5,9 +5,9 @@ import REES46
 /// in it and the account. The menu is hidden: its screen comes later.
 ///
 /// The counter follows the cart on every screen. The cart button opens the cart on the shop's stack,
-/// the account button the kit's account screen (favorites, subscriptions); the cart screen passes
-/// `opensCart: false` and the account and its screens `opensAccount: false`, and there their button
-/// does nothing.
+/// the account button the kit's account screen (orders, favorites, subscriptions); the cart screen
+/// passes `opensCart: false` and the account and its screens `opensAccount: false`, and there their
+/// button does nothing.
 final class ShopHeaderView: UIView {
 
     let header = PersonalizationHeader(text: "Shop", showMenu: false, showAccount: true)

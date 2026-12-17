@@ -8,7 +8,8 @@ import REES46
 /// defines; "Blocks" shows the compositions built from them (product cards, the products block,
 /// the cards of the cart, the orders, the messages, the profile and the reviews, the product gallery,
 /// instant search, the catalogue, the filters screen, in-app popups, the toast, the loyalty card, the
-/// account's main screen) and the data-bound recommender block of the demo shop (`RecommenderExhibits`).
+/// account's main screen and its orders) and the data-bound recommender block of the demo shop
+/// (`RecommenderExhibits`).
 /// "Search" runs the two data-bound search widgets against the demo shop: the instant search
 /// field, and the results screen it opens on submit.
 /// "Stories" keeps the stories block through the SDK's SwiftUI wrapper, the counterpart of the
@@ -484,8 +485,9 @@ enum Exhibits {
             ("Loyalty Card — brand colour, stamps 4 of 5", { loyaltyCard(stamps: 4, brand: true) }),
             ("Account screen — profile, loyalty card, every item with badges 2 and 33", { fullWidth(accountScreen()) })
         ]
-        // The data-bound recommender block of the demo shop goes right after its static exhibits.
-        return products + RecommenderExhibits.all() + KitCardExhibits.all() + others
+        // The data-bound recommender block of the demo shop goes right after its static exhibits;
+        // the account's orders screens follow its main screen.
+        return products + RecommenderExhibits.all() + KitCardExhibits.all() + others + KitOrderExhibits.all()
     }
 
     /// The loyalty card as a host fills it: the SDK's loyalty status carries no balance, stamps

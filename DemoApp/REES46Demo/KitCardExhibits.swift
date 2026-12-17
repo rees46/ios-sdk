@@ -306,3 +306,107 @@ private final class PhotoViewerExhibit: UIStackView {
         (responder as? UIViewController)?.present(viewer, animated: true)
     }
 }
+
+/// The account's orders screens with the layout's data (PersonalAccount / Orders): the list — two
+/// current orders and three finished, "Rate products" on the received ones — and the details of a
+/// received order (Repeat and Return) and of an expected one (Repeat and Cancel). They sit in the
+/// showcase's scroll at the height of their content, report no screen to popups v3 (`screenName =
+/// nil`, so they look no SDK up) and send nothing; a tap shows a toast. Pictures ship with the demo.
+enum KitOrderExhibits {
+
+    static func all() -> [ShowcaseViewController.Exhibit] {
+        [
+            ("Orders screen — Current and Finished, “Rate products” on the received orders", { Exhibits.fullWidth(ordersScreen()) }),
+            ("Order details — received: Repeat and Return", { Exhibits.fullWidth(orderScreen(received, finished: true)) }),
+            ("Order details — expected: Repeat and Cancel", { Exhibits.fullWidth(orderScreen(expected, finished: false)) })
+        ]
+    }
+
+    private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }
+
+    private static func item(_ picture: String, _ price: String, _ quantity: Int) -> PersonalizationOrderItem {
+        PersonalizationOrderItem(id: picture, name: picture.capitalized, price: price, imageUrl: "asset://uikit-\(picture)", quantity: quantity)
+    }
+
+    private static let fourItems = [item("jacket", "500 ₽", 2), item("bottle", "1 500 ₽", 1), item("watch", "350 ₽", 5), item("sneakers", "1 500 ₽", 1)]
+
+    /// The received order of the layout's details: 2 items, the discount, the bonuses and the courier.
+    static let received = PersonalizationOrder(
+        id: "345", number: "345", statusText: "Received on September 30", delivery: "Courier", status: .success, finished: true,
+        items: [item("jacket", "500 ₽", 2), item("bottle", "1 500 ₽", 1)],
+        totals: PersonalizationOrderTotals(
+            title: "2 items",
+            rows: [
+                .init(label: "Subtotal", value: "2 000 ₽"),
+                .init(label: "Discount", value: "−500 ₽"),
+                .init(label: "Bonuses", value: "−500"),
+                .init(label: "Delivery", value: "250 ₽", note: "Courier:")
+            ],
+            total: .init(label: "Paid", value: "1 250 ₽")
+        ),
+        actionText: "Rate products"
+    )
+
+    /// The expected order of the layout's details: 5 items to the pickup point, to pay.
+    static let expected = PersonalizationOrder(
+        id: "352", number: "352", statusText: "Expected on October 5", delivery: "Pickup point", status: .info,
+        items: [item("jacket", "500 ₽", 2), item("headphones", "1 500 ₽", 1), item("backpack", "23 000 ₽", 1), item("sunglasses", "1 850 ₽", 1)],
+        totals: PersonalizationOrderTotals(
+            title: "5 items",
+            rows: [
+                .init(label: "Subtotal", value: "27 350 ₽"),
+                .init(label: "Discount", value: "−500 ₽"),
+                .init(label: "Bonuses", value: "−500"),
+                .init(label: "Delivery", value: "Free", note: "Pickup point:")
+            ],
+            total: .init(label: "To pay", value: "25 000 ₽")
+        )
+    )
+
+    /// The list of the layout: Current — being assembled and expected; Finished — two received and
+    /// a cancelled one.
+    static let orders: [PersonalizationOrder] = [
+        PersonalizationOrder(id: "360", number: "360", statusText: "Being assembled", delivery: "Courier", status: .neutral, items: fourItems),
+        PersonalizationOrder(
+            id: "358", number: "358", statusText: "Expected on October 7", delivery: "Pickup point", status: .info,
+            items: [item("jacket", "500 ₽", 2)]
+        ),
+        received,
+        PersonalizationOrder(
+            id: "331", number: "331", statusText: "Received on September 15", delivery: "Pickup point", status: .success, finished: true,
+            items: fourItems, actionText: "Rate products"
+        ),
+        PersonalizationOrder(id: "327", number: "327", statusText: "Cancelled on September 3", delivery: "Courier", status: .warning, finished: true, items: fourItems)
+    ]
+
+    private static func ordersScreen() -> PersonalizationOrdersScreen {
+        let screen = PersonalizationOrdersScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
+        screen.onBack = { toast("Back") }
+        screen.onOrderClick = { order in toast(PersonalizationOrderScreen.title(of: order)) }
+        screen.onProductClick = { _, item in toast(item.name ?? item.id) }
+        screen.onOrderAction = { order in toast("Rate products of \(PersonalizationOrderScreen.title(of: order))") }
+        screen.onStartShopping = { toast(PersonalizationOrdersScreen.defaultStartShoppingText) }
+        let orders = Self.orders
+        screen.loader = { orders }
+        return screen
+    }
+
+    private static func orderScreen(_ order: PersonalizationOrder, finished: Bool) -> PersonalizationOrderScreen {
+        let screen = PersonalizationOrderScreen(order: order)
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
+        screen.onBack = { toast("Back") }
+        screen.onProductClick = { _, item in toast(item.name ?? item.id) }
+        screen.onRepeat = { _ in toast(PersonalizationOrderScreen.defaultRepeatText) }
+        if finished {
+            screen.onReturn = { _ in toast(PersonalizationOrderScreen.defaultReturnText) }
+        } else {
+            screen.onCancel = { _ in toast(PersonalizationOrderScreen.defaultCancelText) }
+        }
+        return screen
+    }
+}

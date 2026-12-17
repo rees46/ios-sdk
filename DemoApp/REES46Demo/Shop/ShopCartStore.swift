@@ -97,11 +97,14 @@ final class ShopCartStore {
 
     private let defaults: UserDefaults
     private let events: ShopCartEvents
+    /// Where a purchase is kept for the account's orders; `nil` — nowhere.
+    private let history: ShopOrderHistory?
     private var restoreStarted = false
 
-    init(defaults: UserDefaults = .standard, events: ShopCartEvents) {
+    init(defaults: UserDefaults = .standard, events: ShopCartEvents, history: ShopOrderHistory? = nil) {
         self.defaults = defaults
         self.events = events
+        self.history = history
         lines = Self.load(from: defaults)
     }
 
@@ -111,18 +114,19 @@ final class ShopCartStore {
 
     // MARK: - Changes
 
-    /// Adds one of the product: a new line, selected, or one more of the line it already has. A
-    /// product without an id is not added.
-    func add(_ product: ShopCartProduct, source: TrackingSource? = nil) {
-        guard !product.id.isEmpty else { return }
+    /// Adds `quantity` of the product, one by default: a new line, selected, or that many more of the
+    /// line it already has. A product without an id or a quantity below 1 is not added.
+    func add(_ product: ShopCartProduct, quantity: Int = 1, source: TrackingSource? = nil) {
+        guard !product.id.isEmpty, quantity > 0 else { return }
         if let index = lines.firstIndex(where: { $0.id == product.id }) {
-            lines[index].quantity = Self.clamped(lines[index].quantity + 1)
+            lines[index].quantity = Self.clamped(lines[index].quantity + quantity)
             changed()
             events.syncCart(trackingItems(lines))
         } else {
-            lines.append(Self.line(product, quantity: 1))
+            let line = Self.line(product, quantity: quantity)
+            lines.append(line)
             changed()
-            events.addToCart(TrackingItem(id: product.id, quantity: 1, price: product.price), source: source)
+            events.addToCart(TrackingItem(id: product.id, quantity: line.quantity, price: product.price), source: source)
         }
     }
 
@@ -167,9 +171,10 @@ final class ShopCartStore {
     }
 
     /// The simplified purchase of the lines `ids`: `purchase` with an order id of the demo, the lines
-    /// and their sum rounded to cents; then `navigate` — the screen of the order comes in while the
-    /// lines are still there — and only then the lines leave the cart and `syncCart` sends what is
-    /// left. Returns the order id, `nil` when none of the lines is in the cart.
+    /// and their sum rounded to cents, and the order into the device's history (`history`); then
+    /// `navigate` — the screen of the order comes in while the lines are still there — and only then
+    /// the lines leave the cart and `syncCart` sends what is left. Returns the order id, `nil` when
+    /// none of the lines is in the cart.
     @discardableResult
     func purchase(_ ids: [String], at date: Date = Date(), navigate: (() -> Void)? = nil) -> String? {
         let bought = lines.filter { ids.contains($0.id) }
@@ -180,6 +185,7 @@ final class ShopCartStore {
             orderPrice: (Self.sum(bought) * 100).rounded() / 100,
             items: bought.map { PurchaseItemRequest(id: $0.id, amount: $0.quantity, price: $0.price) }
         ))
+        history?.add(ShopPlacedOrder(id: orderId, date: date, lines: bought))
         navigate?()
         lines.removeAll { ids.contains($0.id) }
         changed()
