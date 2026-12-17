@@ -84,11 +84,12 @@ public final class PersonalizationOrdersScreen: UIView {
 
     // MARK: - Данные хоста
 
-    /// Заказы покупателя — загрузчик хоста, на каждый показ. Задан, пока экран показан, — загрузка
-    /// сразу. `nil` — экран ничего не грузит.
+    /// Заказы покупателя — загрузчик хоста, на каждый показ. Задан на показанном экране, где ещё ничего
+    /// не загружено и загрузка не идёт, — загрузка сразу; иначе новый загрузчик ждёт следующего показа,
+    /// а список остаётся. `nil` — экран ничего не грузит.
     public var loader: (() async throws -> [PersonalizationOrder])? {
         didSet {
-            if loader != nil, window != nil, !shows.isPending { load() }
+            if loader != nil, window != nil, !shows.isPending, orders == nil, !isLoading { load() }
             render()
         }
     }

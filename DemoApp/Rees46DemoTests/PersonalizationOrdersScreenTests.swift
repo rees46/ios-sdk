@@ -360,6 +360,33 @@ final class PersonalizationOrdersScreenTests: XCTestCase {
         XCTAssertEqual(shownTitles, ["Status 1"])
     }
 
+    func testALoaderSetAgainOverTheListWaitsForTheNextShow() {
+        open()
+        answer([order("1")])
+        // The host sets its loader in viewDidAppear: the list is there, no second load now.
+        screen.loader = scriptedLoader()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(calls, 1)
+        XCTAssertFalse(screen.isLoading)
+        XCTAssertEqual(shownTitles, ["Status 1"])
+
+        showAgain()
+        waitForTheLoader()
+        XCTAssertEqual(calls, 2, "the next show loads")
+        answer([order("1"), order("2")])
+        XCTAssertEqual(shownTitles, ["Status 1", "Status 2"])
+    }
+
+    func testALoaderSetWhileTheShowsLoadGoesStartsNoOther() {
+        open()
+        screen.loader = scriptedLoader()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertEqual(calls, 1, "the show's load goes on")
+        answer([order("1")])
+        XCTAssertFalse(screen.isLoading)
+        XCTAssertEqual(shownTitles, ["Status 1"])
+    }
+
     func testAnInstanceAttachedOnTheScreenReportsButDoesNotLoadAgain() {
         open()
         answer([order("1")])
