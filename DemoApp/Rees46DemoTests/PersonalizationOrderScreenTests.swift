@@ -467,4 +467,44 @@ final class PersonalizationOrderTotalsViewTests: XCTestCase {
         XCTAssertEqual(row.value.bounds.width, row.value.intrinsicContentSize.width, accuracy: 0.5, "the value is never cut")
         XCTAssertEqual(row.label.bounds.width + 8 + row.value.bounds.width, 200, accuracy: 0.5, "the label takes what is left")
     }
+
+    func testALongValueWrapsAtTheRightAndNothingGoesOut() {
+        let view = PersonalizationOrderTotalsView(totals: PersonalizationOrderTotals(rows: [
+            .init(label: "Delivery", value: "Free of charge, same day", note: "Courier:", tone: .success),
+            .init(label: "Delivery", value: "Free with promo code WINTER-2026"),
+            .init(label: "Bonuses written off by the programme", value: "−12 500 bonus points of the shop")
+        ]))
+        KitTest.fit(view, width: 328)
+        for (index, row) in view.rowViews.enumerated() {
+            let label = KitTest.frame(row.label, in: view)
+            let value = KitTest.frame(row.value, in: view)
+            XCTAssertGreaterThanOrEqual(label.minX, -0.5, "\(index)")
+            XCTAssertLessThanOrEqual(value.maxX, 328 + 0.5, "\(index): the value stays in the row")
+            XCTAssertEqual(value.maxX, 328, accuracy: 0.5, "\(index): at the right edge")
+            XCTAssertGreaterThan(value.height, 28 + 0.5, "\(index): the value wraps")
+            XCTAssertEqual(row.value.numberOfLines, 0)
+            let paragraph = row.value.attributedText?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
+            XCTAssertEqual(paragraph?.alignment, .right, "\(index): its lines at the right")
+            XCTAssertEqual(row.bounds.height, max(label.height, value.height), accuracy: 0.5, "\(index): the row holds it")
+            if row.note.isHidden {
+                XCTAssertEqual(value.minX - label.maxX, 8, accuracy: 0.5, "\(index)")
+            } else {
+                let note = KitTest.frame(row.note, in: view)
+                XCTAssertEqual(note.minX - label.maxX, 8, accuracy: 0.5)
+                XCTAssertEqual(value.minX - note.maxX, 8, accuracy: 0.5)
+                XCTAssertEqual(note.width, row.note.intrinsicContentSize.width, accuracy: 0.5, "the note is not cut")
+            }
+        }
+        for label in view.rowViews[0...1].map(\.label) {
+            let own = label.sizeThatFits(CGSize(width: 1000, height: 1000)).width
+            XCTAssertGreaterThanOrEqual(label.bounds.width, own - 0.5, "a short label stays whole")
+            XCTAssertEqual(label.bounds.height, 28, accuracy: 0.5, "on one line")
+        }
+        // Both long: they share the row — the label at least its half, the value about the other half
+        // (as wide as its longest line).
+        let both = view.rowViews[2]
+        XCTAssertGreaterThanOrEqual(both.label.bounds.width, 160 - 0.5, "both long: they share the row")
+        XCTAssertGreaterThan(both.value.bounds.width, 140)
+        XCTAssertGreaterThan(both.label.bounds.height, 28 + 0.5, "the label wraps too")
+    }
 }

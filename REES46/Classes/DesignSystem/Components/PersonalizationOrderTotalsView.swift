@@ -9,7 +9,8 @@ import UIKit
 /// 18/28: заголовок — LG/Emphasized Text/Primary, подписи — LG/Default Text/Primary, пояснение (`note`)
 /// перед значением — LG/Default Text/Hint, значения и строка итога — LG/Emphasized. Цвет значения —
 /// тон строки (`PersonalizationOrderTotals.Tone`): Text/Primary или Semantic/* кита. Подпись слева
-/// забирает свободную ширину и переносится, пояснение и значение — справа, шаг 8.
+/// забирает свободную ширину, пояснение и значение — справа, шаг 8. Тесно — подпись и значение делят
+/// строку и переносятся, значение — строками, прижатыми вправо; из строки ничего не выходит.
 ///
 /// Чего нет — того нет на экране: без заголовка и строк нет второго разделителя, без итога — его
 /// строки; пустые итоги — блок нулевой высоты. Тип данных называется `PersonalizationOrderTotals`,
@@ -96,38 +97,79 @@ public final class PersonalizationOrderTotalsView: UIView {
 
 /// Строка итогов: подпись слева, пояснение и значение справа, шаг 8, по первой базовой линии. Для
 /// VoiceOver — один элемент.
+///
+/// Тесно — первой уступает подпись, потом переносится значение; пояснение держит свою ширину. Ниже
+/// своей доли подпись и значение не сжимаются: доля — ширина текста в одну строку, но не больше
+/// половины строки. Так короткая подпись остаётся целой рядом с длинным значением, а две длинные
+/// части делят строку примерно пополам.
 final class OrderTotalsRow: UIView {
 
     let label = UILabel()
     let note = UILabel()
     let value = UILabel()
     private let emphasized: Bool
+    private let labelShare = UILayoutGuide()
+    private let valueShare = UILayoutGuide()
+    /// Потолки долей — ширины текстов в одну строку; ставит `show(_:)`.
+    private var labelOwnWidth: NSLayoutConstraint?
+    private var valueOwnWidth: NSLayoutConstraint?
 
     init(emphasized: Bool) {
         self.emphasized = emphasized
         super.init(frame: .zero)
         label.numberOfLines = 0
-        // Свободную ширину забирает подпись; тесно — она же переносится, значение не сжимается.
+        value.numberOfLines = 0
+        // Свободную ширину забирает подпись; значение и пояснение — по себе. Значение держится за свой
+        // текст чуть слабее доли (998): на строке шире прежней доля растит перенесённое значение.
         label.setContentHuggingPriority(UILayoutPriority(249), for: .horizontal)
+        value.setContentHuggingPriority(UILayoutPriority(997), for: .horizontal)
+        note.setContentHuggingPriority(.required, for: .horizontal)
         label.setContentCompressionResistancePriority(UILayoutPriority(748), for: .horizontal)
-        note.setContentCompressionResistancePriority(UILayoutPriority(749), for: .horizontal)
-        value.setContentCompressionResistancePriority(.required, for: .horizontal)
-        for part in [note, value] {
-            part.setContentHuggingPriority(.required, for: .horizontal)
-        }
+        value.setContentCompressionResistancePriority(UILayoutPriority(750), for: .horizontal)
+        note.setContentCompressionResistancePriority(UILayoutPriority(751), for: .horizontal)
         let stack = UIStackView(arrangedSubviews: [label, note, value])
         stack.axis = .horizontal
         stack.alignment = .firstBaseline
         stack.spacing = PersonalizationSpacing.md  // 8
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
-        NSLayoutConstraint.activate([
+        var constraints = [
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor)
-        ])
+        ]
+        // Подпись держит долю сильнее значения: на пару пунктов, которых не хватит обеим, уступит значение.
+        labelOwnWidth = share(labelShare, of: label, priority: UILayoutPriority(999), into: &constraints)
+        valueOwnWidth = share(valueShare, of: value, priority: UILayoutPriority(998), into: &constraints)
+        NSLayoutConstraint.activate(constraints)
         isAccessibilityElement = true
+    }
+
+    /// Доля части строки: не шире её текста в одну строку и половины строки, а в этих пределах — как
+    /// можно шире; часть не уже своей доли. Возвращает потолок по тексту.
+    private func share(
+        _ guide: UILayoutGuide,
+        of part: UILabel,
+        priority: UILayoutPriority,
+        into constraints: inout [NSLayoutConstraint]
+    ) -> NSLayoutConstraint {
+        addLayoutGuide(guide)
+        let halfAStep = -PersonalizationSpacing.md / 2  // половина строки — без половины шага 8
+        let own = guide.widthAnchor.constraint(lessThanOrEqualToConstant: 0)
+        let half = guide.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, multiplier: 0.5, constant: halfAStep)
+        let keep = part.widthAnchor.constraint(greaterThanOrEqualTo: guide.widthAnchor)
+        [own, half, keep].forEach { $0.priority = priority }
+        // Сильнее сопротивления сжатию всех частей: доля не уступает им.
+        let grow = guide.widthAnchor.constraint(equalTo: widthAnchor, multiplier: 0.5, constant: halfAStep)
+        grow.priority = UILayoutPriority(760)
+        constraints += [
+            own, half, keep, grow,
+            guide.leadingAnchor.constraint(equalTo: leadingAnchor),
+            guide.topAnchor.constraint(equalTo: topAnchor),
+            guide.heightAnchor.constraint(equalToConstant: 0)
+        ]
+        return own
     }
 
     required init?(coder: NSCoder) { nil }
@@ -138,8 +180,19 @@ final class OrderTotalsRow: UIView {
         let noteText = row.note ?? ""
         note.attributedText = PersonalizationTypography.lgDefault.attributed(noteText, color: PersonalizationColor.textHint)
         note.isHidden = noteText.isEmpty
-        value.attributedText = PersonalizationTypography.lgEmphasized.attributed(row.value, color: row.tone.color)
+        value.attributedText = PersonalizationTypography.lgEmphasized.attributed(row.value, color: row.tone.color, alignment: .right)
+        labelOwnWidth?.constant = Self.oneLineWidth(label.attributedText)
+        valueOwnWidth?.constant = Self.oneLineWidth(value.attributedText)
         accessibilityLabel = [row.label, noteText, row.value].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// Ширина текста в одну строку. Без абзаца: выравнивание вправо при неограниченной ширине даёт
+    /// не ширину текста.
+    private static func oneLineWidth(_ text: NSAttributedString?) -> CGFloat {
+        guard let text, text.length > 0 else { return 0 }
+        let line = NSMutableAttributedString(attributedString: text)
+        line.removeAttribute(.paragraphStyle, range: NSRange(location: 0, length: line.length))
+        return ceil(line.size().width)
     }
 }
 
