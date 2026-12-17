@@ -114,7 +114,7 @@ private extension ShopHomeViewController {
 
     func setupLayout() {
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric)
-        // From the search the cart and the favorites open with the search closed: keyboard down,
+        // From the search the cart and the account open with the search closed: keyboard down,
         // panel gone, and Home is back without it on the way back.
         header.header.onCart = { [weak self] in
             guard let self else { return }
@@ -124,7 +124,7 @@ private extension ShopHomeViewController {
         header.header.onAccount = { [weak self] in
             guard let self else { return }
             if self.searchBar.isSearching { self.searchBar.close() }
-            self.openShopFavorites()
+            self.openShopAccount()
         }
         scroll.alwaysBounceVertical = true
         scroll.keyboardDismissMode = .onDrag

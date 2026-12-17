@@ -47,7 +47,7 @@ final class ShopFavoritesFollower {
 }
 
 /// Favorites: the kit's `PersonalizationFavoritesScreen` as the whole screen under the shop's header,
-/// opened by the header's account button.
+/// opened from the demo's account screen.
 ///
 /// The widget draws the device's favorites at once, takes a product away on its heart, follows the
 /// hearts of the other screens and reports itself to popups v3 as `favorites` on its own; with
@@ -70,7 +70,7 @@ final class ShopFavoritesViewController: UIViewController {
             Shop.addToCart(recommended: product, source: nil, from: self)
         }
         screen.onContinueShopping = { [weak self] in self?.navigationController?.popToRootViewController(animated: true) }
-        let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensFavorites: false)
+        let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensAccount: false)
         screen.shopPinScreen(to: view, under: header)
     }
 }
