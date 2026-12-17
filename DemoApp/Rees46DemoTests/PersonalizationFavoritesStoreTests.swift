@@ -387,6 +387,25 @@ final class PersonalizationFavoritesStoreTests: XCTestCase {
         XCTAssertEqual(favorites.items.map(\.id), ["2"], "a product removed before the wipe is no longer held back")
     }
 
+    func testAMergeOfAnAnswerAskedForBeforeAWipeIsDropped() {
+        let favorites = store()
+        PersonalizationFavorites.use(favorites, forShop: sdk.shopId)
+        defer { PersonalizationFavorites.use(nil, forShop: sdk.shopId) }
+        let before = favorites.generation
+
+        PersonalizationFavorites.forget(shopId: sdk.shopId, defaults: defaults, keyScope: nil)
+        XCTAssertNotEqual(favorites.generation, before, "a wipe of an empty list is a wipe too")
+
+        XCTAssertFalse(favorites.merge([product("old")], unlessWipedSince: before))
+        XCTAssertTrue(favorites.items.isEmpty)
+        XCTAssertNil(stored, "nothing written")
+
+        XCTAssertTrue(favorites.merge([product("new")], unlessWipedSince: favorites.generation))
+        XCTAssertEqual(favorites.items.map(\.id), ["new"])
+        favorites.merge([product("host")])
+        XCTAssertEqual(favorites.items.map(\.id), ["new", "host"], "the public merge knows no generation")
+    }
+
     func testAWipeOfAShopWhoseStoreWasNotTakenClearsTheDevice() {
         let favorites = store()
         favorites.add(product("1"))

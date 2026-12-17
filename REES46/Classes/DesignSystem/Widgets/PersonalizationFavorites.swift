@@ -68,6 +68,8 @@ public final class PersonalizationFavorites {
     private var removals: [String: Int64] = [:]
     private var listeners: [(token: Int, call: ([Item]) -> Void)] = []
     private var nextToken = 0
+    /// Сколько раз хранилище стёрли (`deleteUserCredentials`).
+    private var wipes = 0
     /// Инстанс SDK, через который уходят события: последний, с которым хранилище взяли.
     private weak var sdkObject: AnyObject?
     private var sdkValue: PersonalizationSDK?
@@ -191,7 +193,26 @@ public final class PersonalizationFavorites {
     /// только то, что в наличии, без корзины и купленного, не больше 100, — он дополняет список, но
     /// не урезает его. Событий слияние не шлёт: ни `wish`, ни `full_wish`.
     public func merge(_ products: [PersonalizationProduct]) {
+        merge(products, unlessWipedSince: nil)
+    }
+
+    /// Поколение хранилища: меняется с каждым стиранием (`deleteUserCredentials`). Экран запоминает
+    /// его перед запросом блока «Избранное»: ответ пришёл после стирания — он про удалённого
+    /// покупателя и не сливается.
+    var generation: Int {
+        lock.lock(); defer { lock.unlock() }
+        return wipes
+    }
+
+    /// `merge`, если с `generation` хранилище не стирали; стёрли — ничего и `false`. Проверка и
+    /// слияние — под одним замком: стирание между ними не вклинится.
+    @discardableResult
+    func merge(_ products: [PersonalizationProduct], unlessWipedSince generation: Int?) -> Bool {
         lock.lock()
+        if let generation, generation != wipes {
+            lock.unlock()
+            return false
+        }
         pruneRemovals()
         var changed = false
         for product in products where !product.id.isEmpty {
@@ -212,6 +233,7 @@ public final class PersonalizationFavorites {
         let items = finishChange(changed)
         lock.unlock()
         if let items { notify(items) }
+        return true
     }
 
     /// Снимок, обновлённый ответом сервера: цена, старая цена и скидка — как в ответе (нет старой
@@ -237,13 +259,15 @@ public final class PersonalizationFavorites {
     // MARK: - Стирание
 
     /// `deleteUserCredentials`: избранное и метки удаления принадлежали удалённому покупателю.
-    /// Список пустеет без событий, подписчики слышат пустой список, ключ уходит с устройства.
+    /// Список пустеет без событий, подписчики слышат пустой список, ключ уходит с устройства,
+    /// `generation` меняется — даже у пустого хранилища.
     func wipe() {
         lock.lock()
         let changed = !entries.isEmpty
         entries.removeAll()
         removals.removeAll()
         defaults.removeObject(forKey: key)
+        wipes += 1
         lock.unlock()
         if changed { notify([]) }
     }

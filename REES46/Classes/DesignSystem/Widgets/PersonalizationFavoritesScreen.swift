@@ -15,7 +15,8 @@ import UIKit
 /// на каждый показ уходит один запрос рекомендаций (`recommend`, как у блока рекомендаций кита),
 /// и ответ сливается с устройством: он только дополняет список, но не урезает его (правила — у
 /// `PersonalizationFavorites`). Ошибка или пустой ответ список не трогают: строка в лог и
-/// `onError`, экрана ошибки нет. Без `blockCode` сервер не трогается.
+/// `onError`, экрана ошибки нет. Ответ на запрос, ушедший до `deleteUserCredentials()`, — про
+/// удалённого покупателя и не сливается. Без `blockCode` сервер не трогается.
 ///
 /// Пока первый запрос идёт, а на устройстве пусто, — лоадер, а не пустое состояние. Сердце карточки
 /// здесь всегда залито; нажатие убирает товар из избранного (`remove_wish`), карточка уходит.
@@ -304,6 +305,8 @@ public final class PersonalizationFavoritesScreen: UIView {
             return
         }
         isLoading = true
+        // Стёрли покупателя, пока запрос шёл, — ответ про удалённого и не сливается.
+        let generation = store.generation
         sdk.recommend(blockId: code, extended: true) { [weak self] result in
             MainThread.run {
                 guard let self, seq == self.requestSeq else { return }
@@ -313,8 +316,8 @@ public final class PersonalizationFavoritesScreen: UIView {
                     let products = response.recommended.map { $0.toCardProduct() }
                     if products.isEmpty {
                         SdkLogger.area(.ui, .debug, "favorites block \(code): the answer is empty, the list stays", shopId: sdk.shopId)
-                    } else {
-                        store.merge(products)
+                    } else if !store.merge(products, unlessWipedSince: generation) {
+                        SdkLogger.area(.ui, .debug, "favorites block \(code): the customer was deleted meanwhile, the answer is dropped", shopId: sdk.shopId)
                     }
                 case .failure(let error):
                     SdkLogger.area(.ui, .warning, "favorites block \(code) failed: \(error.logKind), the list stays", shopId: sdk.shopId)

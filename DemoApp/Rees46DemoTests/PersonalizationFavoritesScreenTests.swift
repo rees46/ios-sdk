@@ -245,6 +245,46 @@ final class PersonalizationFavoritesScreenTests: XCTestCase {
         XCTAssertFalse(screen.title.isHidden)
     }
 
+    func testABlockAnswerRequestedBeforeTheWipeIsNotMergedAfterIt() {
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        sdk.holdsRecommend = true
+        open(blockCode: "favorites-block")
+        XCTAssertEqual(sdk.heldRecommend.count, 1, "the block request is in flight with the old customer's did")
+
+        // What deleteUserCredentials() does to the shop's favorites.
+        PersonalizationFavorites.forget(shopId: sdk.shopId, defaults: defaults, keyScope: nil)
+        XCTAssertTrue(favorites.items.isEmpty)
+
+        // The old customer's answer comes now.
+        sdk.heldRecommend[0](answer(["old-1"]))
+
+        XCTAssertTrue(favorites.items.isEmpty, "the deleted customer's favorites came back: \(favorites.ids)")
+        XCTAssertTrue(PersonalizationFavorites(shopId: sdk.shopId, defaults: defaults).items.isEmpty, "nor are they on the device")
+        XCTAssertFalse(screen.isLoading)
+        XCTAssertTrue(showsEmptyState)
+        XCTAssertTrue(errors.isEmpty)
+
+        // The next show asks for the new customer, and that answer is merged.
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        XCTAssertEqual(sdk.heldRecommend.count, 2)
+        sdk.heldRecommend[1](answer(["new-1"]))
+        XCTAssertEqual(favorites.ids, ["new-1"])
+        XCTAssertEqual(shownIds, ["new-1"])
+    }
+
+    func testABlockAnswerAfterAWipeOfAListWithProductsIsNotMergedEither() {
+        favorites.add(product("1"))
+        sdk.holdsRecommend = true
+        open(blockCode: "favorites-block")
+        PersonalizationFavorites.forget(shopId: sdk.shopId, defaults: UserDefaults(suiteName: suite) ?? .standard, keyScope: nil)
+
+        sdk.heldRecommend[0](answer(["1", "old-2"]))
+
+        XCTAssertTrue(favorites.items.isEmpty)
+        XCTAssertTrue(shownIds.isEmpty)
+    }
+
     func testTheScreenUsesTheStoreOfItsShop() {
         open()
         XCTAssertTrue(screen.favorites === favorites)
