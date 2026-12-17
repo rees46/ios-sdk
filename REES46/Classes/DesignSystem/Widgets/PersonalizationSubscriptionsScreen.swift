@@ -37,8 +37,11 @@ import UIKit
 ///
 /// Предупреждение: пользователь выключил последний включённый сервисный канал (свои сервисные строки
 /// хоста считаются) — у нижнего края экрана `alert` «Keep at least one channel…» с крестиком;
-/// прокрутка, пока он виден, кончается над ним, тосты встают над ним же. Только предупреждение:
-/// ничего не блокирует и не откатывает; уходит по крестику или когда сервисный канал снова включён.
+/// прокрутка, пока он виден, кончается над ним. Только предупреждение: ничего не блокирует и не
+/// откатывает; уходит по крестику или когда сервисный канал снова включён.
+///
+/// Тосты «Saved» и ошибки сохранения — у верхнего края экрана: внизу они закрыли бы «Save changes»
+/// и предупреждение.
 ///
 /// Канал без контакта: сервер отвечает `false` и когда контакта нет, и когда покупатель отписан, —
 /// экран их не различает. Email и SMS работают, только если приложение заранее записало контакт в
@@ -238,11 +241,14 @@ public final class PersonalizationSubscriptionsScreen: UIView {
     /// Источник подписок инстанса.
     var makeSource: (PersonalizationSDK) -> SubscriptionsSource = SubscriptionsSource.of
 
-    /// Тост внизу экрана, над предупреждением, если оно видно.
+    /// Тост у верхнего края экрана: не закрывает ни «Save changes», ни предупреждение внизу.
     lazy var showToast: (String) -> Void = { [weak self] text in
         guard let self else { return }
-        _ = PersonalizationToast.show(text, in: self.toastHost)
+        _ = PersonalizationToast.show(text, in: self.toastHost, position: Self.toastPosition)
     }
+
+    /// Край, у которого стоят тосты экрана.
+    static let toastPosition: PersonalizationToast.Position = .top
 
     /// Открыть ссылку без `onLinkClick`.
     var openURL: (URL) -> Void = { UIApplication.shared.open($0) }
@@ -297,7 +303,7 @@ public final class PersonalizationSubscriptionsScreen: UIView {
     private let contactsSection = UIStackView()
     private let saveRow = UIView()
     private let saveLoader = PersonalizationLoader()
-    /// Над тостами: прокрутка без предупреждения, касаний не берёт.
+    /// Под тосты: область прокрутки, касаний не берёт.
     private let toastHost = UIView()
     private var scrollToAlert: NSLayoutConstraint?
     private var scrollToBottom: NSLayoutConstraint?
@@ -756,7 +762,7 @@ public final class PersonalizationSubscriptionsScreen: UIView {
         setAlertShown(false)
     }
 
-    /// Предупреждение у нижнего края; прокрутка (и тосты) — над ним, пока оно видно.
+    /// Предупреждение у нижнего края; прокрутка — над ним, пока оно видно.
     private func setAlertShown(_ shown: Bool) {
         alert.isHidden = !shown
         scrollToAlert?.isActive = false

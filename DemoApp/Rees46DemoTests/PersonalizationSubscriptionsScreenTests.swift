@@ -616,6 +616,37 @@ final class PersonalizationSubscriptionsScreenTests: XCTestCase {
 
     // MARK: - Popups v3
 
+    // MARK: - Toasts
+
+    func testTheToastsStandAtTheTopClearOfTheSaveButtonAndTheAlert() {
+        XCTAssertEqual(PersonalizationSubscriptionsScreen.toastPosition, .top)
+
+        // The kit's own toast, not the recorder of the other tests.
+        let real = PersonalizationSubscriptionsScreen()
+        real.frame = window.bounds
+        real.makeSource = { [unowned self] _ in self.scripted.source }
+        real.reportScreen = { _, _ in }
+        real.attach(sdk)
+        window.addSubview(real)
+        scripted.checks.last?(.success(flags(.mobilePushTransactional)))
+        real.toggleRows[.push]?.sendActions(for: .touchUpInside)
+        XCTAssertFalse(real.alert.isHidden, "the alert is at the bottom")
+        real.saveButton.sendActions(for: .touchUpInside)
+        scripted.manages.last?.completion(.success(()))
+        window.layoutIfNeeded()
+
+        let toasts = KitTest.views(PersonalizationToast.self, in: real)
+        XCTAssertEqual(toasts.map(\.text), ["Saved"])
+        guard let toast = toasts.first else { return }
+        let frame = KitTest.frame(toast, in: real)
+        // The kit's toast keeps 16 from the safe area: under a host's header the screen has none on top.
+        XCTAssertEqual(frame.minY, real.safeAreaInsets.top + 16, accuracy: 0.5, "16 under the top edge of the screen")
+        XCTAssertLessThan(frame.maxY, real.bounds.midY, "in the top half")
+        XCTAssertLessThan(frame.maxY, KitTest.frame(real.alert, in: real).minY)
+        PersonalizationToast.dismiss()
+        real.removeFromSuperview()
+    }
+
     func testTheScreenNameGoesOnEveryShow() {
         open()
         XCTAssertEqual(reported, ["subscriptions"])
