@@ -42,4 +42,18 @@ final class PersonalizationButtonTests: XCTestCase {
             XCTAssertEqual(KitTest.fit(PersonalizationButton(text: "Action", size: size)).height, height, accuracy: 0.5, "\(size)")
         }
     }
+
+    func testAStretchedButtonKeepsTheIconNextToTheTextInTheMiddle() throws {
+        let button = PersonalizationButton(text: "Repeat", size: .md, view: .secondary, iconStart: PersonalizationIcons.arrowRotateCw)
+        let own = KitTest.fit(PersonalizationButton(text: "Repeat", size: .md, view: .secondary, iconStart: PersonalizationIcons.arrowRotateCw)).width
+        KitTest.fit(button, width: 300)
+        let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: button).first { $0.image != nil })
+        let label = try XCTUnwrap(KitTest.visible(UILabel.self, in: button).first)
+        let iconFrame = KitTest.frame(icon, in: button)
+        let labelFrame = KitTest.frame(label, in: button)
+        XCTAssertEqual(labelFrame.minX - iconFrame.maxX, 8, accuracy: 0.5, "the icon stays next to the text")
+        XCTAssertEqual(iconFrame.minX, 300 - labelFrame.maxX - 4, accuracy: 1, "the group in the middle between the paddings 12 and 16")
+        XCTAssertLessThan(own, 300)
+        XCTAssertEqual(KitTest.fit(PersonalizationButton(text: "Repeat", size: .md)).width, own - 24 - 8 - 12 + 16, accuracy: 1, "its own width is still its content")
+    }
 }
