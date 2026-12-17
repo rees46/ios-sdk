@@ -1,0 +1,77 @@
+import XCTest
+@_spi(Bridge) @testable import REES46
+
+/// Where the subscriptions screen reads and writes, on the stub server: `GET subscriptions/check` and
+/// `POST subscriptions/manage` of the device on both cores — the namespace on the new one, the
+/// instance's own requests on the old one, which an app on iOS runs —, the flags read by their names
+/// and only the flags given sent.
+final class PersonalizationSubscriptionsSourceTests: ContractTestCase {
+
+    func test_the_old_core_reads_through_the_instance_and_the_new_one_through_the_namespace() {
+        onBothCores { sdk in
+            let source = SubscriptionsSource.of(sdk)
+            answer("/subscriptions/check", json: #"{"email_transactional": true, "sms_bulk": true, "max_chain": true, "web_push_bulk": true}"#)
+
+            let flags = success(outcome { completion in source.check(completion) })
+            XCTAssertEqual(flags?[.emailTransactional], true)
+            XCTAssertEqual(flags?[.smsBulk], true)
+            XCTAssertEqual(flags?[.maxChain], true)
+            XCTAssertEqual(flags?[.webPushBulk], true)
+            XCTAssertEqual(flags?[.smsTransactional], false, "a flag the answer has not is off")
+            XCTAssertEqual(flags?.count, SubscriptionFlag.allCases.count)
+
+            let sent = request(sdk, "/subscriptions/check")
+            XCTAssertEqual(sent?.method, "GET")
+            XCTAssertEqual(sent?.query["shop_id"], sdk.shopId)
+            XCTAssertEqual(sent?.query["did"], "stub-did")
+        }
+    }
+
+    func test_an_empty_answer_is_no_subscription() {
+        onBothCores { sdk in
+            answer("/subscriptions/check", json: "")
+            let flags = success(outcome { completion in SubscriptionsSource.of(sdk).check(completion) })
+            XCTAssertEqual(flags?.values.filter { $0 }.count, 0)
+        }
+    }
+
+    func test_a_failed_check_is_an_error() {
+        onBothCores { sdk in
+            answer("/subscriptions/check", status: 400, json: #"{"status":"error","message":"no client"}"#)
+            guard case .failure = outcome(of: { completion in SubscriptionsSource.of(sdk).check(completion) }) else {
+                return XCTFail("a 400 is no subscriptions")
+            }
+        }
+    }
+
+    func test_manage_sends_the_flags_given_and_no_other() {
+        onBothCores { sdk in
+            StubURLProtocol.handler = StubURLProtocol.defaultHandler
+            let changes: [SubscriptionFlag: Bool] = [.emailBulk: false, .telegramBulk: true, .walletChain: false, .mobilePushTransactional: true]
+            _ = success(outcome { completion in SubscriptionsSource.of(sdk).manage(changes, completion) })
+
+            let sent = request(sdk, "/subscriptions/manage")
+            XCTAssertEqual(sent?.method, "POST")
+            let body = sent?.body ?? [:]
+            XCTAssertEqual(body["shop_id"] as? String, sdk.shopId)
+            XCTAssertEqual(body["did"] as? String, "stub-did")
+            for (flag, value) in changes {
+                XCTAssertEqual(body[flag.rawValue] as? Bool, value, flag.rawValue)
+            }
+            for flag in SubscriptionFlag.allCases where changes[flag] == nil {
+                XCTAssertNil(body[flag.rawValue], flag.rawValue)
+            }
+            XCTAssertNil(body["email"], "the device is the subscriber: no contact")
+            XCTAssertNil(body["phone"])
+        }
+    }
+
+    func test_a_failed_manage_is_an_error() {
+        onBothCores { sdk in
+            answer("/subscriptions/manage", status: 500, json: "{}")
+            guard case .failure = outcome(of: { completion in SubscriptionsSource.of(sdk).manage([.smsBulk: true], completion) }) else {
+                return XCTFail("a 500 is no save")
+            }
+        }
+    }
+}
