@@ -415,6 +415,69 @@ final class PersonalizationFavoritesScreenTests: XCTestCase {
         XCTAssertTrue(cardButtons.isEmpty)
     }
 
+    // MARK: - A show in the middle of a view controller transition
+
+    func testAShowInTheMiddleOfATransitionWaitsForItsEnd() {
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        open(blockCode: "favorites-block")
+        XCTAssertTrue(reported.isEmpty, "not yet: the transition goes on")
+        XCTAssertTrue(sdk.recommendCalls.isEmpty)
+
+        transition.finish()
+        XCTAssertEqual(reported, ["favorites"])
+        XCTAssertEqual(sdk.recommendCalls.count, 1)
+    }
+
+    func testACancelledBackSwipeIsNoShow() {
+        open(blockCode: "favorites-block")
+        XCTAssertEqual(reported, ["favorites"])
+        XCTAssertEqual(sdk.recommendCalls.count, 1)
+        screen.removeFromSuperview()
+
+        // A back swipe from the screen above starts: this one goes into the window under it.
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        window.addSubview(screen)
+        transition.cancel()
+
+        XCTAssertEqual(reported, ["favorites"], "no screenOpened for a screen the user never saw")
+        XCTAssertEqual(sdk.recommendCalls.count, 1, "and no block request")
+    }
+
+    func testAScreenThatLeftTheWindowBeforeTheEndIsNoShow() {
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        open(blockCode: "favorites-block")
+        screen.removeFromSuperview()
+        transition.finish()
+        XCTAssertTrue(reported.isEmpty)
+        XCTAssertTrue(sdk.recommendCalls.isEmpty)
+    }
+
+    func testAnInstanceAttachedWhileTheTransitionGoesShowsOnceAtItsEnd() {
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        screen.blockCode = "favorites-block"
+        window.addSubview(screen)
+        screen.attach(sdk)
+        XCTAssertTrue(reported.isEmpty)
+        XCTAssertTrue(sdk.recommendCalls.isEmpty)
+
+        transition.finish()
+        XCTAssertEqual(reported, ["favorites"])
+        XCTAssertEqual(sdk.recommendCalls.count, 1)
+    }
+
+    func testATransitionThatTakesNoBlockIsAShowAtOnce() {
+        let transition = FakeTransition()
+        transition.takesBlocks = false
+        screen.shows.transition = { _ in transition }
+        open(blockCode: "favorites-block")
+        XCTAssertEqual(reported, ["favorites"])
+        XCTAssertEqual(sdk.recommendCalls.count, 1)
+    }
+
     func testTheDefaultScreenNameIsFavorites() {
         let screen = PersonalizationFavoritesScreen()
         XCTAssertEqual(screen.screenName, "favorites")

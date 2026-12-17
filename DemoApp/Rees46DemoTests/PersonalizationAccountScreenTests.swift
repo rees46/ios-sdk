@@ -449,6 +449,91 @@ final class PersonalizationAccountScreenTests: XCTestCase {
         XCTAssertEqual(PersonalizationAccountScreen.defaultScreenName, "account")
     }
 
+    // MARK: - A show in the middle of a view controller transition
+
+    func testAShowInTheMiddleOfATransitionWaitsForItsEndAndACancelledOneIsNone() {
+        let swipe = FakeTransition()
+        screen.shows.transition = { _ in swipe }
+        open()
+        XCTAssertTrue(reported.isEmpty, "not yet: the transition goes on")
+        swipe.cancel()
+        XCTAssertTrue(reported.isEmpty, "a back swipe let go is no show")
+
+        screen.removeFromSuperview()
+        let pop = FakeTransition()
+        screen.shows.transition = { _ in pop }
+        show()
+        XCTAssertTrue(reported.isEmpty)
+        pop.finish()
+        XCTAssertEqual(reported, ["account"])
+    }
+
+    func testAScreenThatLeftTheWindowBeforeTheEndOfTheTransitionIsNoShow() {
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        open()
+        screen.removeFromSuperview()
+        transition.finish()
+        XCTAssertTrue(reported.isEmpty)
+    }
+
+    func testAnInstanceFoundWhileTheTransitionGoesReportsOnceAtItsEnd() {
+        let shop = "account-transition-\(UUID().uuidString.prefix(8))"
+        _ = register(shop)
+        screen = makeScreen(shopId: shop)
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        show()
+        screen.screenName = "account"
+        XCTAssertTrue(reported.isEmpty)
+        transition.finish()
+        XCTAssertEqual(reported, ["account"])
+    }
+
+    func testABackSwipeOfARealNavigationLetGoIsNoShowAndAPopThatGoesThroughIsOne() {
+        let bottom = UIViewController()
+        screen.frame = bottom.view.bounds
+        screen.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        screen.attach(sdk)
+        bottom.view.addSubview(screen)
+        let navigation = UINavigationController(rootViewController: bottom)
+        let swipeBack = SwipeBackNavigation()
+        navigation.delegate = swipeBack
+        let shown = UIWindow(frame: window.frame)
+        shown.rootViewController = navigation
+        shown.isHidden = false
+        defer {
+            shown.isHidden = true
+            shown.rootViewController = nil
+        }
+        XCTAssertTrue(spin(until: { self.screen.window != nil }))
+        navigation.pushViewController(UIViewController(), animated: false)
+        XCTAssertTrue(spin(until: { self.screen.window == nil && navigation.transitionCoordinator == nil }))
+        reported = []
+
+        // The back swipe starts: the screen goes into the window under the top one...
+        swipeBack.interactive = true
+        navigation.popViewController(animated: true)
+        XCTAssertTrue(spin(until: { self.screen.window != nil }), "the screen under the top one is in the window")
+        XCTAssertNotNil(KitScreenShows.transition(of: screen), "in the middle of the navigation's transition")
+        XCTAssertTrue(reported.isEmpty, "not a show yet")
+
+        // ...and is let go.
+        swipeBack.swipe?.update(0.3)
+        swipeBack.swipe?.cancel()
+        XCTAssertTrue(spin(until: { navigation.transitionCoordinator == nil && self.screen.window == nil }))
+        XCTAssertEqual(navigation.viewControllers.count, 2, "the top screen stays")
+        XCTAssertTrue(reported.isEmpty, "a back swipe let go is no show")
+
+        // A pop that goes through is one.
+        swipeBack.interactive = false
+        navigation.popViewController(animated: true)
+        XCTAssertTrue(spin(until: { navigation.transitionCoordinator == nil && navigation.viewControllers.count == 1 }))
+        XCTAssertTrue(spin(until: { !self.reported.isEmpty }, seconds: 1))
+        XCTAssertNotNil(screen.window)
+        XCTAssertEqual(reported, ["account"])
+    }
+
     // MARK: - The instance
 
     func testWithoutAnInstanceTheScreenWorksAndReportsNothing() {

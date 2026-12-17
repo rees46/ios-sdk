@@ -95,6 +95,9 @@ public struct PersonalizationAccountLoyalty {
 /// сообщает. Инстанс SDK экрану нужен только для этого: `shopId` или единственный зарегистрированный,
 /// резолвится при показе и только при непустом `screenName`; явный — через `attach(_:)`. Без инстанса
 /// экран работает и ничего не сообщает.
+///
+/// Показ — экран вошёл в окно; посреди перехода view controller'ов (push, pop, свайп «назад») — когда
+/// переход завершился и не отменён: отменённый свайп «назад» показом экрана под верхним не считается.
 public final class PersonalizationAccountScreen: UIView {
 
     /// Код экрана по умолчанию для попапов v3.
@@ -239,6 +242,9 @@ public final class PersonalizationAccountScreen: UIView {
     /// Сообщить попапам v3 об открытом экране.
     var reportScreen: (PersonalizationSDK, String) -> Void = { sdk, name in sdk.popups.screenOpened(name) }
 
+    /// Показы: вход в окно, посреди перехода — по его завершении.
+    let shows = KitScreenShows()
+
     /// Строки меню по порядку макета.
     private(set) var menuItems: [AccountMenuItem: PersonalizationMenuItem] = [:]
 
@@ -324,16 +330,23 @@ public final class PersonalizationAccountScreen: UIView {
         instanceHandle?.cancel()
         instanceHandle = nil
         self.sdk = sdk
-        if window != nil { shown() }
+        // Показ, ждущий конца перехода, сам застанет инстанс.
+        if window != nil, !shows.isPending { shown() }
     }
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else {
+            shows.left()
             instanceHandle?.cancel()
             instanceHandle = nil
             return
         }
+        shows.entered(self) { [weak self] in self?.enteredWindow() }
+    }
+
+    /// Показ: с инстансом — сразу, без него — когда найдётся.
+    private func enteredWindow() {
         if sdk != nil {
             shown()
         } else if instanceHandle == nil {

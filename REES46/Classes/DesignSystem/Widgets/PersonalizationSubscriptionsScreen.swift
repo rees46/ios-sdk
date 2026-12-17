@@ -54,6 +54,9 @@ import UIKit
 /// Попапы v3: на каждый показ экран сообщает `sdk.popups.screenOpened(screenName)`; `nil` — не
 /// сообщает.
 ///
+/// Показ — экран вошёл в окно; посреди перехода view controller'ов (push, pop, свайп «назад») — когда
+/// переход завершился и не отменён: отменённый свайп «назад» показом экрана под верхним не считается.
+///
 /// Инстанс SDK: `shopId` или единственный зарегистрированный; резолвится при показе, явный — через
 /// `attach(_:)`. На старом ядре экран шлёт те же запросы, что неймспейс `subscriptions` нового.
 public final class PersonalizationSubscriptionsScreen: UIView {
@@ -237,6 +240,9 @@ public final class PersonalizationSubscriptionsScreen: UIView {
 
     /// Сообщить попапам v3 об открытом экране.
     var reportScreen: (PersonalizationSDK, String) -> Void = { sdk, name in sdk.popups.screenOpened(name) }
+
+    /// Показы: вход в окно, посреди перехода — по его завершении.
+    let shows = KitScreenShows()
 
     /// Источник подписок инстанса.
     var makeSource: (PersonalizationSDK) -> SubscriptionsSource = SubscriptionsSource.of
@@ -576,16 +582,23 @@ public final class PersonalizationSubscriptionsScreen: UIView {
         phase = .idle
         isSaving = false
         render()
-        if window != nil { shown() }
+        // Показ, ждущий конца перехода, сам застанет инстанс.
+        if window != nil, !shows.isPending { shown() }
     }
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else {
+            shows.left()
             instanceHandle?.cancel()
             instanceHandle = nil
             return
         }
+        shows.entered(self) { [weak self] in self?.enteredWindow() }
+    }
+
+    /// Показ: с инстансом — сразу, без него — когда найдётся.
+    private func enteredWindow() {
         if sdk != nil {
             shown()
         } else if instanceHandle == nil {

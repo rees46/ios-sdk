@@ -672,4 +672,57 @@ final class PersonalizationSubscriptionsScreenTests: XCTestCase {
         XCTAssertTrue(reported.isEmpty)
         XCTAssertTrue(scripted.checks.isEmpty)
     }
+
+    // MARK: - A show in the middle of a view controller transition
+
+    func testAShowInTheMiddleOfATransitionWaitsForItsEnd() {
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        open()
+        XCTAssertTrue(reported.isEmpty, "not yet: the transition goes on")
+        XCTAssertTrue(scripted.checks.isEmpty)
+        XCTAssertTrue(screen.isLoading, "the loader meanwhile")
+
+        transition.finish()
+        XCTAssertEqual(reported, ["subscriptions"])
+        XCTAssertEqual(scripted.checks.count, 1)
+    }
+
+    func testACancelledBackSwipeIsNoShowAndReadsNothingAgain() {
+        open()
+        scripted.checks[0](.failure(.networkOfflineError))
+        XCTAssertEqual(reported, ["subscriptions"])
+        screen.removeFromSuperview()
+
+        // A back swipe from the screen above starts: this one goes into the window under it, and is let go.
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        window.addSubview(screen)
+        transition.cancel()
+
+        XCTAssertEqual(reported, ["subscriptions"], "no screenOpened for a screen the user never saw")
+        XCTAssertEqual(scripted.checks.count, 1, "and no check after the error")
+    }
+
+    func testAScreenThatLeftTheWindowBeforeTheEndIsNoShow() {
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        open()
+        screen.removeFromSuperview()
+        transition.finish()
+        XCTAssertTrue(reported.isEmpty)
+        XCTAssertTrue(scripted.checks.isEmpty)
+    }
+
+    func testAnInstanceAttachedWhileTheTransitionGoesShowsOnceAtItsEnd() {
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        window.addSubview(screen)
+        screen.attach(sdk)
+        XCTAssertTrue(reported.isEmpty)
+        XCTAssertTrue(scripted.checks.isEmpty)
+        transition.finish()
+        XCTAssertEqual(reported, ["subscriptions"])
+        XCTAssertEqual(scripted.checks.count, 1)
+    }
 }
