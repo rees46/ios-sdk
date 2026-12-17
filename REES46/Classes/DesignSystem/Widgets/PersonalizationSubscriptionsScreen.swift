@@ -837,6 +837,9 @@ final class SubscriptionToggleRow: UIControl {
         stack.axis = .horizontal
         stack.alignment = .center
         stack.spacing = PersonalizationSpacing.xl  // 16
+        // Касание в любом месте строки, и на переключателе тоже, достаётся строке: иначе его берёт
+        // стек и строка не нажимается.
+        stack.isUserInteractionEnabled = false
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([

@@ -195,12 +195,19 @@ final class PersonalizationSubscriptionsScreenTests: XCTestCase {
         XCTAssertTrue(scripted.manages.isEmpty)
     }
 
-    func testATapOnTheSwitchItselfChangesTheRowAsATapOnTheRow() {
+    func testATouchAnywhereOnARowOrALinkReachesIt() {
+        screen.links = [PersonalizationSubscriptionLink(title: "Mailing rules", url: URL(string: "https://example.com")!)]
+        screen.contacts = "support@demostore.ru"
+        screen.onContactClick = { _ in }
         loaded()
-        row(.sms).toggle.sendActions(for: .touchUpInside)
-        XCTAssertTrue(isOn(.sms))
-        tapSave()
-        XCTAssertEqual(lastRequest, ["sms_transactional": true])
+        let sms = row(.sms)
+        let controls: [UIControl] = [sms, row(.triggered), screen.unsubscribeLink, screen.contactsControl] + screen.linkRows
+        for control in controls {
+            let center = CGPoint(x: control.bounds.midX, y: control.bounds.midY)
+            XCTAssertTrue(control.hitTest(center, with: nil) === control, "\(control)")
+        }
+        let onTheSwitch = sms.toggle.convert(CGPoint(x: sms.toggle.bounds.midX, y: sms.toggle.bounds.midY), to: sms)
+        XCTAssertTrue(sms.hitTest(onTheSwitch, with: nil) === sms, "the switch is the row's too")
     }
 
     // MARK: - Unsubscribe from all
