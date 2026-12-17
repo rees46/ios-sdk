@@ -350,7 +350,8 @@ final class PersonalizationOrdersScreenTests: XCTestCase {
         window.addSubview(screen)
         window.layoutIfNeeded()
         XCTAssertFalse(screen.isLoading)
-        XCTAssertFalse(showsLoader)
+        XCTAssertTrue(showsLoader, "nothing is loaded: the loader, not «no orders»")
+        XCTAssertFalse(showsEmpty)
         XCTAssertFalse(showsList)
 
         screen.loader = scriptedLoader()
@@ -358,6 +359,29 @@ final class PersonalizationOrdersScreenTests: XCTestCase {
         XCTAssertEqual(calls, 1)
         answer([order("1")])
         XCTAssertEqual(shownTitles, ["Status 1"])
+    }
+
+    func testALoaderSetAfterTheShowGivesAFirstLoadWithTheErrorAndRetry() {
+        screen.loader = nil
+        screen.attach(sdk)
+        window.addSubview(screen)
+        window.layoutIfNeeded()
+
+        screen.loader = scriptedLoader()
+        waitForTheLoader()
+        window.layoutIfNeeded()
+        XCTAssertTrue(showsLoader)
+        XCTAssertFalse(showsEmpty)
+        fail()
+        XCTAssertTrue(showsError, "its failure is the error of a first load")
+        XCTAssertFalse(showsEmpty)
+        XCTAssertFalse(showsLoader)
+        XCTAssertEqual(errors.count, 1)
+        let retry = KitTest.visible(PersonalizationButton.self, in: screen.errorState).first
+        XCTAssertEqual(retry?.text, "Retry")
+        retry?.sendActions(for: .touchUpInside)
+        waitForTheLoader()
+        XCTAssertEqual(calls, 2)
     }
 
     func testALoaderSetAgainOverTheListWaitsForTheNextShow() {

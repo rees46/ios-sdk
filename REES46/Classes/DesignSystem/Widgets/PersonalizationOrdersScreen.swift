@@ -12,8 +12,10 @@ import UIKit
 ///
 /// Данные — только от хоста: история заказов (`orders/by_user`) требует секрет магазина, а кит его не
 /// хранит и не шлёт. Заказы отдаёт `loader` хоста — на **каждый** показ (статусы меняются):
-/// - первая загрузка — лоадер по центру; ошибка — состояние ошибки с «Retry» и `onError`;
+/// - первая загрузка — лоадер по центру; ошибка — состояние ошибки с «Retry» и `onError`; пока
+///   загрузчика нет, ничего не загружено — тоже лоадер;
 /// - повторная — список остаётся на экране, пока она идёт; её сбой список не прячет: только `onError`.
+///   Повторной загрузка становится только после ответа загрузчика хоста.
 /// Строки (статус словами, «Courier», цены) хост форматирует сам — кит их не переводит.
 ///
 /// Вкладки раскладывают заказы по `finished`, порядок — как отдал хост. Вкладка по умолчанию — Current;
@@ -86,7 +88,7 @@ public final class PersonalizationOrdersScreen: UIView {
 
     /// Заказы покупателя — загрузчик хоста, на каждый показ. Задан на показанном экране, где ещё ничего
     /// не загружено и загрузка не идёт, — загрузка сразу; иначе новый загрузчик ждёт следующего показа,
-    /// а список остаётся. `nil` — экран ничего не грузит.
+    /// а список остаётся. `nil` — экран ничего не грузит: на нём лоадер, пока загрузчика нет.
     public var loader: (() async throws -> [PersonalizationOrder])? {
         didSet {
             if loader != nil, window != nil, !shows.isPending, orders == nil, !isLoading { load() }
@@ -397,7 +399,8 @@ public final class PersonalizationOrdersScreen: UIView {
     private func render() {
         let list = phase == .content ? (orders ?? []) : []
         let hasList = !list.isEmpty
-        let waiting = phase == .loading || (phase == .idle && loader != nil)
+        // Ничего не загружено: лоадер, даже пока загрузчика нет, — не «заказов нет».
+        let waiting = phase == .loading || phase == .idle
 
         loaderRow.isHidden = !waiting
         if waiting { spinner.startAnimating() } else { spinner.stopAnimating() }
