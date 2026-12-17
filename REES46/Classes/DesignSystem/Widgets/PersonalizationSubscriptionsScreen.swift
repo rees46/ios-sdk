@@ -12,8 +12,10 @@ import UIKit
 /// `PersonalizationLoader` и `PersonalizationEmptyState` (ошибка с повтором). Заголовок — первая
 /// строка прокрутки, кнопка сохранения — последняя.
 ///
-/// Данные — API подписок без секрета и без входа, по устройству: на первом показе и на показе после
-/// ошибки (`subscriptions/check`) — загрузчик, ошибка — состояние ошибки с «Retry» и `onError`. Устройство,
+/// Данные — API подписок без секрета и без входа, по устройству (`subscriptions/check`): на первом
+/// показе, на показе после ошибки и на показе после смены покупателя (`deleteUserCredentials()`:
+/// устройство уже не то, для которого загружено; несохранённые изменения теряются) — загрузчик,
+/// ошибка — состояние ошибки с «Retry» и `onError`. Устройство,
 /// которого сервер ещё не знает (новый покупатель: `400` «Client not found»), ни на что не подписано —
 /// это не ошибка: всё выключено, «Save changes» работает как обычно. Переключатели
 /// меняют только экран; «Save changes» активна, когда есть отличия от загруженного, и шлёт
@@ -270,6 +272,9 @@ public final class PersonalizationSubscriptionsScreen: UIView {
     }
 
     private(set) var phase: Phase = .idle
+
+    /// Устройство, для которого шла последняя загрузка: покупатель сменился — загружено чужое.
+    private(set) var loadedDeviceId: String?
 
     /// Флаги, как их последний раз знал сервер, и как они на экране.
     private(set) var loaded: [SubscriptionFlag: Bool] = [:]
@@ -624,12 +629,20 @@ public final class PersonalizationSubscriptionsScreen: UIView {
         }
     }
 
-    /// Экран показан с известным инстансом: код экрана попапам и загрузка, если подписок ещё нет.
-    /// Показанные подписки при новом показе не перечитываются: изменения на экране остаются.
+    /// Экран показан с известным инстансом: код экрана попапам и загрузка, если подписок ещё нет или
+    /// они чужие. Подписки того же покупателя при новом показе не перечитываются: изменения на
+    /// экране остаются.
     private func shown() {
         guard let sdk else { return }
         if let name = screenName, !name.isEmpty { reportScreen(sdk, name) }
-        if phase == .idle || phase == .error { load() }
+        if phase == .idle || phase == .error || customerChanged(sdk) { load() }
+    }
+
+    /// Устройство уже не то, для которого загружено, или его нет (`deleteUserCredentials()`, новый
+    /// `/init` ещё не ответил): на экране подписки удалённого покупателя.
+    private func customerChanged(_ sdk: PersonalizationSDK) -> Bool {
+        let current = sdk.deviceId
+        return current.isEmpty || current != loadedDeviceId
     }
 
     /// `subscriptions/check`: загрузчик, затем форма или ошибка.
@@ -639,6 +652,7 @@ public final class PersonalizationSubscriptionsScreen: UIView {
         self.source = source
         requestSeq += 1
         let seq = requestSeq
+        loadedDeviceId = sdk.deviceId
         phase = .loading
         isSaving = false
         hideAlert()
@@ -648,6 +662,8 @@ public final class PersonalizationSubscriptionsScreen: UIView {
                 guard let self, seq == self.requestSeq else { return }
                 switch result {
                 case .success(let flags):
+                    // Без устройства запрос ждал `/init`: ушёл с тем, что тот принёс.
+                    if self.loadedDeviceId?.isEmpty ?? true { self.loadedDeviceId = sdk.deviceId }
                     self.loaded = flags
                     self.flags = flags
                     self.customValues = self.customSaved

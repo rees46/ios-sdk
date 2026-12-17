@@ -575,6 +575,62 @@ final class PersonalizationSubscriptionsScreenTests: XCTestCase {
         XCTAssertEqual(scripted.checks.count, 2)
     }
 
+    func testAShowAfterTheCustomerChangedReadsAgainAndDropsTheChanges() {
+        loaded(.emailTransactional)
+        tap(.email)
+        tap(.mailings)
+        XCTAssertTrue(screen.hasChanges)
+        screen.removeFromSuperview()
+
+        // deleteUserCredentials(): the device is another one now.
+        sdk.deviceId = "next-device-id"
+        window.addSubview(screen)
+        XCTAssertEqual(scripted.checks.count, 2, "the subscriptions on screen are the deleted customer's")
+        XCTAssertTrue(screen.isLoading)
+        XCTAssertFalse(formShown)
+
+        scripted.checks[1](.success(flags(.smsTransactional)))
+        XCTAssertFalse(screen.hasChanges, "the changes made for the other customer are gone")
+        XCTAssertFalse(isOn(.email))
+        XCTAssertTrue(isOn(.sms))
+        XCTAssertFalse(isOn(.mailings))
+
+        // The same customer again: nothing is read.
+        tap(.push)
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        XCTAssertEqual(scripted.checks.count, 2)
+        XCTAssertTrue(screen.hasChanges)
+    }
+
+    func testAShowWithoutADeviceReadsAgain() {
+        loaded(.emailTransactional)
+        screen.removeFromSuperview()
+        // deleteUserCredentials(), and the new /init has not answered yet.
+        sdk.deviceId = ""
+        window.addSubview(screen)
+        XCTAssertEqual(scripted.checks.count, 2)
+        // The check waited for the /init: it went with the new device.
+        sdk.deviceId = "next-device-id"
+        scripted.checks[1](.success(flags()))
+
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        XCTAssertEqual(scripted.checks.count, 2, "loaded for the device the /init brought")
+    }
+
+    func testASaveAnsweredAfterTheCustomerChangedIsDropped() {
+        loaded()
+        tap(.email)
+        tapSave()
+        screen.removeFromSuperview()
+        sdk.deviceId = "next-device-id"
+        window.addSubview(screen)
+        scripted.manages[0].completion(.success(()))
+        XCTAssertTrue(toasts.isEmpty)
+        XCTAssertTrue(screen.isLoading)
+    }
+
     func testAnAnswerForAnInstanceNoLongerAttachedIsDropped() {
         open()
         screen.attach(FakeSDK(shopId: "subscriptions-screen-tests-2"))
