@@ -112,6 +112,77 @@ final class PersonalizationSubscriptionsSourceTests: ContractTestCase {
         XCTAssertTrue(errors.isEmpty)
     }
 
+    // MARK: - An instance that is not ready
+
+    /// The screen on a window with `sdk`; its errors go into `errors`.
+    private func shownScreen(of sdk: PersonalizationSDK, errors: @escaping (SdkError) -> Void) -> (PersonalizationSubscriptionsScreen, UIWindow) {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let screen = PersonalizationSubscriptionsScreen()
+        screen.frame = window.bounds
+        screen.reportScreen = { _, _ in }
+        screen.showToast = { _ in }
+        screen.onError = errors
+        screen.attach(sdk)
+        window.addSubview(screen)
+        return (screen, window)
+    }
+
+    func test_the_screen_of_a_released_instance_fails_its_load_without_a_crash_and_tries_again() {
+        onBothCores { sdk in
+            sdk.release()
+            var errors: [SdkError] = []
+            let (screen, window) = shownScreen(of: sdk) { errors.append($0) }
+            defer { screen.removeFromSuperview(); _ = window }
+
+            waitUntil("failed") { screen.phase == .error }
+            XCTAssertEqual(errors.count, 1)
+            XCTAssertFalse(screen.errorState.isHidden, "the error state with Retry")
+
+            screen.errorState.onAction?()
+            waitUntil("failed again") { screen.phase == .error && errors.count == 2 }
+            screen.removeFromSuperview()
+            window.addSubview(screen)
+            waitUntil("a new show tries again") { screen.phase == .error && errors.count == 3 }
+            XCTAssertTrue(StubURLProtocol.requests(to: "/subscriptions/check", shop: sdk.shopId).isEmpty, "nothing sent")
+        }
+    }
+
+    func test_the_screen_of_an_instance_whose_init_is_on_its_way_waits_for_it_and_loads() {
+        for coreV2 in [false, true] {
+            XCTContext.runActivity(named: coreV2 ? "the new core" : "the old core") { _ in
+                let shop = StubSDK.shopId()
+                let initGoes = DispatchSemaphore(value: 0)
+                var initHeld = true
+                StubURLProtocol.handler = { request in
+                    if request.path == "/init" { _ = initGoes.wait(timeout: .now() + 10) }
+                    return request.path == "/subscriptions/check"
+                        ? StubReply(json: #"{"email_transactional": true}"#)
+                        : StubURLProtocol.defaultHandler(request)
+                }
+                let sdk = StubSDK.make(shopId: shop, coreV2: coreV2)
+                defer {
+                    if initHeld { initGoes.signal() }
+                    sdk.release()
+                    StubSDK.removeSavedInit(shopId: shop)
+                }
+                var errors: [SdkError] = []
+                let (screen, window) = shownScreen(of: sdk) { errors.append($0) }
+                defer { screen.removeFromSuperview(); _ = window }
+
+                RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+                XCTAssertEqual(screen.phase, .loading, "the loader while the instance has no device")
+                XCTAssertTrue(StubURLProtocol.requests(to: "/subscriptions/check", shop: shop).isEmpty, "the check waits for /init")
+
+                initHeld = false
+                initGoes.signal()
+                waitUntil("loaded") { screen.phase == .content }
+                XCTAssertTrue(errors.isEmpty)
+                XCTAssertEqual(screen.toggleRows[.email]?.isOn, true)
+                XCTAssertEqual(StubURLProtocol.requests(to: "/subscriptions/check", shop: shop).last?.query["did"], "stub-did")
+            }
+        }
+    }
+
     /// Runs the main loop until `condition` holds, for at most five seconds.
     private func waitUntil(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) {
         let deadline = Date().addingTimeInterval(5)
