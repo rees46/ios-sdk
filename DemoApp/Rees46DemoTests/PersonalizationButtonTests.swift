@@ -56,4 +56,23 @@ final class PersonalizationButtonTests: XCTestCase {
         XCTAssertLessThan(own, 300)
         XCTAssertEqual(KitTest.fit(PersonalizationButton(text: "Repeat", size: .md)).width, own - 24 - 8 - 12 + 16, accuracy: 1, "its own width is still its content")
     }
+
+    /// As on master: a button without an icon has one line, a long text is cut with an ellipsis inside
+    /// the paddings, and a stretched one keeps its text in the middle.
+    func testAButtonWithoutAnIconKeepsOneLineWithAnEllipsisAsBefore() throws {
+        let long = PersonalizationButton(text: "Add every product of this collection to the cart", size: .md)
+        KitTest.fit(long, width: 160)
+        let label = try XCTUnwrap(KitTest.visible(UILabel.self, in: long).first)
+        XCTAssertEqual(label.numberOfLines, 1)
+        XCTAssertEqual(label.lineBreakMode, .byTruncatingTail)
+        XCTAssertEqual(long.bounds.height, 40, accuracy: 0.5, "one line")
+        let frame = KitTest.frame(label, in: long)
+        XCTAssertGreaterThanOrEqual(frame.minX, 16 - 0.5)
+        XCTAssertLessThanOrEqual(frame.maxX, 160 - 16 + 0.5, "cut inside the paddings")
+
+        let stretched = PersonalizationButton(text: "Retry", size: .md)
+        KitTest.fit(stretched, width: 300)
+        let text = try XCTUnwrap(KitTest.visible(UILabel.self, in: stretched).first)
+        XCTAssertEqual(KitTest.frame(text, in: stretched).midX, 150, accuracy: 0.5, "in the middle")
+    }
 }

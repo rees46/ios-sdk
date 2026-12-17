@@ -269,6 +269,20 @@ final class PersonalizationOrdersScreenTests: XCTestCase {
         XCTAssertEqual(errors.count, 1)
     }
 
+    func testAShowAfterAFailedFirstLoadIsARetryWithTheLoader() {
+        open()
+        fail()
+        XCTAssertTrue(showsError)
+        showAgain()
+        waitForTheLoader()
+        XCTAssertEqual(calls, 2)
+        XCTAssertTrue(showsLoader, "no list: the loader while it goes")
+        XCTAssertFalse(showsError)
+        answer([order("1")])
+        XCTAssertTrue(showsList)
+        XCTAssertEqual(errors.count, 1)
+    }
+
     func testTheErrorTextsAreTheHosts() {
         screen.errorText = "Не удалось загрузить заказы"
         screen.retryText = "Повторить"
