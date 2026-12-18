@@ -35,10 +35,10 @@ final class ShopAuthStub: PersonalizationAuthSource {
 }
 
 /// A phone as the demo shows and checks it: Russian numbers of 11 digits from 7 or 8, or of 10 digits,
-/// as "+7 (912) 345-67-89"; any other as typed.
+/// as "+7 (912) 345-67-89"; any other as typed. A phone has 10 to 15 digits.
 enum ShopPhone {
 
-    static let tooShortText = "Enter the full phone number"
+    static let invalidText = "Enter a valid phone number"
 
     static func format(_ phone: String) -> String {
         let digits = phone.filter(\.isASCII).filter(\.isNumber)
@@ -54,9 +54,10 @@ enum ShopPhone {
         return "+7 (\(String(part[0..<3]))) \(String(part[3..<6]))-\(String(part[6..<8]))-\(String(part[8..<10]))"
     }
 
-    /// Fewer than 10 digits is not a phone yet.
+    /// 10 to 15 digits is a phone; fewer or more — "Enter a valid phone number". An empty phone the
+    /// kit's screens check themselves.
     static func validate(_ phone: String) -> String? {
-        phone.filter(\.isASCII).filter(\.isNumber).count < 10 ? tooShortText : nil
+        (10...15).contains(phone.filter(\.isASCII).filter(\.isNumber).count) ? nil : invalidText
     }
 }
 
@@ -127,15 +128,16 @@ final class ShopSignIn {
 /// The account's main screen for the customer.
 enum ShopAccountState {
 
-    /// The card's name for a customer who signed in by phone only: the avatar's initials come from the
-    /// name, and a phone's would be "+(".
-    static let unnamedText = "Customer"
-
-    /// The profile card: the name, or "Customer" without one, and the phone under it.
+    /// The profile card: the name and the phone under it; without a name — the phone in the name's
+    /// place and nothing under it. The kit takes the avatar's initials only from words with letters, so
+    /// a phone gives an empty avatar.
     static func profile(of customer: ShopCustomer?) -> PersonalizationAccountProfile? {
         guard let customer else { return nil }
-        let name = (customer.name ?? "").isEmpty ? unnamedText : (customer.name ?? unnamedText)
-        return PersonalizationAccountProfile(name: name, details: ShopPhone.format(customer.phone))
+        let phone = ShopPhone.format(customer.phone)
+        guard let name = customer.name, !name.isEmpty else {
+            return PersonalizationAccountProfile(name: phone)
+        }
+        return PersonalizationAccountProfile(name: name, details: phone)
     }
 
     /// Signed in — the card and "Log out"; signed out — neither: the demo shows "Log in" over the screen.

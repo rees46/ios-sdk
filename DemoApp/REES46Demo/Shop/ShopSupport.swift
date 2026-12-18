@@ -108,7 +108,8 @@ extension Shop {
 /// a bar. The stack becomes their delegate and lets them begin on every screen above the root — the
 /// swipe from the edge and, from iOS 26, the one across the content. How a swipe shares the touch
 /// with a carousel stays with the swipe itself. A screen with steps of its own (`ShopSwipeBack`: the
-/// kit's login and registration) takes the swipe for a step back instead, and stays.
+/// kit's login and registration) takes the swipe for its own `goBack()` instead: a step back, and on the
+/// registration's success the same as "Continue".
 final class ShopNavigationController: UINavigationController, UIGestureRecognizerDelegate {
 
     override func viewDidLoad() {

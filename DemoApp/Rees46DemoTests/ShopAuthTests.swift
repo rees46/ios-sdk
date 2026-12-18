@@ -61,10 +61,14 @@ final class ShopAuthTests: XCTestCase {
         XCTAssertEqual(ShopPhone.format("12345"), "12345")
     }
 
-    func testAPhoneOfFewerThanTenDigitsIsNotAPhone() {
-        XCTAssertEqual(ShopPhone.validate("+7 900 123"), "Enter the full phone number")
+    func testAPhoneHasTenToFifteenDigits() {
+        XCTAssertEqual(ShopPhone.validate("+7 900 123"), "Enter a valid phone number")
+        XCTAssertEqual(ShopPhone.validate("900123456"), "Enter a valid phone number", "9 digits")
+        XCTAssertNil(ShopPhone.validate("9001234567"), "10 digits")
         XCTAssertNil(ShopPhone.validate("+7 900 123-45-67"))
-        XCTAssertNil(ShopPhone.validate("9001234567"))
+        XCTAssertNil(ShopPhone.validate("+123 456 789 012 345"), "15 digits")
+        XCTAssertEqual(ShopPhone.validate("1234567890123456"), "Enter a valid phone number", "16 digits")
+        XCTAssertEqual(ShopPhone.validate("phone"), "Enter a valid phone number")
     }
 
     // MARK: - The customer on the device
@@ -117,9 +121,13 @@ final class ShopAuthTests: XCTestCase {
         XCTAssertEqual(loggedOut, 1)
 
         ShopAccountState.apply(ShopCustomer(phone: "79001234567"), to: screen) {}
-        XCTAssertEqual(screen.profile?.name, "Customer", "without a name — no initials of a phone")
-        XCTAssertEqual(screen.profile?.details, "+7 (900) 123-45-67")
-        XCTAssertEqual(PersonalizationAccountScreen.initials(of: screen.profile?.name), "C")
+        XCTAssertEqual(screen.profile?.name, "+7 (900) 123-45-67", "without a name — the phone in its place")
+        XCTAssertNil(screen.profile?.details, "and no second line of the same phone")
+        XCTAssertEqual(screen.profileCard.avatar.initials, "", "a phone has no initials")
+        XCTAssertFalse(KitTest.texts(in: screen.profileCard).contains("Customer"))
+
+        ShopAccountState.apply(ShopCustomer(phone: "79001234567", name: "", email: nil), to: screen) {}
+        XCTAssertEqual(screen.profile?.name, "+7 (900) 123-45-67", "an empty name is none")
     }
 
     // MARK: - The SDK's profile

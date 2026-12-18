@@ -9,7 +9,7 @@ import REES46
 ///
 /// Signed out, a "Log in" button stands over the menu instead of the profile card; it opens the kit's
 /// login screen, and that one the registration. Signed in (`ShopSignIn`), the screen shows the card —
-/// the name, or the phone without a name, and the phone — and "Log out", which forgets the sign-in
+/// the name and the phone, or only the phone without a name — and "Log out", which forgets the sign-in
 /// and nothing else: the favorites and the orders stay, and the SDK's customer is not reset.
 ///
 /// The kit's screen has no title of its own, as in the layout; the demo puts the kit's page title with

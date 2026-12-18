@@ -2,7 +2,8 @@ import UIKit
 import REES46
 
 /// A screen of the shop's stack that takes the back swipe for a step of its own: `true` — the swipe is
-/// taken (a step back, or nothing on a step that has no way back), and the screen stays.
+/// taken (a step back, or what the screen does instead of closing), and the navigation stays the
+/// screen's.
 protocol ShopSwipeBack: AnyObject {
     func shopSwipeBack() -> Bool
 }
@@ -50,7 +51,8 @@ final class ShopLoginViewController: UIViewController, ShopSwipeBack {
 /// with the same stub of codes, opened by "Create an account". "Continue" on its success keeps the
 /// customer — the phone, the name, the e-mail — tells the SDK the profile and goes back to the account.
 /// The screen reports itself to popups v3 as `registration` on its own. The back swipe on the code step
-/// goes back to the form; on the success it does nothing: "Continue" leads on.
+/// goes back to the form; on the success it is "Continue": the customer is registered, and going back
+/// must not lose them.
 final class ShopRegistrationViewController: UIViewController, ShopSwipeBack {
 
     private let screen = PersonalizationRegistrationScreen(shopId: AppEnvironments.shopId)
@@ -75,7 +77,7 @@ final class ShopRegistrationViewController: UIViewController, ShopSwipeBack {
     }
 
     func shopSwipeBack() -> Bool {
-        screen.goBack() || screen.step == .success
+        screen.goBack()
     }
 }
 
