@@ -13,7 +13,8 @@ import UIKit
 ///   account») — только с `onRegister`. Пустой телефон — Danger
 ///   «Enter your phone number»; непустой проверяет `validatePhone` хоста, если он есть (текст ошибки или
 ///   `nil`). Затем `source.sendCode(phone, .login)`; пока запрос идёт, кнопка в загрузке, поле и ссылка
-///   на регистрацию выключены: ответ перевёл бы на шаг кода вход, накрытый регистрацией;
+///   на регистрацию выключены: ответ перевёл бы на шаг кода вход, накрытый регистрацией. «Done»
+///   телефона (iPad, внешняя клавиатура) только убирает клавиатуру, код не шлёт;
 /// - **код** — `check-rosette`, «We sent an SMS with a confirmation code to {phone}» (номер — как его
 ///   вернул `formatPhone` хоста, без него — как введён), поле кода `codeField`, «Confirm» и повтор через
 ///   30 с. Набран весь код — проверка сразу (`source.checkCode(phone, code, .login, nil)`). `ok` —
@@ -281,6 +282,8 @@ public final class PersonalizationLoginScreen: UIView {
 
         phoneField.textField.keyboardType = .phonePad
         phoneField.textField.textContentType = .telephoneNumber
+        phoneField.textField.returnKeyType = .done
+        phoneField.textField.addTarget(self, action: #selector(phoneReturned), for: .editingDidEndOnExit)
         phoneField.onTextChange = { [weak self] _ in self?.phoneEdited() }
 
         getCode.button.addTarget(self, action: #selector(getCodeTapped), for: .touchUpInside)
@@ -365,6 +368,10 @@ public final class PersonalizationLoginScreen: UIView {
 
     @objc private func getCodeTapped() {
         sendCode()
+    }
+
+    @objc private func phoneReturned() {
+        phoneField.textField.resignFirstResponder()
     }
 
     @objc private func registerTapped() {

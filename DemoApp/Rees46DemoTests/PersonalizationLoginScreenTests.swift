@@ -278,6 +278,18 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertTrue(screen.body.noteRow.isHidden, "an empty note is none")
     }
 
+    func testDoneOfThePhoneOnlyHidesTheKeyboard() {
+        showInAKeyWindow()
+        open()
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        XCTAssertEqual(screen.phoneField.textField.returnKeyType, .done)
+        XCTAssertTrue(screen.phoneField.textField.becomeFirstResponder())
+        screen.phoneField.textField.sendActions(for: .editingDidEndOnExit)
+        XCTAssertFalse(screen.phoneField.textField.isFirstResponder)
+        settle()
+        XCTAssertTrue(source.sends.isEmpty, "Done sends no code")
+    }
+
     func testCreateAnAccountOnlyWithAHandler() {
         open()
         XCTAssertTrue(screen.registerRow.isHidden)

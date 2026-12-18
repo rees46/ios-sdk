@@ -14,7 +14,9 @@ import UIKit
 ///   нажатию: пустое имя — «Enter your name»; пустой телефон — «Enter your phone number», непустой —
 ///   `validatePhone` хоста; e-mail необязателен, введённый — вида `x@y.z`, иначе «Enter a valid e-mail».
 ///   Ошибки — под полями (Danger и сообщение), как в «Form error»; правка поля снимает его ошибку.
-///   Затем `source.sendCode(phone, .registration)`;
+///   Клавиша «Next» ведёт Name → Phone → E-mail, «Done» у E-mail только убирает клавиатуру: ниже ещё
+///   согласие (у телефонной клавиатуры iPhone своей клавиши нет — «Next» телефона есть на iPad и у
+///   внешней клавиатуры). Затем `source.sendCode(phone, .registration)`;
 /// - **код** — как у экрана входа: `check-rosette`, текст с номером (`formatPhone`), `codeField`,
 ///   «Confirm», повтор через 30 с; `source.checkCode(phone, code, .registration, form)`;
 /// - **успех** — состояние кита: `check-rosette` 80 Brand/Primary, `successText` («You are
@@ -326,12 +328,14 @@ public final class PersonalizationRegistrationScreen: UIView {
         nameField.textField.returnKeyType = .next
         phoneField.textField.keyboardType = .phonePad
         phoneField.textField.textContentType = .telephoneNumber
+        phoneField.textField.returnKeyType = .next
         emailField.textField.keyboardType = .emailAddress
         emailField.textField.textContentType = .emailAddress
         emailField.textField.autocapitalizationType = .none
         emailField.textField.autocorrectionType = .no
         emailField.textField.returnKeyType = .done
         nameField.textField.addTarget(self, action: #selector(nameReturned), for: .editingDidEndOnExit)
+        phoneField.textField.addTarget(self, action: #selector(phoneReturned), for: .editingDidEndOnExit)
         emailField.textField.addTarget(self, action: #selector(emailReturned), for: .editingDidEndOnExit)
         nameField.onTextChange = { [weak self] _ in self?.edited(.name) }
         phoneField.onTextChange = { [weak self] _ in self?.edited(.phone) }
@@ -425,6 +429,10 @@ public final class PersonalizationRegistrationScreen: UIView {
 
     @objc private func nameReturned() {
         phoneField.textField.becomeFirstResponder()
+    }
+
+    @objc private func phoneReturned() {
+        emailField.textField.becomeFirstResponder()
     }
 
     @objc private func emailReturned() {

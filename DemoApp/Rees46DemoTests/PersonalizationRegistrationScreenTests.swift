@@ -165,6 +165,25 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertFalse(screen.phoneField.danger)
     }
 
+    func testNextGoesFromNameToPhoneToEmailAndDoneOnlyHidesTheKeyboard() {
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        open()
+        fill()
+        XCTAssertEqual(screen.nameField.textField.returnKeyType, .next)
+        XCTAssertEqual(screen.phoneField.textField.returnKeyType, .next)
+        XCTAssertEqual(screen.emailField.textField.returnKeyType, .done)
+        XCTAssertTrue(screen.nameField.textField.becomeFirstResponder())
+        screen.nameField.textField.sendActions(for: .editingDidEndOnExit)
+        XCTAssertTrue(screen.phoneField.textField.isFirstResponder, "Next of the name goes to the phone")
+        screen.phoneField.textField.sendActions(for: .editingDidEndOnExit)
+        XCTAssertTrue(screen.emailField.textField.isFirstResponder, "Next of the phone goes to the e-mail")
+        screen.emailField.textField.sendActions(for: .editingDidEndOnExit)
+        XCTAssertFalse(screen.emailField.textField.isFirstResponder, "Done of the e-mail hides the keyboard")
+        settle()
+        XCTAssertTrue(source.sends.isEmpty, "Done sends nothing: the consent is below")
+    }
+
     func testTheHostChecksAPhone() {
         screen.validatePhone = { $0.count < 10 ? "Enter a valid phone number" : nil }
         open()
