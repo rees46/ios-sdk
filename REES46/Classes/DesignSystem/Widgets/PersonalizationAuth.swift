@@ -499,6 +499,9 @@ final class AuthScreenBody: UIView {
 ///
 /// Фокус и клавиатура — только у показанного экрана (`isScreenShown`, тот же признак, что у кода
 /// экрана): ответ, пришедший к непоказанному, ставит фокус при показе (`screenShown()`).
+///
+/// Отсчёт — по часам (`Date`), не по тикам и не по времени работы системы: сон устройства и фон идут в
+/// счёт. На возврате на экран и в приложение он сразу пересчитан, а не со следующим тиком.
 final class AuthCodeStep: UIView {
 
     /// Высота строки повтора — из макета.
@@ -619,6 +622,7 @@ final class AuthCodeStep: UIView {
             resendLink.leadingAnchor.constraint(greaterThanOrEqualTo: resendRow.leadingAnchor),
             resendLink.trailingAnchor.constraint(lessThanOrEqualTo: resendRow.trailingAnchor)
         ])
+        NotificationCenter.default.addObserver(self, selector: #selector(foreground), name: UIApplication.willEnterForegroundNotification, object: nil)
         // Высоту строки держит только видимый отсчёт; скрытый её не растит.
         timerFits = [
             timerLabel.topAnchor.constraint(greaterThanOrEqualTo: resendRow.topAnchor),
@@ -631,6 +635,13 @@ final class AuthCodeStep: UIView {
 
     deinit {
         stopTicking?()
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    /// Вернулись в приложение: отсчёт — сразу по часам; кончился, пока были в фоне, — тиков больше нет.
+    @objc private func foreground() {
+        guard window != nil else { return }
+        tick()
     }
 
     private var timerFits: [NSLayoutConstraint] = []

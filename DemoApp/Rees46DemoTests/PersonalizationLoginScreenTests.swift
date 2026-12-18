@@ -493,6 +493,24 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertTrue(screen.codeStep.resendLink.isHidden)
     }
 
+    func testTheCountdownGoesByTheClockAndIsRecountedOnReturn() {
+        toCodeStep()
+        // Off the screen and in the background no tick comes, but the time goes.
+        screen.removeFromSuperview()
+        XCTAssertNil(clock.tick)
+        clock.now = clock.now.addingTimeInterval(12)
+        window.addSubview(screen)
+        XCTAssertEqual(text(screen.codeStep.timerLabel), "Resend code in 18 s", "a return to the screen counts at once")
+
+        clock.now = clock.now.addingTimeInterval(10)
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        XCTAssertEqual(text(screen.codeStep.timerLabel), "Resend code in 8 s", "a return to the app counts at once, not at the next tick")
+        clock.now = clock.now.addingTimeInterval(60)
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        XCTAssertFalse(screen.codeStep.resendLink.isHidden, "the device slept past the end: the link")
+        XCTAssertNil(clock.tick, "and no ticks")
+    }
+
     func testAResendErrorIsAToastAndTheButtonStays() {
         toCodeStep()
         clock.advance(30)
