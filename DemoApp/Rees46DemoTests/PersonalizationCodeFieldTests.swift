@@ -132,6 +132,29 @@ final class PersonalizationCodeFieldTests: XCTestCase {
         XCTAssertEqual(field.code, "")
     }
 
+    func testTheCaretStaysAtTheEndAndWhatIsTypedGoesThere() throws {
+        let field = PersonalizationCodeField()
+        show(field)
+        XCTAssertTrue(field.becomeFirstResponder())
+        type("12", in: field)
+        let input = field.input
+        input.selectedTextRange = input.textRange(from: input.beginningOfDocument, to: input.beginningOfDocument)
+        let selected = try XCTUnwrap(input.selectedTextRange)
+        XCTAssertEqual(input.offset(from: input.beginningOfDocument, to: selected.start), 2, "the caret goes back to the end")
+        XCTAssertTrue(selected.isEmpty)
+        XCTAssertTrue(input.selectionRects(for: selected).isEmpty, "no selection handles")
+        XCTAssertEqual(input.caretRect(for: selected.start), .zero, "no caret to drag")
+
+        // Asked about another place, the field still adds at the end and takes the last digit away.
+        type("3", in: field, replacing: NSRange(location: 0, length: 0))
+        XCTAssertEqual(field.code, "123")
+        type("45", in: field, replacing: NSRange(location: 1, length: 0))
+        XCTAssertEqual(field.code, "12345")
+        type("", in: field, replacing: NSRange(location: 0, length: 1))
+        XCTAssertEqual(field.code, "1234")
+        XCTAssertEqual(digits(field), ["1", "2", "3", "4", nil, nil])
+    }
+
     func testTheErrorGoesWithTheNextInputDigitOrBackspace() throws {
         let field = PersonalizationCodeField()
         KitTest.fit(field, width: 390)

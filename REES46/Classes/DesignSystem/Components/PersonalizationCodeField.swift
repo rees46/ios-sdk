@@ -16,7 +16,8 @@ import UIKit
 /// Ввод — одно скрытое поле поверх ячеек: цифровая клавиатура, `oneTimeCode` (код из SMS над
 /// клавиатурой), вставка из буфера. Принимаются только цифры, прочее отбрасывается. Вставка или
 /// автозаполнение, где цифр не меньше длины, — это весь код: первые `length` цифр. Каретка всегда в
-/// конце, стирание — последней цифры. Ошибку снимает любой следующий ввод — цифра или стирание.
+/// конце, маркеров выделения нет; набранное дописывается в конец, стирание — последней цифры, где
+/// бы ни оказалась каретка. Ошибку снимает любой следующий ввод — цифра или стирание.
 /// `onComplete` — когда набраны все цифры, один раз на код: тот же код, вставленный ещё раз, его не
 /// зовёт. `code`, заданный снаружи, и `clear()` колбэков не зовут.
 ///
@@ -259,7 +260,9 @@ public final class PersonalizationCodeField: UIControl {
         )
     }
 
-    /// Ввод из поля: `range` набранного заменяется цифрами `string`.
+    /// Ввод из поля: `range.length` цифр уходит, цифры `string` встают на их место. Где стоит `range`,
+    /// не важно: каретка всегда в конце, поэтому стираются последние цифры и набранное дописывается в
+    /// конец, даже если поле спросили о другом месте.
     func replace(_ range: NSRange, with string: String) {
         guard isEnabled else { return }
         let typed = Self.digits(in: string)
@@ -269,11 +272,8 @@ public final class PersonalizationCodeField: UIControl {
         if typed.count >= length {
             next = String(typed.prefix(length))
         } else {
-            let current = digits as NSString
-            let location = min(max(0, range.location), current.length)
-            let count = min(max(0, range.length), current.length - location)
-            let replaced = current.replacingCharacters(in: NSRange(location: location, length: count), with: typed)
-            next = String(replaced.prefix(length))
+            let kept = digits.dropLast(min(max(0, range.length), digits.count))
+            next = String((kept + typed).prefix(length))
         }
         let previous = digits
         let wasDanger = danger
