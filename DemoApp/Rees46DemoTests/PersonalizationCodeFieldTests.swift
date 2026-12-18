@@ -331,6 +331,19 @@ final class PersonalizationCodeFieldTests: XCTestCase {
         XCTAssertTrue(field.cells.allSatisfy { border($0) == line })
     }
 
+    func testATouchAnywhereOnAnyCellFocusesTheField() {
+        let field = PersonalizationCodeField()
+        show(field)
+        XCTAssertEqual(KitTest.frame(field.input, in: field), KitTest.frame(field.row, in: field), "the input is as large as the row of cells")
+        for (index, cell) in field.cells.enumerated() {
+            let bounds = cell.bounds.insetBy(dx: 1, dy: 1)
+            for point in [CGPoint(x: bounds.midX, y: bounds.midY), CGPoint(x: bounds.minX, y: bounds.maxY), CGPoint(x: bounds.maxX, y: bounds.minY)] {
+                let hit = field.hitTest(cell.convert(point, to: field), with: nil)
+                XCTAssertTrue(hit === field.input || hit?.isDescendant(of: field.input) == true, "cell \(index) at \(point): \(String(describing: hit))")
+            }
+        }
+    }
+
     // MARK: - The keyboard and VoiceOver
 
     func testTheKeyboardIsDigitsWithTheCodeFromTheSms() {

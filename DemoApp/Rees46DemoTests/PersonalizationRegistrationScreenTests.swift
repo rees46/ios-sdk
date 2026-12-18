@@ -625,6 +625,25 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertLessThanOrEqual(consent.maxX, 390 - 16 + 0.5)
     }
 
+    func testTheBoxStandsAtTheMiddleOfTheFirstLineInALargerFont() throws {
+        let theme = PersonalizationTheme.current
+        defer { PersonalizationTheme.current = theme }
+        // A host's font 1.3 times larger: the kit keeps the layout's line of 20, the box is 20 as well.
+        PersonalizationTheme.current.font = { size, weight in .systemFont(ofSize: size * 1.3, weight: weight) }
+        let short = "I agree"
+        let long = "I agree to the processing of my personal data under the privacy policy of the shop and its partners"
+        for text in [short, long] {
+            let checkbox = PersonalizationCheckboxWithLabel(text: text)
+            _ = KitTest.fit(checkbox, width: 358)
+            let box = KitTest.frame(try XCTUnwrap(KitTest.views(PersonalizationCheckbox.self, in: checkbox).first), in: checkbox)
+            let label = KitTest.frame(try XCTUnwrap(KitTest.views(UILabel.self, in: checkbox).first), in: checkbox)
+            XCTAssertEqual(box.height, 20, accuracy: 0.5)
+            XCTAssertEqual(box.midY, label.minY + 10, accuracy: 0.5, "the box at the middle of the first line: \(text)")
+            if text == short { XCTAssertEqual(label.height, 20, accuracy: 0.5, "one line looks as it did") }
+            if text == long { XCTAssertGreaterThan(label.height, 40) }
+        }
+    }
+
     // MARK: - The keyboard
 
     func testTheKeyboardKeepsTheFieldAndSignUpInSight() {
