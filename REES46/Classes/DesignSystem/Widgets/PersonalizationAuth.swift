@@ -484,7 +484,8 @@ final class AuthScreenBody: UIView {
 /// (678:20547): поля 16; иконка 80 Brand/Primary по центру, 16 от верха; через 16 текст LG/Default
 /// 18/28 Text/Secondary по центру; через 16 поле кода (ошибка — в 16 под ячейками); через 16
 /// «Confirm» LG primary 48 во всю ширину; через 16 строка повтора высотой 28 по центру: отсчёт
-/// LG/Default Text/Hint, после него — ссылка кита (Text/Link, по умолчанию Brand/Primary).
+/// LG/Default Text/Hint, после него — ссылка кита тем же LG/Default 18/28 цветом Brand/Primary темы:
+/// на смене отсчёта ссылкой кегль и высота строки не меняются.
 ///
 /// Набран весь код — проверка сразу, и код, который хост поставил в поле сам (`code`, `fill`), тоже:
 /// поле экран слушает не через его `onChange` / `onComplete`, они остаются хосту. «Confirm» активна,
@@ -575,6 +576,8 @@ final class AuthCodeStep: UIView {
         messageLabel.numberOfLines = 0
 
         codeField.onDigitsChanged = { [weak self] in self?.digitsChanged() }
+        resendLink.textStyle = PersonalizationTypography.lgDefault
+        resendLink.textColor = { PersonalizationColor.brandPrimary }
         confirm.button.addTarget(self, action: #selector(confirmTapped), for: .touchUpInside)
         resendLink.addTarget(self, action: #selector(resendTapped), for: .touchUpInside)
 

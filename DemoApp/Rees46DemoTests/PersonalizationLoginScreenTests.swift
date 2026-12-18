@@ -867,6 +867,19 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         assertText(screen.codeStep.timerLabel, 18, 28, .regular, PersonalizationColor.textHint)
     }
 
+    func testTheResendLinkIsTheCountdownsTextInTheBrandOfTheTheme() throws {
+        let theme = PersonalizationTheme.current
+        defer { PersonalizationTheme.current = theme }
+        PersonalizationTheme.current.colors.brandPrimary = .systemRed
+        XCTAssertNotEqual(KitTest.hex(PersonalizationColor.brandPrimary, KitTest.light), KitTest.hex(PersonalizationColor.textLink, KitTest.light))
+        toCodeStep()
+        clock.advance(30)
+        window.layoutIfNeeded()
+        let link = try XCTUnwrap(KitTest.views(UILabel.self, in: screen.codeStep.resendLink).first)
+        assertText(link, 18, 28, .regular, .systemRed)
+        XCTAssertEqual(KitTest.frame(screen.codeStep.resendLink, in: screen).height, 28, accuracy: 0.5, "as tall as the countdown")
+    }
+
     // MARK: - The keyboard
 
     private func keyboard(height: CGFloat) {
