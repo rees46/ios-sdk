@@ -8,6 +8,13 @@ import XCTest
 /// the answers after leaving, no source, the host's note under the steps but the success, the texts,
 /// a long consent that wraps, the keyboard that keeps the field and the button in sight and the
 /// screen's code for popups v3. Nothing reaches a server: the answers come from the test.
+/// Counts `.valueChanged` of a control.
+final class ValueChangeCounter: NSObject {
+    static let shared = ValueChangeCounter()
+    var count = 0
+    @objc func changed() { count += 1 }
+}
+
 final class PersonalizationRegistrationScreenTests: XCTestCase {
 
     private var window: UIWindow!
@@ -130,6 +137,30 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertFalse(screen.signUp.button.isEnabled)
         XCTAssertEqual(screen.consentCheckbox.text, "I agree to the processing of personal data")
         XCTAssertEqual(screen.newsletterCheckbox.text, "I want to receive news and offers")
+    }
+
+    func testSignUpFollowsAConsentTheHostSets() {
+        open()
+        var changes = 0
+        screen.consentCheckbox.addTarget(ValueChangeCounter.shared, action: #selector(ValueChangeCounter.changed), for: .valueChanged)
+        ValueChangeCounter.shared.count = 0
+        // The host restores a draft of the form after the source is set.
+        screen.consentCheckbox.checkState = .checked
+        XCTAssertTrue(screen.signUp.button.isEnabled, "the consent the host checked turns Sign up on")
+        screen.nameField.editForTest("Anna")
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        tapSignUp()
+        waitForSend()
+        source.answerSend(.error(nil))
+        XCTAssertTrue(spin(until: { !self.screen.isSending }))
+
+        screen.consentCheckbox.checkState = .unchecked
+        XCTAssertFalse(screen.signUp.button.isEnabled, "the consent the host took away turns Sign up off: no button that does nothing")
+        tap(screen.consentCheckbox)
+        XCTAssertTrue(screen.signUp.button.isEnabled, "one tap checks it again")
+        changes = ValueChangeCounter.shared.count
+        XCTAssertEqual(changes, 1, "a change by code sends no value change out, a tap does")
+        screen.consentCheckbox.removeTarget(ValueChangeCounter.shared, action: nil, for: .valueChanged)
     }
 
     func testTheFormsErrorsAreUnderTheirFieldsAndAnEditTakesItsOwnAway() {

@@ -33,8 +33,13 @@ public final class PersonalizationCheckboxWithLabel: UIControl {
         set {
             checkbox.checkState = newValue
             applyAccessibility()
+            stateDidChange?()
         }
     }
+
+    /// Галочка поменялась — касанием или кодом хоста (`.valueChanged` наружу шлёт только касание):
+    /// экраны кита, у которых от галочки зависит кнопка, следят за ней сами.
+    var stateDidChange: (() -> Void)?
 
     public override var isEnabled: Bool {
         didSet {

@@ -84,7 +84,8 @@ public final class PersonalizationRegistrationScreen: UIView {
     public let phoneField = PersonalizationInputField(size: .lg, type: .input)
     public let emailField = PersonalizationInputField(size: .lg, type: .input)
 
-    /// Согласие на обработку данных — без него форму не отправить.
+    /// Согласие на обработку данных — без него форму не отправить. Галочка, поставленная или снятая хостом
+    /// (`checkState`), сразу включает или выключает «Sign up».
     public let consentCheckbox = PersonalizationCheckboxWithLabel()
     /// Согласие на новости и предложения — `newsletter` формы.
     public let newsletterCheckbox = PersonalizationCheckboxWithLabel()
@@ -340,7 +341,8 @@ public final class PersonalizationRegistrationScreen: UIView {
         nameField.onTextChange = { [weak self] _ in self?.edited(.name) }
         phoneField.onTextChange = { [weak self] _ in self?.edited(.phone) }
         emailField.onTextChange = { [weak self] _ in self?.edited(.email) }
-        consentCheckbox.addTarget(self, action: #selector(consentChanged), for: .valueChanged)
+        // Галочку ставит и покупатель, и хост кодом: «Sign up» следует за ней всегда.
+        consentCheckbox.stateDidChange = { [weak self] in self?.render() }
         signUp.button.addTarget(self, action: #selector(signUpTapped), for: .touchUpInside)
 
         // Поля и чекбоксы через 16, кнопка — ниже ещё через 16 + 16, как в макете.
@@ -437,10 +439,6 @@ public final class PersonalizationRegistrationScreen: UIView {
 
     @objc private func emailReturned() {
         emailField.textField.resignFirstResponder()
-    }
-
-    @objc private func consentChanged() {
-        render()
     }
 
     @objc private func signUpTapped() {
