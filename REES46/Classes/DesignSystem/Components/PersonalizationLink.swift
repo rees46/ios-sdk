@@ -12,6 +12,17 @@ public final class PersonalizationLink: UIControl {
         didSet { applyText() }
     }
 
+    /// Кегль и цвет ссылки; по умолчанию — Base 600 Text/Link. Свои — у ссылок экранов кита, набранных
+    /// в строку другого текста (повтор кода — как отсчёт, цветом бренда); цвет берётся из темы при
+    /// каждой смене текста.
+    var textStyle: PersonalizationTextStyle = PersonalizationTypography.baseEmphasized {
+        didSet { applyText() }
+    }
+
+    var textColor: () -> UIColor = { PersonalizationColor.textLink } {
+        didSet { applyText() }
+    }
+
     private let label = UILabel()
 
     public init(text: String? = nil) {
@@ -48,8 +59,8 @@ public final class PersonalizationLink: UIControl {
     }
 
     private func applyText() {
-        var attributes = PersonalizationTypography.baseEmphasized.attributes
-        attributes[.foregroundColor] = PersonalizationColor.textLink
+        var attributes = textStyle.attributes
+        attributes[.foregroundColor] = textColor()
         label.attributedText = text.map { NSAttributedString(string: $0, attributes: attributes) }
     }
 

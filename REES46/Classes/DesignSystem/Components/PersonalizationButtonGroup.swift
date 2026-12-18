@@ -121,6 +121,12 @@ public final class PersonalizationButtonGroup: UIView {
         didSet { applySelection() }
     }
 
+    /// Сегменты делят ширину группы поровну — группа во всю ширину, как вкладки экрана заказов
+    /// (Current / Finished). `false` — каждый сегмент по своему содержимому.
+    public var fillsWidth = false {
+        didSet { stack.distribution = fillsWidth ? .fillEqually : .fill }
+    }
+
     /// Зовётся при выборе сегмента пользователем.
     public var onSelected: ((Int) -> Void)?
 

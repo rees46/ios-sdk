@@ -4,7 +4,8 @@ import REES46
 /// Product page: `getProductInfo` — a card on top with the photo, brand, name, price with the old
 /// price and the discount; under it recommender blocks for this product — similar, bought with it
 /// and popular, each titled by the server and hidden while it has no products; and a bar pinned to
-/// the bottom with the price and "Add to cart". Opening the page sends `productView`.
+/// the bottom with the price and "Add to cart". Opening the page sends `productView`. The hearts of
+/// the blocks are the kit's favorites (`ShopFavorites`).
 ///
 /// The page has no navigation bar and no search: the shop's header sits on the card's surface, the
 /// card goes on under it, a round back button floats over the photo, the swipe back works too. While the product loads the page shows the
@@ -19,6 +20,7 @@ final class ShopProductViewController: UIViewController {
     private let productId: String
     private var sdk: PersonalizationSDK?
     private var sdkHandle: Cancellable?
+    private var favorites: ShopFavoritesFollower?
     private var product: ProductInfo?
     /// Number of the request in flight: a late answer to an older one is dropped.
     private var requestSeq = 0
@@ -336,6 +338,10 @@ private extension ShopProductViewController {
             block.onProductAction = { [weak self, weak block] product in
                 Shop.addToCart(recommended: product, source: block?.trackingSource, from: self)
             }
+            block.onFavoriteChange = { product, favorite in ShopFavorites.set(product, favorite: favorite) }
+        }
+        favorites = ShopFavoritesFollower { [weak self] ids in
+            self?.blocks.forEach { $0.favoriteIds = ids }
         }
     }
 }

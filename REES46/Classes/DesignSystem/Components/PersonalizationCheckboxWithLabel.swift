@@ -4,7 +4,8 @@ import UIKit
 ///
 /// Источник: Figma Mobile SDK UI Kit, фрейм Checkbox with Label (205:10151).
 /// Зазор 8, подпись обычного начертания 16/20 (MD) или 14/20 (SM); в disabled подпись
-/// уходит в Text/Hint.
+/// уходит в Text/Hint. Длинная подпись переносится по строкам (согласие на обработку данных
+/// в регистрации — пять строк), чекбокс стоит у первой: он 20, как и строка.
 public final class PersonalizationCheckboxWithLabel: UIControl {
 
     public enum Size {
@@ -32,8 +33,13 @@ public final class PersonalizationCheckboxWithLabel: UIControl {
         set {
             checkbox.checkState = newValue
             applyAccessibility()
+            stateDidChange?()
         }
     }
+
+    /// Галочка поменялась — касанием или кодом хоста (`.valueChanged` наружу шлёт только касание):
+    /// экраны кита, у которых от галочки зависит кнопка, следят за ней сами.
+    var stateDidChange: (() -> Void)?
 
     public override var isEnabled: Bool {
         didSet {
@@ -60,9 +66,10 @@ public final class PersonalizationCheckboxWithLabel: UIControl {
     }
 
     private func setup() {
+        label.numberOfLines = 0
         let stack = UIStackView(arrangedSubviews: [checkbox, label])
         stack.axis = .horizontal
-        stack.alignment = .center
+        stack.alignment = .top
         stack.spacing = PersonalizationSpacing.md  // 8
         stack.isUserInteractionEnabled = false
         stack.translatesAutoresizingMaskIntoConstraints = false

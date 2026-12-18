@@ -4,7 +4,8 @@
 //
 //  The API of the bridges (`@_spi(Bridge)`), as Flutter and React Native will call it: push events and
 //  tokens beside the app's callbacks, the whole error behind an old one, an event through the queue
-//  with the contract's result, the session's changes and the instance's own push callbacks.
+//  with the contract's result, the session's changes, the answers of `/init` the instance applied and
+//  the instance's own push callbacks.
 //
 
 import XCTest
@@ -363,5 +364,146 @@ final class CoreBridgeTests: XCTestCase {
         subscription.cancel()
         XCTAssertEqual(bridge.state, .ready)
         XCTAssertEqual(bridge.sessionId, "s-2")
+    }
+
+    // MARK: - The answers of /init
+
+    /// An instance of a shop of its own, not waited for: its launch's `/init` is the test's to answer.
+    private func makeUnsettled(identity: InMemoryUserIdentityRepository = InMemoryUserIdentityRepository(), coreV2: Bool = true) -> SimplePersonalizationSDK {
+        let shop = StubSDK.shopId()
+        shops.append(shop)
+        return StubSDK.make(shopId: shop, identity: identity, connectivity: network, coreV2: coreV2, environment: environment)
+    }
+
+    /// `/init` answers in turn from `bodies`; the last one again once the others are used.
+    private func answerInit(_ bodies: [String]) {
+        let list = Locked(bodies)
+        StubURLProtocol.handler = { request in
+            guard request.path == "/init" else { return StubReply(json: #"{"status":"success"}"#) }
+            var body = ""
+            list.mutate { body = $0.count > 1 ? $0.removeFirst() : $0[0] }
+            return StubReply(json: body)
+        }
+    }
+
+    func test_on_init_answer_comes_on_the_main_thread_after_each_answer_with_its_agent_flag_set() {
+        answerInit([
+            #"{"did":"d","seance":"s-1","search":{"blank_mode":"agent"}}"#,
+            #"{"did":"d","seance":"s-1","search":{"blank_mode":"history"}}"#,
+        ])
+        let sdk = makeUnsettled()
+        let bridge: PersonalizationSDK = sdk
+        // The answer is handed over on the main queue: the test, on it, subscribes before.
+        let heard = Locked<[(agent: Bool, onMain: Bool)]>([])
+        let subscription = bridge.onInitAnswer { heard.mutate { $0.append((bridge.search.agentEnabled, Thread.isMainThread)) } }
+        XCTAssertTrue(eventually { heard.current.count == 1 }, "the launch's answer")
+        XCTAssertEqual(heard.current.first?.agent, true, "the answer's flag is set when the bridge hears it")
+
+        // A check of the shop: the next answer, with the same sid, comes too and brings its own flag.
+        XCTAssertEqual(sdk.initMachine?.askShop(), .asked)
+        XCTAssertTrue(eventually { heard.current.count == 2 }, "the check's answer")
+        XCTAssertEqual(heard.current.map(\.agent), [true, false])
+        XCTAssertTrue(heard.current.allSatisfy(\.onMain))
+        subscription.cancel()
+        sdk.release()
+    }
+
+    func test_on_init_answer_comes_on_a_launch_with_a_stored_device_id_and_the_same_sid_where_nothing_else_changes() {
+        let answer = DispatchSemaphore(value: 0)
+        defer { answer.signal() }
+        StubURLProtocol.handler = { request in
+            guard request.path == "/init" else { return StubReply(json: #"{"status":"success"}"#) }
+            _ = answer.wait(timeout: .now() + 10)
+            return StubReply(json: #"{"did":"d","seance":"s-0","search":{"blank_mode":"agent"}}"#)
+        }
+        let known = InMemoryUserIdentityRepository()
+        known.deviceId = "d"
+        known.seance = "s-0"
+        known.seanceLastActTime = clock.now()
+        let sdk = makeUnsettled(identity: known)
+        let bridge: PersonalizationSDK = sdk
+        XCTAssertEqual(bridge.state, .ready, "a stored device id is ready at once")
+        XCTAssertFalse(bridge.search.agentEnabled, "no answer yet")
+
+        let states = Locked<[Rees46.SdkState]>([])
+        let sessions = Locked<[String]>([])
+        let answers = Locked<[Bool]>([])
+        let onState = bridge.onStateChange { state in states.mutate { $0.append(state) } }
+        let onSession = bridge.onSessionChange { sid in sessions.mutate { $0.append(sid) } }
+        let onAnswer = bridge.onInitAnswer { answers.mutate { $0.append(bridge.search.agentEnabled) } }
+        answer.signal()
+
+        XCTAssertTrue(eventually { answers.current == [true] }, "\(answers.current)")
+        XCTAssertEqual(StubURLProtocol.answered(to: "/init", shop: sdk.shopId), 1)
+        XCTAssertEqual(states.current, [.ready], "only the current state: it did not change")
+        XCTAssertEqual(sessions.current, [], "the sid did not change")
+        XCTAssertEqual(bridge.sessionId, "s-0")
+        [onState, onSession, onAnswer].forEach { $0.cancel() }
+        sdk.release()
+    }
+
+    func test_on_init_answer_comes_for_the_saved_answer_that_stands_in_and_then_for_the_servers() {
+        let shop = StubSDK.shopId()
+        shops.append(shop)
+        let storage = ShopStorage(shopId: shop, logger: SdkLogger(shopId: shop, level: .none))
+        XCTAssertTrue(storage.writeSavedInitAnswer(Data(#"{"did":"saved-did","seance":"s-0","search":{"blank_mode":"agent"}}"#.utf8)))
+        let failing = Locked(true)
+        StubURLProtocol.handler = { request in
+            guard request.path == "/init" else { return StubReply(json: #"{"status":"success"}"#) }
+            return failing.current ? StubReply(503) : StubReply(json: #"{"did":"saved-did","seance":"s-1"}"#)
+        }
+        let sdk = StubSDK.make(shopId: shop, connectivity: network, coreV2: true, environment: environment)
+        let bridge: PersonalizationSDK = sdk
+        let heard = Locked<[(agent: Bool, state: Rees46.SdkState)]>([])
+        let subscription = bridge.onInitAnswer { heard.mutate { $0.append((bridge.search.agentEnabled, bridge.state)) } }
+
+        XCTAssertTrue(eventually { heard.current.count == 1 }, "the saved answer stood in")
+        XCTAssertEqual(heard.current.first?.agent, true, "its flag is set when the bridge hears it")
+        XCTAssertEqual(heard.current.first?.state, .retrying)
+        XCTAssertEqual(sdk.deviceId, "saved-did")
+
+        failing.current = false
+        XCTAssertTrue(eventually { self.scheduler.pending == 1 }, "/init is repeated after a pause")
+        scheduler.advance(by: 1)
+        XCTAssertTrue(eventually { heard.current.count == 2 }, "the server's answer")
+        XCTAssertEqual(heard.current.last?.agent, false, "the server's answer has no agent")
+        XCTAssertEqual(heard.current.last?.state, .ready)
+        subscription.cancel()
+        sdk.release()
+    }
+
+    func test_a_cancelled_on_init_answer_hears_no_later_answer_and_the_others_still_do() {
+        let sdk = make()
+        // The launch's answer was handed over before it settled: it is heard by nobody below.
+        drainMainQueue()
+        let bridge: PersonalizationSDK = sdk
+        let heard = Locked<[String]>([])
+        let cancelled = bridge.onInitAnswer { heard.mutate { $0.append("cancelled") } }
+        let kept = bridge.onInitAnswer { heard.mutate { $0.append("kept") } }
+        XCTAssertEqual(sdk.initMachine?.askShop(), .asked)
+        XCTAssertTrue(eventually { heard.current.count == 2 })
+        XCTAssertEqual(heard.current, ["cancelled", "kept"], "in the order they subscribed")
+
+        cancelled.cancel()
+        clock.advance(by: 10 * 60)
+        XCTAssertEqual(sdk.initMachine?.askShop(), .asked)
+        // Both are told in one go: once the kept one heard it, the cancelled one would have too.
+        XCTAssertTrue(eventually { heard.current.count == 3 })
+        XCTAssertEqual(heard.current, ["cancelled", "kept", "kept"])
+        kept.cancel()
+        sdk.release()
+    }
+
+    func test_on_init_answer_on_the_old_core_is_never_called() {
+        answerInit([#"{"did":"d","seance":"s-1","search":{"blank_mode":"agent"}}"#])
+        let sdk = makeUnsettled(coreV2: false)
+        let bridge: PersonalizationSDK = sdk
+        let none = expectation(description: "an answer heard on the old core")
+        none.isInverted = true
+        let subscription = bridge.onInitAnswer { none.fulfill() }
+        XCTAssertTrue(eventually { StubURLProtocol.answered(to: "/init", shop: sdk.shopId) >= 1 && sdk.state == .ready })
+        wait(for: [none], timeout: 0.3)
+        subscription.cancel()
+        sdk.release()
     }
 }

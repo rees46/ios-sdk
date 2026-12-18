@@ -8,8 +8,9 @@ import REES46
 /// "Continue shopping" instead.
 ///
 /// The screen only shows the store and hands it the taps: the store sends the cart events. The heart
-/// of a row is the demo's favorites (`Shop.favorites`). "Buy" and "Check out" are the simplified
-/// purchase: the order goes out and "Order placed" takes the cart's place on the stack.
+/// of a row is the kit's favorites (`ShopFavorites`): it keeps the line's card, and the row follows a
+/// heart turned anywhere else. "Buy" and "Check out" are the simplified purchase: the order goes out
+/// and "Order placed" takes the cart's place on the stack.
 ///
 /// A quantity typed with the keyboard (a number pad, without a return key) stays in its row until
 /// the editing ends — a scroll, a tap outside the field, "Buy" or "Check out" end it — and then goes
@@ -18,7 +19,8 @@ import REES46
 final class ShopCartViewController: UIViewController {
 
     private let cart = Shop.cart
-    private let favorites = Shop.favorites
+    private var favoriteIds: Set<String> = []
+    private var favorites: ShopFavoritesFollower?
 
     private let topBlock = UIStackView()
     private let titleRow = PersonalizationTitle(text: "Cart")
@@ -56,10 +58,12 @@ final class ShopCartViewController: UIViewController {
         setupList()
         setupBar()
         setupEmpty()
-        for (name, object) in [(ShopCartStore.didChange, cart as AnyObject), (ShopFavoritesStore.didChange, favorites as AnyObject)] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
-                self?.render()
-            })
+        observers.append(NotificationCenter.default.addObserver(forName: ShopCartStore.didChange, object: cart, queue: .main) { [weak self] _ in
+            self?.render()
+        })
+        favorites = ShopFavoritesFollower { [weak self] ids in
+            self?.favoriteIds = ids
+            self?.render()
         }
         setupEditing()
         render()
@@ -130,7 +134,10 @@ final class ShopCartViewController: UIViewController {
         row.actionText = "Buy"
         DemoImageLoader.shared.load(line.imageUrl, into: row.image.imageView)
         row.onSelectedChange = { [weak self] selected in self?.cart.setSelected(selected, of: id) }
-        row.onFavoriteChange = { [weak self] favorite in self?.favorites.set(favorite, for: id) }
+        row.onFavoriteChange = { [weak self] favorite in
+            guard let line = self?.cart.lines.first(where: { $0.id == id }) else { return }
+            ShopFavorites.set(line.favoriteCard, favorite: favorite)
+        }
         row.onRemove = { [weak self] in self?.cart.remove(id) }
         row.onQuantityChange = { [weak self] quantity in
             guard let self, !self.quantityEditing.hold(quantity, of: id) else { return }
@@ -147,7 +154,7 @@ final class ShopCartViewController: UIViewController {
         row.oldPrice = line.oldPriceText == line.priceText ? nil : line.oldPriceText
         row.name = line.name
         row.selected = line.selected
-        row.isFavorite = favorites.contains(line.id)
+        row.isFavorite = favoriteIds.contains(line.id)
         // The row being typed into keeps what is typed until the editing ends.
         if quantityEditing.editingId != line.id { row.quantity = line.quantity }
     }

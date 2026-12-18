@@ -135,6 +135,19 @@ extension PersonalizationSDK {
         return instance.onSessionChange(listener)
     }
 
+    /// Calls `listener` on the main thread after each `/init` answer the instance applied — the
+    /// server's, and the saved one that stands in while `/init` is repeated — until the handle is
+    /// cancelled. It comes once everything the answer sets is set: `search.agentEnabled` is that
+    /// answer's. A bridge reads the flags it keeps again here: an answer that brings the same `sid`
+    /// to a `ready` instance — a launch with a stored device id inside the session's window — changes
+    /// neither the state nor the session, and their listeners hear nothing. Only the new core calls
+    /// it: on the old core, and for another conformer of the protocol, it is never called.
+    @discardableResult
+    public func onInitAnswer(_ listener: @escaping () -> Void) -> Cancellable {
+        guard let instance = self as? SimplePersonalizationSDK else { return .noop }
+        return instance.onInitAnswer(listener)
+    }
+
     /// The instance's own push callbacks (`notifications.setCallbacks` of the contract): they win over
     /// `Rees46.setPushCallbacks`, one by one, for the pushes of this shop and the tokens its
     /// `NotificationService` gets; on the main thread. A new call replaces them, `nil` removes them.
