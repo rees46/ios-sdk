@@ -417,3 +417,42 @@ enum KitOrderExhibits {
         return screen
     }
 }
+
+/// The login and the registration of the kit with the demo shop's stub of codes: no SMS goes out, any
+/// code but 000000 signs in; the hint under the phone field says so. The ends of the flows show a toast.
+enum KitAuthExhibits {
+
+    static func all() -> [ShowcaseViewController.Exhibit] {
+        [
+            ("Login screen — phone, then the code; the demo's stub: 000000 is a wrong code", { Exhibits.fullWidth(loginScreen()) }),
+            ("Registration screen — the form, the code, the success; the same stub", { Exhibits.fullWidth(registrationScreen()) })
+        ]
+    }
+
+    private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }
+
+    private static func loginScreen() -> PersonalizationLoginScreen {
+        let screen = PersonalizationLoginScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.source = ShopAuthStub()
+        screen.formatPhone = ShopPhone.format
+        screen.phoneMessageText = ShopAuthStub.hint
+        screen.onBack = { toast("Back") }
+        screen.onRegister = { toast(PersonalizationLoginScreen.defaultRegisterText) }
+        screen.onSignedIn = { phone in toast("Signed in: \(ShopPhone.format(phone))") }
+        return screen
+    }
+
+    private static func registrationScreen() -> PersonalizationRegistrationScreen {
+        let screen = PersonalizationRegistrationScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.source = ShopAuthStub()
+        screen.formatPhone = ShopPhone.format
+        screen.phoneMessageText = ShopAuthStub.hint
+        screen.onBack = { toast("Back") }
+        screen.onRegistered = { form in toast("Registered: \(form.name)\(form.newsletter ? ", with the news" : "")") }
+        return screen
+    }
+}

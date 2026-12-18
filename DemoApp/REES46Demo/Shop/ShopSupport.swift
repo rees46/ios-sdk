@@ -107,7 +107,8 @@ extension Shop {
 /// A hidden bar turns the swipes back off: UIKit's own delegate of the swipes refuses them without
 /// a bar. The stack becomes their delegate and lets them begin on every screen above the root — the
 /// swipe from the edge and, from iOS 26, the one across the content. How a swipe shares the touch
-/// with a carousel stays with the swipe itself.
+/// with a carousel stays with the swipe itself. A screen with steps of its own (`ShopSwipeBack`: the
+/// kit's login and registration) takes the swipe for a step back instead, and stays.
 final class ShopNavigationController: UINavigationController, UIGestureRecognizerDelegate {
 
     override func viewDidLoad() {
@@ -123,8 +124,17 @@ final class ShopNavigationController: UINavigationController, UIGestureRecognize
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         // Nothing to go back to on Home; a swipe in the middle of a push would break the stack.
-        viewControllers.count > 1 && transitionCoordinator == nil
+        guard viewControllers.count > 1, transitionCoordinator == nil else { return false }
+        guard let stepped = topViewController as? ShopSwipeBack else { return true }
+        // One swipe asks both recognizers on iOS 26: the second one must not close the screen the
+        // first one has just taken a step back on.
+        if let last = lastStepBack, Date().timeIntervalSince(last) < 0.6 { return false }
+        guard stepped.shopSwipeBack() else { return true }
+        lastStepBack = Date()
+        return false
     }
+
+    private var lastStepBack: Date?
 }
 
 /// Every screen of the shop goes onto the shop's navigation stack.
