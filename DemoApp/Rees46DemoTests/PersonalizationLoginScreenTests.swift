@@ -753,6 +753,16 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(closed, 1, "the arrow of the code step is no close")
     }
 
+    func testTheVoiceOverBackIsTheStepBack() {
+        var closed = 0
+        screen.onBack = { closed += 1 }
+        toCodeStep()
+        XCTAssertTrue(screen.accessibilityPerformEscape(), "VoiceOver asks the screen once its element under the focus does not take the escape")
+        XCTAssertEqual(screen.step, .phone, "back to the phone, not out of the screen")
+        XCTAssertFalse(screen.accessibilityPerformEscape(), "the phone is the first step: the host decides")
+        XCTAssertEqual(closed, 0)
+    }
+
     // MARK: - No source
 
     func testWithoutASourceTheButtonIsOffAndNothingBreaks() {

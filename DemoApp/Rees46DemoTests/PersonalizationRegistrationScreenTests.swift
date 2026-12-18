@@ -406,6 +406,26 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertEqual(source.checks.count, 1)
     }
 
+    func testTheVoiceOverBackIsTheStepBackAndContinueOnTheSuccess() {
+        toCodeStep()
+        XCTAssertTrue(screen.accessibilityPerformEscape())
+        XCTAssertEqual(screen.step, .form, "back to the form, not out of the screen")
+        XCTAssertFalse(screen.accessibilityPerformEscape(), "the form is the first step: the host decides")
+
+        tapSignUp()
+        waitForSend(2)
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .code }))
+        screen.codeField.typeForTest("123456")
+        waitForCheck()
+        source.answerCheck(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .success }))
+        XCTAssertTrue(screen.accessibilityPerformEscape())
+        XCTAssertEqual(registered, [anna], "the escape on the success is Continue: the customer is not lost")
+        XCTAssertTrue(screen.accessibilityPerformEscape())
+        XCTAssertEqual(registered, [anna], "once")
+    }
+
     func testBackOnTheFormIsTheHosts() {
         open()
         fill()
