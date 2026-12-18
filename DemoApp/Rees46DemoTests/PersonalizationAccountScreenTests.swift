@@ -248,13 +248,18 @@ final class PersonalizationAccountScreenTests: XCTestCase {
         XCTAssertEqual(KitTest.texts(in: screen.profileCard), ["UN", "User Name"])
     }
 
-    func testTheInitialsAreTheFirstLettersOfTheFirstTwoWords() {
+    func testTheInitialsAreTheFirstLettersOfTheFirstTwoWordsWithLetters() {
         XCTAssertEqual(PersonalizationAccountScreen.initials(of: "User Name"), "UN")
         XCTAssertEqual(PersonalizationAccountScreen.initials(of: "oleg"), "O")
         XCTAssertEqual(PersonalizationAccountScreen.initials(of: "  anna   maria  petrova "), "AM")
         XCTAssertEqual(PersonalizationAccountScreen.initials(of: "иван петров"), "ИП")
         XCTAssertEqual(PersonalizationAccountScreen.initials(of: "Jean-Luc Picard"), "JP")
-        XCTAssertEqual(PersonalizationAccountScreen.initials(of: "😀 smile"), "😀S", "a letter is a whole character")
+        // A letter outside the basic plane stays whole; a word without letters gives none.
+        XCTAssertEqual(PersonalizationAccountScreen.initials(of: "\u{1D49C}lice Bob"), "\u{1D49C}B")
+        XCTAssertEqual(PersonalizationAccountScreen.initials(of: "😀 smile"), "S")
+        // A phone as the name (signed in by phone): no letters, no initials — not "+(".
+        XCTAssertEqual(PersonalizationAccountScreen.initials(of: "+7 (999) 123-45-67"), "")
+        XCTAssertEqual(PersonalizationAccountScreen.initials(of: "+7 Anna (Lee)"), "AL")
         XCTAssertEqual(PersonalizationAccountScreen.initials(of: "  "), "")
         XCTAssertEqual(PersonalizationAccountScreen.initials(of: nil), "")
     }

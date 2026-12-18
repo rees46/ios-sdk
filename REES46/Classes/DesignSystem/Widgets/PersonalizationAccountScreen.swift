@@ -73,8 +73,9 @@ public struct PersonalizationAccountLoyalty {
 ///
 /// Данные — только от хоста: имя, телефон и бонусы покупателя API без секрета не отдаёт.
 /// - `profile` — карточка (`PersonalizationAccountProfile`); `nil` или пустое имя — карточки нет.
-///   Инициалы аватара — первые буквы двух первых слов имени, заглавные (`initials(of:)`); картинку
-///   хост может положить сам в `profileCard.avatar`. Карандаш — только с `onEdit`.
+///   Инициалы аватара — первые буквы двух первых слов имени, где есть буквы, заглавные
+///   (`initials(of:)`); картинку хост может положить сам в `profileCard.avatar`. Карандаш — только с
+///   `onEdit`.
 /// - `loyalty` — карта (`PersonalizationAccountLoyalty`); `nil` — карты нет. Сама карта —
 ///   `loyaltyCard`: её цвета (`cardColor`, `contentColor`) хост настраивает там. Баланс, поле уровня,
 ///   штампы, штрихкод и загрузчики экран пишет в карту при каждой смене `loyalty`.
@@ -465,13 +466,15 @@ public final class PersonalizationAccountScreen: UIView {
 
     // MARK: - Помощники
 
-    /// Инициалы аватара: первые буквы двух первых слов, заглавные («User Name» → «UN», «oleg» → «O»).
-    /// Буква — целый символ (графема), не половина суррогатной пары. Пусто — пустая строка.
+    /// Инициалы аватара: первые буквы двух первых слов, в которых есть буквы, заглавные («User Name» →
+    /// «UN», «oleg» → «O», «+7 Anna (Lee)» → «AL»). Слова без букв пропускаются: у покупателя, вошедшего
+    /// по телефону, имя — телефон, и «+7 (999) 123-45-67» даёт пустой аватар, а не «+(». Буква — целый
+    /// символ (графема), не половина суррогатной пары. Пусто — пустая строка.
     public static func initials(of name: String?) -> String {
         (name ?? "")
             .split(whereSeparator: { $0.isWhitespace })
+            .compactMap { word in word.first(where: \.isLetter).map { String($0).uppercased() } }
             .prefix(2)
-            .compactMap { $0.first.map { String($0).uppercased() } }
             .joined()
     }
 
