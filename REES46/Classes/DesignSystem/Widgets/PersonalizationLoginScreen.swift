@@ -12,7 +12,8 @@ import UIKit
 ///   телефонная клавиатура), кнопка `getCodeText` («Get code») и ссылка `registerText` («Create an
 ///   account») — только с `onRegister`. Пустой телефон — Danger
 ///   «Enter your phone number»; непустой проверяет `validatePhone` хоста, если он есть (текст ошибки или
-///   `nil`). Затем `source.sendCode(phone, .login)`; пока запрос идёт, кнопка в загрузке;
+///   `nil`). Затем `source.sendCode(phone, .login)`; пока запрос идёт, кнопка в загрузке, поле и ссылка
+///   на регистрацию выключены: ответ перевёл бы на шаг кода вход, накрытый регистрацией;
 /// - **код** — `check-rosette`, «We sent an SMS with a confirmation code to {phone}» (номер — как его
 ///   вернул `formatPhone` хоста, без него — как введён), поле кода `codeField`, «Confirm» и повтор через
 ///   30 с. Набран весь код — проверка сразу (`source.checkCode(phone, code, .login, nil)`). `ok` —
@@ -31,7 +32,9 @@ import UIKit
 /// а на каждый показ в лог уходит предупреждение. Ответ источника, пришедший после ухода с экрана или
 /// с шага, не берётся.
 ///
-/// Клавиатура не закрывает поле и кнопку шага: прокрутка отступает на её высоту.
+/// Клавиатура не закрывает поле и кнопку шага: прокрутка отступает на её высоту. Фокус в поле кода (и
+/// клавиатура) — только у показанного экрана; ответ, пришедший посреди перехода, ставит его по концу.
+/// Ответ, пришедший после ухода из окна, экран не берёт вовсе.
 ///
 /// Попапы v3: на каждый показ экран сообщает `sdk.popups.screenOpened(screenName)` (по умолчанию
 /// `login`); `nil` — не сообщает. Инстанс — `shopId` или единственный зарегистрированный, явный — через
@@ -293,6 +296,7 @@ public final class PersonalizationLoginScreen: UIView {
         [phoneField, getCode, registerRow].forEach(phoneStep.addArrangedSubview)
         phoneStep.setCustomSpacing(2 * padding, after: phoneField)
 
+        codeStep.isScreenShown = { [weak self] in self?.reporter.isShowing ?? false }
         codeStep.onChecked = { [weak self] in self?.signedIn() }
         codeStep.onFailure = { [weak self] message in self?.failed(message) }
 
@@ -333,6 +337,8 @@ public final class PersonalizationLoginScreen: UIView {
         getCode.isActive = source != nil
         phoneField.isEnabled = !isSending
         registerRow.isHidden = onRegister == nil
+        registerLink.isEnabled = !isSending
+        registerLink.alpha = isSending ? PersonalizationOpacity.disabled : 1
         codeStep.render()
     }
 
@@ -354,6 +360,7 @@ public final class PersonalizationLoginScreen: UIView {
     }
 
     @objc private func registerTapped() {
+        guard !isSending else { return }
         onRegister?()
     }
 
@@ -430,5 +437,6 @@ public final class PersonalizationLoginScreen: UIView {
         if source == nil {
             SdkLogger.area(.ui, .warning, "Login screen: no source of codes, the button stays off", shopId: sdk?.shopId ?? shopId)
         }
+        codeStep.screenShown()
     }
 }

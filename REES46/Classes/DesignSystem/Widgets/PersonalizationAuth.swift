@@ -493,6 +493,9 @@ final class AuthScreenBody: UIView {
 /// запускает отсчёт заново; пока он идёт, код не проверяется: новый код стёр бы проверяемый.
 /// `wrongCode` в ответ на повтор — ошибка без сообщения; ответ повтора, пришедший к проверке или
 /// после `ok`, ничего на шаге не меняет.
+///
+/// Фокус и клавиатура — только у показанного экрана (`isScreenShown`, тот же признак, что у кода
+/// экрана): ответ, пришедший к непоказанному, ставит фокус при показе (`screenShown()`).
 final class AuthCodeStep: UIView {
 
     /// Высота строки повтора — из макета.
@@ -526,6 +529,9 @@ final class AuthCodeStep: UIView {
         didSet { render() }
     }
 
+    /// Показан ли экран: в окне и не посреди перехода, как для кода экрана.
+    var isScreenShown: () -> Bool = { true }
+
     /// Код верный.
     var onChecked: (() -> Void)?
     /// Отправить или проверить не удалось: сообщение хоста или `nil`.
@@ -546,6 +552,8 @@ final class AuthCodeStep: UIView {
     private var seq = 0
     private var stopTicking: (() -> Void)?
     private let resendRow = UIView()
+    /// Фокус полю нужен, но экран не показан: поставить при показе.
+    private var focusOnShow = false
 
     init(codeField: PersonalizationCodeField) {
         self.codeField = codeField
@@ -635,7 +643,7 @@ final class AuthCodeStep: UIView {
         resendAt = clock.now().addingTimeInterval(TimeInterval(AuthScreenParts.resendDelay))
         startTicking()
         render()
-        codeField.becomeFirstResponder()
+        focusField()
     }
 
     /// Шаг закрыт: ответы, что ещё в пути, не нужны; отсчёт стоит.
@@ -643,6 +651,7 @@ final class AuthCodeStep: UIView {
         seq += 1
         isChecking = false
         isResending = false
+        focusOnShow = false
         stopTicking?()
         stopTicking = nil
         resendAt = nil
@@ -663,6 +672,22 @@ final class AuthCodeStep: UIView {
     var secondsLeft: Int {
         guard let resendAt else { return 0 }
         return max(0, Int(resendAt.timeIntervalSince(clock.now()).rounded(.up)))
+    }
+
+    /// Экран показан: фокус, отложенный, пока его не было видно, — в поле.
+    func screenShown() {
+        render()
+        if focusOnShow { focusField() }
+    }
+
+    /// Фокус и клавиатура — у показанного экрана; у непоказанного — при показе.
+    private func focusField() {
+        guard isScreenShown() else {
+            focusOnShow = true
+            return
+        }
+        focusOnShow = false
+        codeField.becomeFirstResponder()
     }
 
     private func startTicking() {
@@ -744,6 +769,7 @@ final class AuthCodeStep: UIView {
         case .ok:
             // Шаг остановлен: отсчёт стоит, фокуса и клавиатуры нет.
             isDone = true
+            focusOnShow = false
             stopTicking?()
             stopTicking = nil
             codeField.resignFirstResponder()
@@ -752,12 +778,12 @@ final class AuthCodeStep: UIView {
         case .wrongCode:
             codeField.danger = true
             render()
-            codeField.becomeFirstResponder()
+            focusField()
         case .error(let message):
             codeField.clear()
             render()
             onFailure?(message)
-            codeField.becomeFirstResponder()
+            focusField()
         }
     }
 
@@ -789,7 +815,7 @@ final class AuthCodeStep: UIView {
             resendAt = clock.now().addingTimeInterval(TimeInterval(AuthScreenParts.resendDelay))
             startTicking()
             render()
-            codeField.becomeFirstResponder()
+            focusField()
         case .wrongCode:
             // Отправке неверного кода не бывает: это ошибка без сообщения.
             render()

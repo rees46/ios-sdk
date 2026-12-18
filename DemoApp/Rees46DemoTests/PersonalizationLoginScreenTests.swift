@@ -576,6 +576,44 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(signedIn, ["+7 900 123-45-67"], "one sign-in")
     }
 
+    // MARK: - A screen that is not shown
+
+    func testCreateAnAccountWaitsForTheSend() {
+        var registers = 0
+        screen.onRegister = { registers += 1 }
+        open()
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        tapGetCode()
+        waitForSend()
+        XCTAssertFalse(screen.registerLink.isEnabled, "the answer would turn a login under the registration to the code step")
+        XCTAssertLessThan(screen.registerLink.alpha, 1)
+        screen.registerLink.sendActions(for: .touchUpInside)
+        XCTAssertEqual(registers, 0)
+
+        source.answerSend(.error(nil))
+        XCTAssertTrue(spin(until: { !self.screen.isSending }))
+        XCTAssertTrue(screen.registerLink.isEnabled)
+        XCTAssertEqual(screen.registerLink.alpha, 1)
+        screen.registerLink.sendActions(for: .touchUpInside)
+        XCTAssertEqual(registers, 1)
+    }
+
+    func testTheCodeFieldTakesTheFocusOnlyOnAShownScreen() {
+        showInAKeyWindow()
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        open()
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        tapGetCode()
+        waitForSend()
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .code }))
+        XCTAssertFalse(screen.codeField.isFirstResponder, "no keyboard over what covers the screen")
+
+        transition.finish()
+        XCTAssertTrue(screen.codeField.isFirstResponder, "the focus comes with the show")
+    }
+
     // MARK: - Late answers
 
     func testASendAnswerAfterLeavingTheScreenIsDropped() {

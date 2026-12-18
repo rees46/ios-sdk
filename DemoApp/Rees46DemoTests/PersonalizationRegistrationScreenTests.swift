@@ -282,6 +282,23 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertEqual(registered, [anna])
     }
 
+    func testTheCodeFieldTakesTheFocusOnlyOnAShownScreen() {
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        let transition = FakeTransition()
+        screen.shows.transition = { _ in transition }
+        open()
+        fill()
+        tapSignUp()
+        waitForSend()
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .code }))
+        XCTAssertFalse(screen.codeField.isFirstResponder, "no keyboard over what covers the screen")
+
+        transition.finish()
+        XCTAssertTrue(screen.codeField.isFirstResponder, "the focus comes with the show")
+    }
+
     func testContinueAndTheBackAfterItGiveTheFormOnce() throws {
         toSuccess()
         let button = try XCTUnwrap(KitTest.visible(PersonalizationButton.self, in: screen.successState).first)

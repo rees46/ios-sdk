@@ -34,7 +34,8 @@ import UIKit
 /// Коды, проверка и сохранение покупателя — у хоста (`source`); кит секрета не держит, сервер сам не
 /// зовёт и ничего не хранит. Без источника поля есть, кнопка выключена, а на каждый показ в лог уходит
 /// предупреждение. Ответ, пришедший после ухода с экрана или с шага, не берётся. Тост ошибки хоста,
-/// клавиатура, `screenName` (по умолчанию `registration`), инстанс и показы — как у экрана входа.
+/// клавиатура и фокус только у показанного экрана, `screenName` (по умолчанию `registration`), инстанс и
+/// показы — как у экрана входа.
 public final class PersonalizationRegistrationScreen: UIView {
 
     /// Шаг экрана.
@@ -339,6 +340,7 @@ public final class PersonalizationRegistrationScreen: UIView {
         [nameField, phoneField, emailField, consentCheckbox, newsletterCheckbox, signUp].forEach(formStep.addArrangedSubview)
         formStep.setCustomSpacing(2 * padding, after: newsletterCheckbox)
 
+        codeStep.isScreenShown = { [weak self] in self?.reporter.isShowing ?? false }
         codeStep.onChecked = { [weak self] in self?.registered() }
         codeStep.onFailure = { [weak self] message in self?.failed(message) }
         successState.iconTint = PersonalizationColor.brandPrimary
@@ -546,5 +548,6 @@ public final class PersonalizationRegistrationScreen: UIView {
         if source == nil {
             SdkLogger.area(.ui, .warning, "Registration screen: no source of codes, the button stays off", shopId: sdk?.shopId ?? shopId)
         }
+        codeStep.screenShown()
     }
 }
