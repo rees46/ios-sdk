@@ -18,26 +18,18 @@ public struct PersonalizationRegistrationForm: Equatable, Sendable {
     }
 }
 
-/// Зачем экран просит код: вход или регистрация. Регистрация несёт форму: хост может завести
-/// покупателя до того, как ответить на `checkCode`, а экран скажет «You are registered» уже после.
+/// Зачем экран просит код: вход или регистрация. Форма регистрации приходит в `checkCode` отдельно.
 public enum PersonalizationAuthPurpose: Equatable, Sendable {
     case login
-    case registration(PersonalizationRegistrationForm)
+    case registration
 }
 
-/// Ответ хоста на `sendCode`.
-public enum PersonalizationAuthSendResult: Equatable, Sendable {
+/// Ответ хоста на `sendCode` и `checkCode`.
+public enum PersonalizationAuthResult: Equatable, Sendable {
     case ok
-    /// Код не отправлен; сообщение для покупателя или `nil` — текст экрана по умолчанию.
-    case error(String?)
-}
-
-/// Ответ хоста на `checkCode`.
-public enum PersonalizationAuthCheckResult: Equatable, Sendable {
-    case ok
-    /// Код неверный: ошибка поля кода.
+    /// Код неверный: ошибка поля кода. Ответ `sendCode` `wrongCode` экран считает ошибкой (`error(nil)`).
     case wrongCode
-    /// Проверить не удалось; сообщение для покупателя или `nil` — текст экрана по умолчанию.
+    /// Не вышло; сообщение для покупателя или `nil` — текст экрана по умолчанию.
     case error(String?)
 }
 
@@ -50,11 +42,13 @@ public enum PersonalizationAuthCheckResult: Equatable, Sendable {
 /// источник сильной ссылкой.
 public protocol PersonalizationAuthSource {
 
-    /// Отправить код на `phone` — номер, как его ввёл покупатель (без пробелов по краям).
-    func sendCode(phone: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthSendResult
+    /// Отправить код на `phone` — номер, как его ввёл покупатель (без пробелов по краям). Так же —
+    /// повтор кода с шага кода.
+    func sendCode(phone: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthResult
 
-    /// Проверить код, набранный целиком.
-    func checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthCheckResult
+    /// Проверить код, набранный целиком. `form` — форма регистрации (`purpose` `.registration`), у входа
+    /// `nil`: хост может завести покупателя до ответа `ok`, а экран скажет «You are registered» уже после.
+    func checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose, form: PersonalizationRegistrationForm?) async -> PersonalizationAuthResult
 }
 
 // MARK: - Общее экранов входа и регистрации
@@ -97,10 +91,10 @@ enum AuthScreenParts {
         text.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil
     }
 
-    /// Поле — первая строка ошибки: Danger и сообщение; без ошибки — подсказка хоста или ничего.
-    static func show(_ error: String?, in field: PersonalizationInputField, hint: String? = nil) {
+    /// Ошибка поля: Danger и сообщение; без ошибки — ничего.
+    static func show(_ error: String?, in field: PersonalizationInputField) {
         field.danger = error != nil
-        field.message = error ?? hint
+        field.message = error
     }
 }
 
@@ -253,9 +247,10 @@ final class AuthSubmitButton: UIView {
     }
 }
 
-/// Тело экранов входа и регистрации: заголовок страницы — первая строка прокрутки, под ним шаг.
-/// Клавиатура не закрывает активное поле и кнопку шага: прокрутка отступает на высоту клавиатуры
-/// и доводит их до видимой части. Тосты — у верхнего края: внизу клавиатура.
+/// Тело экранов входа и регистрации: заголовок страницы — первая строка прокрутки, под ним шаг, под
+/// шагом — подпись хоста (`noteText`). Клавиатура не закрывает активное поле и кнопку шага: прокрутка
+/// отступает на высоту клавиатуры и доводит их до видимой части. Тосты — у верхнего края: внизу
+/// клавиатура.
 final class AuthScreenBody: UIView {
 
     let title = PersonalizationPageTitle()
@@ -263,6 +258,15 @@ final class AuthScreenBody: UIView {
     /// Содержимое прокрутки: заголовок и шаги.
     let page = UIView()
     let toastHost = UIView()
+    /// Подпись хоста под шагом: SM/Default 14/20 Text/Hint по центру, поля 16 по бокам и снизу; от шага —
+    /// его нижнее поле 16.
+    let noteLabel = UILabel()
+    let noteRow = UIView()
+
+    /// Подпись хоста под шагом; `nil` и пустая — без неё.
+    var noteText: String? {
+        didSet { layoutShownStep() }
+    }
 
     /// Что держать над клавиатурой: активное поле и кнопку шага.
     var focusViews: () -> [UIView] = { [] }
@@ -280,6 +284,8 @@ final class AuthScreenBody: UIView {
     private var fillsHeight: NSLayoutConstraint?
     private var steps: [UIView] = []
     private var stepBottom: [NSLayoutConstraint] = []
+    /// Показанный шаг, растянут ли он и есть ли под ним подпись.
+    private var shown: (step: UIView, fills: Bool, note: Bool)?
 
     init() {
         super.init(frame: .zero)
@@ -302,6 +308,13 @@ final class AuthScreenBody: UIView {
         toastHost.isUserInteractionEnabled = false
         toastHost.translatesAutoresizingMaskIntoConstraints = false
         addSubview(toastHost)
+
+        noteLabel.numberOfLines = 0
+        noteLabel.translatesAutoresizingMaskIntoConstraints = false
+        noteRow.addSubview(noteLabel)
+        noteRow.isHidden = true
+        noteRow.translatesAutoresizingMaskIntoConstraints = false
+        stepsBox.addSubview(noteRow)
 
         fitsContent = scroll.frameLayoutGuide.heightAnchor.constraint(equalTo: scroll.contentLayoutGuide.heightAnchor)
         // Страница не ниже видимой части: шаг «успех» стоит посередине.
@@ -332,7 +345,14 @@ final class AuthScreenBody: UIView {
             stepsBox.topAnchor.constraint(equalTo: titleRow.bottomAnchor),
             stepsBox.leadingAnchor.constraint(equalTo: page.leadingAnchor),
             stepsBox.trailingAnchor.constraint(equalTo: page.trailingAnchor),
-            stepsBox.bottomAnchor.constraint(equalTo: page.bottomAnchor)
+            stepsBox.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+
+            noteRow.leadingAnchor.constraint(equalTo: stepsBox.leadingAnchor),
+            noteRow.trailingAnchor.constraint(equalTo: stepsBox.trailingAnchor),
+            noteLabel.topAnchor.constraint(equalTo: noteRow.topAnchor),
+            noteLabel.bottomAnchor.constraint(equalTo: noteRow.bottomAnchor, constant: -padding),
+            noteLabel.leadingAnchor.constraint(equalTo: noteRow.leadingAnchor, constant: padding),
+            noteLabel.trailingAnchor.constraint(equalTo: noteRow.trailingAnchor, constant: -padding)
         ])
 
         let center = NotificationCenter.default
@@ -363,17 +383,34 @@ final class AuthScreenBody: UIView {
     }
 
     /// Показать шаг, прочие скрыть; прокрутка — к началу. `fills` — шаг растягивается на остаток
-    /// видимой высоты (успех посередине), иначе он своей высоты, сверху.
-    func show(_ step: UIView, fills: Bool = false) {
+    /// видимой высоты (успех посередине), иначе он своей высоты, сверху. `note` — есть ли под шагом
+    /// подпись хоста.
+    func show(_ step: UIView, fills: Bool = false, note: Bool = true) {
         for view in steps { view.isHidden = view !== step }
-        // Скрытые шаги в высоте не участвуют: низ держит только видимый.
-        NSLayoutConstraint.deactivate(stepBottom)
-        let bottom = step.bottomAnchor.constraint(equalTo: stepsBox.bottomAnchor)
-        // Без растяжения — слабее всего: высоту шага задаёт его содержимое.
-        bottom.priority = fills ? .required : UILayoutPriority(1)
-        stepBottom = [step.bottomAnchor.constraint(lessThanOrEqualTo: stepsBox.bottomAnchor), bottom]
-        NSLayoutConstraint.activate(stepBottom)
+        shown = (step, fills, note)
+        layoutShownStep()
         scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: -scroll.adjustedContentInset.top), animated: false)
+    }
+
+    /// Подпись под показанным шагом, низ — по шагу или по подписи.
+    private func layoutShownStep() {
+        let text = noteText ?? ""
+        noteLabel.attributedText = PersonalizationTypography.smDefault.attributed(text, color: PersonalizationColor.textHint, alignment: .center)
+        guard let shown else { return }
+        let hasNote = shown.note && !text.isEmpty
+        noteRow.isHidden = !hasNote
+        // Скрытые шаги в высоте не участвуют: низ держит только видимый — или подпись под ним.
+        NSLayoutConstraint.deactivate(stepBottom)
+        let last = hasNote ? noteRow : shown.step
+        let bottom = last.bottomAnchor.constraint(equalTo: stepsBox.bottomAnchor)
+        // Без растяжения — слабее всего: высоту шага задаёт его содержимое.
+        bottom.priority = shown.fills ? .required : UILayoutPriority(1)
+        stepBottom = [
+            noteRow.topAnchor.constraint(equalTo: shown.step.bottomAnchor),
+            last.bottomAnchor.constraint(lessThanOrEqualTo: stepsBox.bottomAnchor),
+            bottom
+        ]
+        NSLayoutConstraint.activate(stepBottom)
     }
 
     func showToast(_ text: String) {
@@ -443,21 +480,27 @@ final class AuthScreenBody: UIView {
 /// Шаг «код» экранов входа и регистрации: иконка `check-rosette`, текст с номером, поле кода, кнопка
 /// подтверждения и повтор отправки через 30 с.
 ///
-/// Макет «PersonalAccount / Registration» (678:20330): поля 16, иконка 80 по центру, затем через 16
-/// текст LG/Default Text/Secondary по центру, поле кода, «Confirm» LG primary во всю ширину и строка
-/// повтора — LG/Default Text/Hint по центру или ghost-кнопка MD.
+/// Макет «PersonalAccount / Registration» (678:20330), «Code fill» (679:23558), «Code error»
+/// (678:20547): поля 16; иконка 80 Brand/Primary по центру, 16 от верха; через 16 текст LG/Default
+/// 18/28 Text/Secondary по центру; через 16 поле кода (ошибка — в 16 под ячейками); через 16
+/// «Confirm» LG primary 48 во всю ширину; через 16 строка повтора высотой 28 по центру: отсчёт
+/// LG/Default Text/Hint, после него — ссылка кита (Text/Link, по умолчанию Brand/Primary).
 ///
 /// Набран весь код — проверка сразу; «Confirm» активна, когда код набран. Пока идёт проверка,
 /// кнопка в загрузке, поле выключено. `wrongCode` — ошибка поля; `error` — `onFailure` с сообщением
-/// и пустое поле; `ok` — `onChecked`. Повтор зовёт `sendCode` и запускает отсчёт заново.
+/// и пустое поле; `ok` — `onChecked`. Повтор зовёт `sendCode` и запускает отсчёт заново; `wrongCode`
+/// в ответ на повтор — ошибка без сообщения.
 final class AuthCodeStep: UIView {
+
+    /// Высота строки повтора — из макета.
+    static let resendRowHeight: CGFloat = 28
 
     let codeField: PersonalizationCodeField
     let icon = UIImageView()
     let messageLabel = UILabel()
     let confirm = AuthSubmitButton()
     let timerLabel = UILabel()
-    let resendButton = PersonalizationButton(size: .md, view: .ghost)
+    let resendLink = PersonalizationLink()
     let clock = AuthClock()
 
     var source: PersonalizationAuthSource? {
@@ -488,6 +531,8 @@ final class AuthCodeStep: UIView {
     private(set) var phone: String?
     private(set) var shownPhone: String?
     private(set) var purpose: PersonalizationAuthPurpose = .login
+    /// Форма регистрации для `checkCode`; у входа `nil`.
+    private(set) var form: PersonalizationRegistrationForm?
     private(set) var isChecking = false
     private(set) var isResending = false
     /// Код принят: шаг больше ничего не шлёт.
@@ -505,7 +550,7 @@ final class AuthCodeStep: UIView {
         let padding = PersonalizationSpacing.xl  // 16
 
         icon.image = PersonalizationIcons.checkRosette
-        icon.tintColor = PersonalizationColor.neutralSubtle
+        icon.tintColor = PersonalizationColor.brandPrimary
         icon.contentMode = .scaleAspectFit
         icon.isAccessibilityElement = false
         let iconRow = UIView()
@@ -517,10 +562,11 @@ final class AuthCodeStep: UIView {
         codeField.onComplete = { [weak self] _ in self?.check() }
         codeField.onChange = { [weak self] _ in self?.render() }
         confirm.button.addTarget(self, action: #selector(confirmTapped), for: .touchUpInside)
-        resendButton.addTarget(self, action: #selector(resendTapped), for: .touchUpInside)
+        resendLink.addTarget(self, action: #selector(resendTapped), for: .touchUpInside)
 
+        // Строка 28: отсчёт или ссылка, обе по центру. Длинный отсчёт хоста переносится и строку растит.
         timerLabel.numberOfLines = 0
-        for view in [timerLabel, resendButton] {
+        for view in [timerLabel, resendLink] {
             view.translatesAutoresizingMaskIntoConstraints = false
             resendRow.addSubview(view)
         }
@@ -534,6 +580,8 @@ final class AuthCodeStep: UIView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
 
+        let rowHeight = resendRow.heightAnchor.constraint(equalToConstant: Self.resendRowHeight)
+        rowHeight.priority = .defaultLow
         NSLayoutConstraint.activate([
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -544,17 +592,21 @@ final class AuthCodeStep: UIView {
             icon.centerXAnchor.constraint(equalTo: iconRow.centerXAnchor),
             icon.widthAnchor.constraint(equalToConstant: 80),
             icon.heightAnchor.constraint(equalToConstant: 80),
-            timerLabel.topAnchor.constraint(equalTo: resendRow.topAnchor),
+            resendRow.heightAnchor.constraint(greaterThanOrEqualToConstant: Self.resendRowHeight),
+            rowHeight,
+            timerLabel.centerYAnchor.constraint(equalTo: resendRow.centerYAnchor),
             timerLabel.leadingAnchor.constraint(equalTo: resendRow.leadingAnchor),
             timerLabel.trailingAnchor.constraint(equalTo: resendRow.trailingAnchor),
-            resendButton.topAnchor.constraint(equalTo: resendRow.topAnchor),
-            resendButton.centerXAnchor.constraint(equalTo: resendRow.centerXAnchor),
-            resendButton.leadingAnchor.constraint(greaterThanOrEqualTo: resendRow.leadingAnchor),
-            resendButton.trailingAnchor.constraint(lessThanOrEqualTo: resendRow.trailingAnchor)
+            resendLink.centerYAnchor.constraint(equalTo: resendRow.centerYAnchor),
+            resendLink.centerXAnchor.constraint(equalTo: resendRow.centerXAnchor),
+            resendLink.leadingAnchor.constraint(greaterThanOrEqualTo: resendRow.leadingAnchor),
+            resendLink.trailingAnchor.constraint(lessThanOrEqualTo: resendRow.trailingAnchor)
         ])
-        // Высота строки — по видимой части: подпись отсчёта или кнопка; скрытая высоту не держит.
-        timerBottom = timerLabel.bottomAnchor.constraint(equalTo: resendRow.bottomAnchor)
-        resendBottom = resendButton.bottomAnchor.constraint(equalTo: resendRow.bottomAnchor)
+        // Высоту строки держит только видимый отсчёт; скрытый её не растит.
+        timerFits = [
+            timerLabel.topAnchor.constraint(greaterThanOrEqualTo: resendRow.topAnchor),
+            timerLabel.bottomAnchor.constraint(lessThanOrEqualTo: resendRow.bottomAnchor)
+        ]
         render()
     }
 
@@ -564,15 +616,16 @@ final class AuthCodeStep: UIView {
         stopTicking?()
     }
 
-    private var timerBottom: NSLayoutConstraint?
-    private var resendBottom: NSLayoutConstraint?
+    private var timerFits: [NSLayoutConstraint] = []
 
-    /// Код отправлен: шаг для `phone`, отсчёт с 30 с, поле пустое и в фокусе.
-    func start(phone: String, shownPhone: String, purpose: PersonalizationAuthPurpose) {
+    /// Код отправлен: шаг для `phone`, отсчёт с 30 с, поле пустое и в фокусе. `form` — форма
+    /// регистрации для `checkCode`, у входа `nil`.
+    func start(phone: String, shownPhone: String, purpose: PersonalizationAuthPurpose, form: PersonalizationRegistrationForm? = nil) {
         stop()
         self.phone = phone
         self.shownPhone = shownPhone
         self.purpose = purpose
+        self.form = form
         isDone = false
         codeField.clear()
         codeField.isEnabled = true
@@ -646,14 +699,18 @@ final class AuthCodeStep: UIView {
         let left = secondsLeft
         let waiting = left > 0
         timerLabel.isHidden = !waiting
-        resendButton.isHidden = waiting
+        resendLink.isHidden = waiting
         timerLabel.attributedText = PersonalizationTypography.lgDefault.attributed(
             resendTimerText(left), color: PersonalizationColor.textHint, alignment: .center
         )
-        resendButton.text = resendText
-        resendButton.isEnabled = source != nil && !busy && !isDone
-        timerBottom?.isActive = waiting
-        resendBottom?.isActive = !waiting
+        resendLink.text = resendText
+        resendLink.isEnabled = source != nil && !busy && !isDone
+        resendLink.alpha = resendLink.isEnabled ? 1 : PersonalizationOpacity.disabled
+        // Для VoiceOver ссылка — кнопка с подписью.
+        resendLink.isAccessibilityElement = true
+        resendLink.accessibilityLabel = resendText
+        resendLink.accessibilityTraits = resendLink.isEnabled ? .button : [.button, .notEnabled]
+        if waiting { NSLayoutConstraint.activate(timerFits) } else { NSLayoutConstraint.deactivate(timerFits) }
     }
 
     @objc private func confirmTapped() {
@@ -665,16 +722,17 @@ final class AuthCodeStep: UIView {
         guard let source, let phone, codeField.isComplete, !isChecking, !isDone else { return }
         let code = codeField.code
         let purpose = self.purpose
+        let form = self.form
         isChecking = true
         render()
         let current = seq
         _Concurrency.Task { @MainActor [weak self] in
-            let result = await source.checkCode(phone: phone, code: code, purpose: purpose)
+            let result = await source.checkCode(phone: phone, code: code, purpose: purpose, form: form)
             self?.checked(result, seq: current)
         }
     }
 
-    private func checked(_ result: PersonalizationAuthCheckResult, seq current: Int) {
+    private func checked(_ result: PersonalizationAuthResult, seq current: Int) {
         guard current == seq, isChecking else { return }
         isChecking = false
         switch result {
@@ -713,7 +771,7 @@ final class AuthCodeStep: UIView {
         }
     }
 
-    private func resent(_ result: PersonalizationAuthSendResult, seq current: Int) {
+    private func resent(_ result: PersonalizationAuthResult, seq current: Int) {
         guard current == seq, isResending else { return }
         isResending = false
         switch result {
@@ -723,6 +781,10 @@ final class AuthCodeStep: UIView {
             startTicking()
             render()
             codeField.becomeFirstResponder()
+        case .wrongCode:
+            // Отправке неверного кода не бывает: это ошибка без сообщения.
+            render()
+            onFailure?(nil)
         case .error(let message):
             render()
             onFailure?(message)

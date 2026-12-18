@@ -9,8 +9,8 @@ final class ShopAuthStub: PersonalizationAuthSource {
 
     static let wrongCode = "000000"
 
-    /// The hint the demo puts under the phone field.
-    static let hint = "Demo: no SMS is sent. Any code signs you in, 000000 is a wrong code."
+    /// The note the demo puts under the screens' steps (`noteText`), the same on the four platforms.
+    static let note = "Demo: no SMS is sent. Any 6 digits sign you in; 000000 is a wrong code."
 
     private let delay: UInt64
 
@@ -18,12 +18,12 @@ final class ShopAuthStub: PersonalizationAuthSource {
         self.delay = UInt64(max(0, delay) * 1_000_000_000)
     }
 
-    func sendCode(phone: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthSendResult {
+    func sendCode(phone: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthResult {
         await pause()
         return .ok
     }
 
-    func checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthCheckResult {
+    func checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose, form: PersonalizationRegistrationForm?) async -> PersonalizationAuthResult {
         await pause()
         return code == Self.wrongCode ? .wrongCode : .ok
     }

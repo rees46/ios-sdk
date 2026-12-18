@@ -31,14 +31,16 @@ final class ShopAuthTests: XCTestCase {
         let stub = ShopAuthStub(delay: 0)
         let sent = await stub.sendCode(phone: "+7 900 123-45-67", purpose: .login)
         XCTAssertEqual(sent, .ok)
-        let registration = await stub.sendCode(phone: "+7", purpose: .registration(.init(name: "Anna", phone: "+7")))
+        let registration = await stub.sendCode(phone: "+7", purpose: .registration)
         XCTAssertEqual(registration, .ok)
-        let wrong = await stub.checkCode(phone: "+7", code: "000000", purpose: .login)
+        let wrong = await stub.checkCode(phone: "+7", code: "000000", purpose: .login, form: nil)
         XCTAssertEqual(wrong, .wrongCode)
-        let right = await stub.checkCode(phone: "+7", code: "123456", purpose: .login)
+        let right = await stub.checkCode(phone: "+7", code: "123456", purpose: .login, form: nil)
         XCTAssertEqual(right, .ok)
+        let registered = await stub.checkCode(phone: "+7", code: "123456", purpose: .registration, form: .init(name: "Anna", phone: "+7"))
+        XCTAssertEqual(registered, .ok)
         XCTAssertEqual(ShopAuthStub.wrongCode, "000000")
-        XCTAssertTrue(ShopAuthStub.hint.contains("000000"), "the hint tells the wrong code")
+        XCTAssertEqual(ShopAuthStub.note, "Demo: no SMS is sent. Any 6 digits sign you in; 000000 is a wrong code.", "the note of the four demos")
     }
 
     func testTheStubTakesItsTime() async {

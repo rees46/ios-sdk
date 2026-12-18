@@ -419,7 +419,7 @@ enum KitOrderExhibits {
 }
 
 /// The login and the registration of the kit with the demo shop's stub of codes: no SMS goes out, any
-/// code but 000000 signs in; the hint under the phone field says so. The ends of the flows show a toast.
+/// code but 000000 signs in; the note under the steps says so. The ends of the flows show a toast.
 enum KitAuthExhibits {
 
     static func all() -> [ShowcaseViewController.Exhibit] {
@@ -437,7 +437,7 @@ enum KitAuthExhibits {
         screen.isScrollEnabled = false
         screen.source = ShopAuthStub()
         screen.formatPhone = ShopPhone.format
-        screen.phoneMessageText = ShopAuthStub.hint
+        screen.noteText = ShopAuthStub.note
         screen.onBack = { toast("Back") }
         screen.onRegister = { toast(PersonalizationLoginScreen.defaultRegisterText) }
         screen.onSignedIn = { phone in toast("Signed in: \(ShopPhone.format(phone))") }
@@ -450,7 +450,7 @@ enum KitAuthExhibits {
         screen.isScrollEnabled = false
         screen.source = ShopAuthStub()
         screen.formatPhone = ShopPhone.format
-        screen.phoneMessageText = ShopAuthStub.hint
+        screen.noteText = ShopAuthStub.note
         screen.onBack = { toast("Back") }
         screen.onRegistered = { form in toast("Registered: \(form.name)\(form.newsletter ? ", with the news" : "")") }
         return screen

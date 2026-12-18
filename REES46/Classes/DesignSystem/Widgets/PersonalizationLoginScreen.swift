@@ -9,15 +9,18 @@ import UIKit
 ///
 /// Шаги:
 /// - **телефон** — заголовок `titleText` («Log in»), поле `phoneField` (LG, подпись `phoneLabelText`,
-///   телефонная клавиатура; подсказка под ним — `phoneMessageText`), кнопка `getCodeText` («Get code»)
-///   и ссылка `registerText` («Create an account») — только с `onRegister`. Пустой телефон — Danger
+///   телефонная клавиатура), кнопка `getCodeText` («Get code») и ссылка `registerText` («Create an
+///   account») — только с `onRegister`. Пустой телефон — Danger
 ///   «Enter your phone number»; непустой проверяет `validatePhone` хоста, если он есть (текст ошибки или
 ///   `nil`). Затем `source.sendCode(phone, .login)`; пока запрос идёт, кнопка в загрузке;
 /// - **код** — `check-rosette`, «We sent an SMS with a confirmation code to {phone}» (номер — как его
 ///   вернул `formatPhone` хоста, без него — как введён), поле кода `codeField`, «Confirm» и повтор через
-///   30 с. Набран весь код — проверка сразу (`source.checkCode`). `ok` — `onSignedIn(phone)`, экрана
-///   успеха у входа нет; `wrongCode` — ошибка поля; `error` — тост с сообщением хоста (или
-///   `errorText`), `onError` и пустое поле.
+///   30 с. Набран весь код — проверка сразу (`source.checkCode(phone, code, .login, nil)`). `ok` —
+///   `onSignedIn(phone)`, экрана успеха у входа нет; `wrongCode` — ошибка поля; `error` — тост с
+///   сообщением хоста (или `errorText`), `onError` и пустое поле. `wrongCode` в ответ на `sendCode` —
+///   ошибка без сообщения.
+///
+/// Под шагом — подпись хоста `noteText` мелким текстом по центру (условия, подсказка); `nil` — без неё.
 ///
 /// Стрелка «назад» на шаге кода возвращает к телефону; на шаге телефона она есть только с `onBack`.
 /// Системный свайп «назад» — навигация хоста: кит его не перехватывает; вернуть шаг вместо закрытия
@@ -119,9 +122,10 @@ public final class PersonalizationLoginScreen: UIView {
         didSet { phoneLabelText = OrderScreenParts.text(phoneLabelText, or: Self.defaultPhoneLabelText); applyTexts() }
     }
 
-    /// Подсказка под полем телефона; `nil` — без неё. Ошибка поля её заменяет, пока видна.
-    public var phoneMessageText: String? {
-        didSet { applyPhoneMessage() }
+    /// Подпись хоста мелким текстом по центру под шагом телефона и под шагом кода (условия,
+    /// подсказка); `nil` и пустая — без неё.
+    public var noteText: String? {
+        didSet { body.noteText = noteText }
     }
 
     public var getCodeText: String? = PersonalizationLoginScreen.defaultGetCodeText {
@@ -320,7 +324,7 @@ public final class PersonalizationLoginScreen: UIView {
     }
 
     private func applyPhoneMessage() {
-        AuthScreenParts.show(phoneError, in: phoneField, hint: phoneMessageText)
+        AuthScreenParts.show(phoneError, in: phoneField)
     }
 
     private func render() {
@@ -373,7 +377,7 @@ public final class PersonalizationLoginScreen: UIView {
         }
     }
 
-    private func sent(_ result: PersonalizationAuthSendResult, phone: String, seq current: Int) {
+    private func sent(_ result: PersonalizationAuthResult, phone: String, seq current: Int) {
         guard current == seq, isSending else { return }
         isSending = false
         switch result {
@@ -382,6 +386,10 @@ public final class PersonalizationLoginScreen: UIView {
             body.show(codeStep)
             codeStep.start(phone: phone, shownPhone: formatPhone?(phone) ?? phone, purpose: .login)
             render()
+        case .wrongCode:
+            // Отправке неверного кода не бывает: это ошибка без сообщения.
+            render()
+            failed(nil)
         case .error(let message):
             render()
             failed(message)

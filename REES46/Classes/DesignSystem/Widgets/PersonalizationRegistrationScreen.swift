@@ -7,25 +7,28 @@ import UIKit
 /// страницы — первая строка прокрутки.
 ///
 /// Шаги:
-/// - **форма** — поля `nameField` «Name», `phoneField` «Phone» (телефонная клавиатура; подсказка под
-///   ним — `phoneMessageText`) и `emailField` «E-mail» (LG, через 16), чекбоксы `consentCheckbox`
+/// - **форма** — заголовок `titleText` («Sign up»), поля `nameField` «Name», `phoneField` «Phone»
+///   (телефонная клавиатура) и `emailField` «E-mail» (LG, через 16), чекбоксы `consentCheckbox`
 ///   «I agree to the processing of personal data» (обязательный) и `newsletterCheckbox` «I want to receive
 ///   news and offers» и кнопка `signUpText` («Sign up»). Без согласия кнопка выключена. Проверка по
 ///   нажатию: пустое имя — «Enter your name»; пустой телефон — «Enter your phone number», непустой —
 ///   `validatePhone` хоста; e-mail необязателен, введённый — вида `x@y.z`, иначе «Enter a valid e-mail».
 ///   Ошибки — под полями (Danger и сообщение), как в «Form error»; правка поля снимает его ошибку.
-///   Затем `source.sendCode(phone, .registration(form))`;
+///   Затем `source.sendCode(phone, .registration)`;
 /// - **код** — как у экрана входа: `check-rosette`, текст с номером (`formatPhone`), `codeField`,
-///   «Confirm», повтор через 30 с; `source.checkCode(phone, code, .registration(form))`;
-/// - **успех** — состояние кита: `check-rosette` (Semantic/Success), `successText` («You are
-///   registered») и кнопка `continueText` («Continue») → `onRegistered(form)`.
+///   «Confirm», повтор через 30 с; `source.checkCode(phone, code, .registration, form)`;
+/// - **успех** — состояние кита: `check-rosette` 80 Brand/Primary, `successText` («You are
+///   registered») и кнопка `continueText` («Continue») → `onRegistered(form)`. В макете «Registration /
+///   Success» (730:12511) только иконка; текст и кнопка — наши: без кнопки с шага не уйти.
 ///
-/// Форма уходит хосту в `purpose` обоих запросов: хост может завести покупателя до ответа `ok` на
-/// `checkCode`. Тексты чекбоксов заменяемые; ссылок чекбокс кита не умеет — текст согласия простой.
+/// Форма уходит хосту четвёртым параметром `checkCode`: хост может завести покупателя до ответа `ok`.
+/// Тексты чекбоксов заменяемые; ссылок чекбокс кита не умеет — текст согласия простой. Под формой и
+/// под шагом кода — подпись хоста `noteText` мелким текстом по центру; на успехе её нет.
 ///
 /// Стрелка «назад» на шаге кода возвращает к форме (введённое остаётся); на форме она есть только с
-/// `onBack`; на шаге успеха её нет — дальше только «Continue». Системный свайп «назад» — навигация хоста:
-/// вернуть шаг вместо закрытия экрана он может через `goBack()`.
+/// `onBack`; на шаге успеха её нет — дальше «Continue». Системный свайп «назад» — навигация хоста: шаг
+/// назад вместо закрытия экрана он делает через `goBack()`; на успехе `goBack()` — то же, что
+/// «Continue»: покупатель уже зарегистрирован, и уход назад не должен его потерять.
 ///
 /// Коды, проверка и сохранение покупателя — у хоста (`source`); кит секрета не держит, сервер сам не
 /// зовёт и ничего не хранит. Без источника поля есть, кнопка выключена, а на каждый показ в лог уходит
@@ -41,7 +44,7 @@ public final class PersonalizationRegistrationScreen: UIView {
     /// Код экрана по умолчанию для попапов v3.
     public static let defaultScreenName = "registration"
 
-    public static let defaultTitleText = "Create an account"
+    public static let defaultTitleText = "Sign up"
     public static let defaultNameLabelText = "Name"
     public static let defaultPhoneLabelText = AuthScreenParts.defaultPhoneLabelText
     public static let defaultEmailLabelText = "E-mail"
@@ -86,7 +89,7 @@ public final class PersonalizationRegistrationScreen: UIView {
     /// заняты экраном.
     public let codeField = PersonalizationCodeField()
 
-    /// Шаг успеха: иконка `check-rosette`, текст и «Continue».
+    /// Шаг успеха: иконка `check-rosette` Brand/Primary, текст и «Continue».
     public let successState = PersonalizationState(icon: PersonalizationIcons.checkRosette, theme: .success)
 
     /// Магазин; `nil` — единственный зарегистрированный. Менять до показа.
@@ -141,9 +144,10 @@ public final class PersonalizationRegistrationScreen: UIView {
         didSet { emailLabelText = OrderScreenParts.text(emailLabelText, or: Self.defaultEmailLabelText); applyTexts() }
     }
 
-    /// Подсказка под полем телефона; `nil` — без неё. Ошибка поля её заменяет, пока видна.
-    public var phoneMessageText: String? {
-        didSet { applyErrors() }
+    /// Подпись хоста мелким текстом по центру под формой и под шагом кода (условия, подсказка); на
+    /// успехе её нет. `nil` и пустая — без неё.
+    public var noteText: String? {
+        didSet { body.noteText = noteText }
     }
 
     public var consentText: String? = PersonalizationRegistrationScreen.defaultConsentText {
@@ -240,9 +244,11 @@ public final class PersonalizationRegistrationScreen: UIView {
         set { body.isScrollEnabled = newValue }
     }
 
-    /// Шаг назад: с кода — к форме (`true`). На форме и на успехе — `false`: решает хост.
+    /// Шаг назад: с кода — к форме (`true`); на успехе — то же, что «Continue»: `onRegistered(form)` и
+    /// `true`, без `onRegistered` — `false`. На форме — `false`: уходить с экрана решает хост.
     @discardableResult
     public func goBack() -> Bool {
+        if step == .success { return continueRegistered() }
         guard step == .code else { return false }
         codeStep.stop()
         codeField.resignFirstResponder()
@@ -331,6 +337,7 @@ public final class PersonalizationRegistrationScreen: UIView {
 
         codeStep.onChecked = { [weak self] in self?.registered() }
         codeStep.onFailure = { [weak self] message in self?.failed(message) }
+        successState.iconTint = PersonalizationColor.brandPrimary
         successState.onAction = { [weak self] in self?.continueTapped() }
 
         body.title.onBack = { [weak self] in self?.backTapped() }
@@ -367,7 +374,7 @@ public final class PersonalizationRegistrationScreen: UIView {
 
     private func applyErrors() {
         AuthScreenParts.show(errors[.name], in: nameField)
-        AuthScreenParts.show(errors[.phone], in: phoneField, hint: phoneMessageText)
+        AuthScreenParts.show(errors[.phone], in: phoneField)
         AuthScreenParts.show(errors[.email], in: emailField)
     }
 
@@ -459,12 +466,12 @@ public final class PersonalizationRegistrationScreen: UIView {
         render()
         let current = seq
         _Concurrency.Task { @MainActor [weak self] in
-            let result = await source.sendCode(phone: form.phone, purpose: .registration(form))
+            let result = await source.sendCode(phone: form.phone, purpose: .registration)
             self?.sent(result, form: form, seq: current)
         }
     }
 
-    private func sent(_ result: PersonalizationAuthSendResult, form: PersonalizationRegistrationForm, seq current: Int) {
+    private func sent(_ result: PersonalizationAuthResult, form: PersonalizationRegistrationForm, seq current: Int) {
         guard current == seq, isSending else { return }
         isSending = false
         switch result {
@@ -472,8 +479,12 @@ public final class PersonalizationRegistrationScreen: UIView {
             self.form = form
             step = .code
             body.show(codeStep)
-            codeStep.start(phone: form.phone, shownPhone: formatPhone?(form.phone) ?? form.phone, purpose: .registration(form))
+            codeStep.start(phone: form.phone, shownPhone: formatPhone?(form.phone) ?? form.phone, purpose: .registration, form: form)
             render()
+        case .wrongCode:
+            // Отправке неверного кода не бывает: это ошибка без сообщения.
+            render()
+            failed(nil)
         case .error(let message):
             render()
             failed(message)
@@ -485,13 +496,20 @@ public final class PersonalizationRegistrationScreen: UIView {
     private func registered() {
         codeField.resignFirstResponder()
         step = .success
-        body.show(successState, fills: true)
+        body.show(successState, fills: true, note: false)
         render()
     }
 
     private func continueTapped() {
-        guard step == .success, let form else { return }
-        onRegistered?(form)
+        continueRegistered()
+    }
+
+    /// «Continue»: форма хосту. `false` — не успех или некому отдать.
+    @discardableResult
+    private func continueRegistered() -> Bool {
+        guard step == .success, let form, let onRegistered else { return false }
+        onRegistered(form)
+        return true
     }
 
     private func failed(_ message: String?) {

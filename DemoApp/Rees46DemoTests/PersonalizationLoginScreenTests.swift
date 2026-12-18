@@ -14,17 +14,19 @@ final class ScriptedAuthSource: PersonalizationAuthSource, @unchecked Sendable {
         let phone: String
         let code: String
         let purpose: PersonalizationAuthPurpose
+        /// The registration's form; `nil` for a login.
+        var form: PersonalizationRegistrationForm?
     }
 
     private(set) var sends: [Send] = []
     private(set) var checks: [Check] = []
-    private var waitingSends: [CheckedContinuation<PersonalizationAuthSendResult, Never>] = []
-    private var waitingChecks: [CheckedContinuation<PersonalizationAuthCheckResult, Never>] = []
+    private var waitingSends: [CheckedContinuation<PersonalizationAuthResult, Never>] = []
+    private var waitingChecks: [CheckedContinuation<PersonalizationAuthResult, Never>] = []
 
     var sendsWaiting: Int { waitingSends.count }
     var checksWaiting: Int { waitingChecks.count }
 
-    func sendCode(phone: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthSendResult {
+    func sendCode(phone: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.main.async {
                 self.sends.append(Send(phone: phone, purpose: purpose))
@@ -33,21 +35,21 @@ final class ScriptedAuthSource: PersonalizationAuthSource, @unchecked Sendable {
         }
     }
 
-    func checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthCheckResult {
+    func checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose, form: PersonalizationRegistrationForm?) async -> PersonalizationAuthResult {
         await withCheckedContinuation { continuation in
             DispatchQueue.main.async {
-                self.checks.append(Check(phone: phone, code: code, purpose: purpose))
+                self.checks.append(Check(phone: phone, code: code, purpose: purpose, form: form))
                 self.waitingChecks.append(continuation)
             }
         }
     }
 
-    func answerSend(_ result: PersonalizationAuthSendResult, file: StaticString = #filePath, line: UInt = #line) {
+    func answerSend(_ result: PersonalizationAuthResult, file: StaticString = #filePath, line: UInt = #line) {
         guard !waitingSends.isEmpty else { return XCTFail("no send waits", file: file, line: line) }
         waitingSends.removeFirst().resume(returning: result)
     }
 
-    func answerCheck(_ result: PersonalizationAuthCheckResult, file: StaticString = #filePath, line: UInt = #line) {
+    func answerCheck(_ result: PersonalizationAuthResult, file: StaticString = #filePath, line: UInt = #line) {
         guard !waitingChecks.isEmpty else { return XCTFail("no check waits", file: file, line: line) }
         waitingChecks.removeFirst().resume(returning: result)
     }
@@ -108,11 +110,12 @@ extension PersonalizationInputField {
     }
 }
 
-/// The login screen over a scripted source of the host: the phone's checks and the hint, "Get code"
-/// with the trimmed phone and its loading, the code step's text, the check of a full code and its three
-/// answers, "Confirm", the countdown and the resend, the answers that come after leaving the screen
-/// or the step, the back arrow and `goBack()`, no source, the host's texts, the layout, the keyboard
-/// and the screen's code for popups v3. Nothing reaches a server: the answers come from the test.
+/// The login screen over a scripted source of the host: the phone's checks, the host's note under the
+/// steps, "Get code" with the trimmed phone and its loading, a send answered with a wrong code, the
+/// code step's text, the check of a full code and its three answers, "Confirm", the countdown and the
+/// resend, the answers that come after leaving the screen or the step, the back arrow and `goBack()`,
+/// no source, the host's texts, the layout, the keyboard and the screen's code for popups v3. Nothing
+/// reaches a server: the answers come from the test.
 final class PersonalizationLoginScreenTests: XCTestCase {
 
     private var window: UIWindow!
@@ -238,17 +241,41 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(source.sends, [.init(phone: "12345", purpose: .login)])
     }
 
-    func testTheHintStaysUnderThePhoneBetweenTheErrors() {
-        screen.phoneMessageText = "Demo: no SMS is sent."
+    func testTheHostsNoteStandsUnderThePhoneAndTheCodeSteps() throws {
+        screen.onRegister = {}
         open()
-        XCTAssertEqual(screen.phoneField.message, "Demo: no SMS is sent.")
-        XCTAssertFalse(screen.phoneField.danger)
+        XCTAssertNil(screen.noteText)
+        XCTAssertTrue(screen.body.noteRow.isHidden, "no note by default")
+        screen.noteText = "Demo: no SMS is sent."
+        window.layoutIfNeeded()
+        XCTAssertFalse(screen.body.noteRow.isHidden)
+        XCTAssertNil(screen.phoneField.message, "the note is no message of the field")
+        let link = KitTest.frame(screen.registerLink, in: screen)
+        var note = KitTest.frame(screen.body.noteLabel, in: screen)
+        XCTAssertEqual(note.minY - link.maxY, 16, accuracy: 0.5, "16 under the step")
+        XCTAssertEqual(note.minX, 16, accuracy: 0.5)
+        XCTAssertEqual(note.width, 358, accuracy: 0.5)
+        XCTAssertEqual(screen.body.noteLabel.attributedText?.string, "Demo: no SMS is sent.")
+        assertText(screen.body.noteLabel, 14, 20, .regular, PersonalizationColor.textHint)
+        let style = try XCTUnwrap(screen.body.noteLabel.attributedText?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertEqual(style.alignment, .center)
         tapGetCode()
-        XCTAssertEqual(screen.phoneField.message, "Enter your phone number", "the error stands in for the hint")
-        screen.phoneField.editForTest("1")
-        XCTAssertEqual(screen.phoneField.message, "Demo: no SMS is sent.")
-        screen.phoneMessageText = nil
-        XCTAssertNil(screen.phoneField.message)
+        XCTAssertEqual(screen.phoneField.message, "Enter your phone number")
+        XCTAssertFalse(screen.body.noteRow.isHidden, "an error of the field leaves the note")
+
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        tapGetCode()
+        waitForSend()
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .code }))
+        window.layoutIfNeeded()
+        let timer = KitTest.frame(screen.codeStep.timerLabel, in: screen)
+        note = KitTest.frame(screen.body.noteLabel, in: screen)
+        XCTAssertFalse(screen.body.noteRow.isHidden, "the code step has it too")
+        XCTAssertEqual(note.minY - timer.maxY, 16, accuracy: 0.5)
+
+        screen.noteText = ""
+        XCTAssertTrue(screen.body.noteRow.isHidden, "an empty note is none")
     }
 
     func testCreateAnAccountOnlyWithAHandler() {
@@ -288,7 +315,7 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertFalse(screen.codeStep.isHidden)
         XCTAssertEqual(text(screen.codeStep.messageLabel), "We sent an SMS with a confirmation code to +7 900 123-45-67")
         XCTAssertEqual(text(screen.codeStep.timerLabel), "Resend code in 30 s")
-        XCTAssertTrue(screen.codeStep.resendButton.isHidden)
+        XCTAssertTrue(screen.codeStep.resendLink.isHidden)
         XCTAssertEqual(screen.codeField.code, "")
         XCTAssertTrue(screen.title.showBack, "the code step goes back to the phone")
     }
@@ -298,6 +325,19 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         toCodeStep(phone: "79001234567")
         XCTAssertEqual(text(screen.codeStep.messageLabel), "We sent an SMS with a confirmation code to +7 (900) …")
         XCTAssertEqual(screen.phone, "79001234567", "the source gets the phone as typed")
+    }
+
+    func testASendAnsweredWithAWrongCodeIsAnError() {
+        open()
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        tapGetCode()
+        waitForSend()
+        source.answerSend(.wrongCode)
+        XCTAssertTrue(spin(until: { !self.screen.isSending }))
+        XCTAssertEqual(screen.step, .phone)
+        XCTAssertEqual(toasts, ["Something went wrong. Try again."])
+        XCTAssertEqual(errors, [nil])
+        XCTAssertFalse(screen.phoneField.danger, "no error of the field")
     }
 
     func testASendErrorIsAToastAndTheHostsCallback() {
@@ -341,7 +381,7 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertTrue(screen.codeStep.confirm.isLoading)
         XCTAssertFalse(screen.codeField.isEnabled, "the field waits for the answer")
         waitForCheck()
-        XCTAssertEqual(source.checks, [.init(phone: "+7 900 123-45-67", code: "123456", purpose: .login)])
+        XCTAssertEqual(source.checks, [.init(phone: "+7 900 123-45-67", code: "123456", purpose: .login, form: nil)], "a login has no form")
 
         source.answerCheck(.ok)
         XCTAssertTrue(spin(until: { !self.signedIn.isEmpty }))
@@ -417,18 +457,18 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(text(screen.codeStep.timerLabel), "Resend code in 29 s")
         clock.advance(28.5)
         XCTAssertEqual(text(screen.codeStep.timerLabel), "Resend code in 1 s", "a part of a second is a second")
-        XCTAssertTrue(screen.codeStep.resendButton.isHidden)
+        XCTAssertTrue(screen.codeStep.resendLink.isHidden)
         clock.advance(0.5)
         XCTAssertNil(text(screen.codeStep.timerLabel))
-        XCTAssertFalse(screen.codeStep.resendButton.isHidden)
-        XCTAssertEqual(screen.codeStep.resendButton.text, "Send the code again")
-        XCTAssertTrue(screen.codeStep.resendButton.isEnabled)
+        XCTAssertFalse(screen.codeStep.resendLink.isHidden)
+        XCTAssertEqual(screen.codeStep.resendLink.text, "Send the code again")
+        XCTAssertTrue(screen.codeStep.resendLink.isEnabled)
         XCTAssertNil(clock.tick, "the countdown stops at zero")
 
         screen.codeField.typeForTest("12")
-        screen.codeStep.resendButton.sendActions(for: .touchUpInside)
-        XCTAssertFalse(screen.codeStep.resendButton.isEnabled, "one resend at a time")
-        screen.codeStep.resendButton.sendActions(for: .touchUpInside)
+        screen.codeStep.resendLink.sendActions(for: .touchUpInside)
+        XCTAssertFalse(screen.codeStep.resendLink.isEnabled, "one resend at a time")
+        screen.codeStep.resendLink.sendActions(for: .touchUpInside)
         waitForSend(2)
         settle()
         XCTAssertEqual(source.sends, [.init(phone: "+7 900 123-45-67", purpose: .login), .init(phone: "+7 900 123-45-67", purpose: .login)])
@@ -438,21 +478,29 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(screen.codeField.code, "", "a new code — an empty field")
         XCTAssertEqual(clock.started, 2)
         XCTAssertNotNil(clock.tick)
-        XCTAssertTrue(screen.codeStep.resendButton.isHidden)
+        XCTAssertTrue(screen.codeStep.resendLink.isHidden)
     }
 
     func testAResendErrorIsAToastAndTheButtonStays() {
         toCodeStep()
         clock.advance(30)
-        screen.codeStep.resendButton.sendActions(for: .touchUpInside)
+        screen.codeStep.resendLink.sendActions(for: .touchUpInside)
         waitForSend(2)
         source.answerSend(.error("Too many codes"))
         XCTAssertTrue(spin(until: { !self.toasts.isEmpty }))
         XCTAssertEqual(toasts, ["Too many codes"])
         XCTAssertEqual(errors, ["Too many codes"])
-        XCTAssertFalse(screen.codeStep.resendButton.isHidden)
-        XCTAssertTrue(screen.codeStep.resendButton.isEnabled)
+        XCTAssertFalse(screen.codeStep.resendLink.isHidden)
+        XCTAssertTrue(screen.codeStep.resendLink.isEnabled)
         XCTAssertEqual(screen.step, .code)
+
+        screen.codeStep.resendLink.sendActions(for: .touchUpInside)
+        waitForSend(3)
+        source.answerSend(.wrongCode)
+        XCTAssertTrue(spin(until: { self.toasts.count == 2 }))
+        XCTAssertEqual(toasts.last, "Something went wrong. Try again.", "a resend answered with a wrong code is an error")
+        XCTAssertEqual(errors.last, .some(nil))
+        XCTAssertFalse(screen.codeStep.resendLink.isHidden)
     }
 
     // MARK: - Late answers
@@ -564,6 +612,7 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(PersonalizationLoginScreen.defaultResendTimerText(7), "Resend code in 7 s")
         XCTAssertEqual(PersonalizationLoginScreen.defaultCodeSentText("+7"), "We sent an SMS with a confirmation code to +7")
         XCTAssertEqual(screen.codeField.length, 6)
+        XCTAssertNil(screen.noteText)
     }
 
     func testTheTextsAreTheHosts() {
@@ -585,7 +634,7 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(text(screen.codeStep.timerLabel), "Повтор через 30 с")
         XCTAssertEqual(screen.codeStep.confirm.button.text, "Подтвердить")
         clock.advance(30)
-        XCTAssertEqual(screen.codeStep.resendButton.text, "Отправить ещё раз")
+        XCTAssertEqual(screen.codeStep.resendLink.text, "Отправить ещё раз")
 
         screen.titleText = nil
         screen.confirmText = ""
@@ -610,8 +659,9 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(screen.phoneField.textField.textContentType, .telephoneNumber)
     }
 
-    func testTheCodeStepIsTheDesigns() {
+    func testTheCodeStepIsTheDesigns() throws {
         toCodeStep()
+        let step = KitTest.frame(screen.codeStep, in: screen)
         let icon = KitTest.frame(screen.codeStep.icon, in: screen)
         let message = KitTest.frame(screen.codeStep.messageLabel, in: screen)
         let field = KitTest.frame(screen.codeField, in: screen)
@@ -619,6 +669,9 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         let timer = KitTest.frame(screen.codeStep.timerLabel, in: screen)
         XCTAssertEqual(icon.size, CGSize(width: 80, height: 80))
         XCTAssertEqual(icon.midX, 195, accuracy: 0.5)
+        XCTAssertEqual(icon.minY - step.minY, 16, accuracy: 0.5)
+        XCTAssertEqual(message.minX, 16, accuracy: 0.5)
+        XCTAssertEqual(message.width, 358, accuracy: 0.5)
         XCTAssertEqual(message.minY - icon.maxY, 16, accuracy: 0.5)
         XCTAssertEqual(field.minY - message.maxY, 16, accuracy: 0.5)
         XCTAssertEqual(confirm.minY - field.maxY, 16, accuracy: 0.5)
@@ -629,13 +682,19 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(KitTest.frame(screen.codeStep, in: screen).maxY - timer.maxY, 16, accuracy: 0.5)
         clock.advance(30)
         window.layoutIfNeeded()
-        let resend = KitTest.frame(screen.codeStep.resendButton, in: screen)
-        XCTAssertEqual(resend.minY - confirm.maxY, 16, accuracy: 0.5)
-        XCTAssertEqual(resend.height, 40, accuracy: 0.5)
-        XCTAssertEqual(resend.midX, 195, accuracy: 0.5)
-        XCTAssertEqual(KitTest.frame(screen.codeStep, in: screen).maxY - resend.maxY, 16, accuracy: 0.5)
+        let row = KitTest.frame(try XCTUnwrap(screen.codeStep.resendLink.superview), in: screen)
+        let link = KitTest.frame(screen.codeStep.resendLink, in: screen)
+        XCTAssertEqual(row.minY - confirm.maxY, 16, accuracy: 0.5)
+        XCTAssertEqual(row.height, 28, accuracy: 0.5, "the link's row is as tall as the countdown's")
+        XCTAssertEqual(link.midY, row.midY, accuracy: 0.5)
+        XCTAssertEqual(link.midX, 195, accuracy: 0.5)
+        XCTAssertEqual(KitTest.frame(screen.codeStep, in: screen).maxY - row.maxY, 16, accuracy: 0.5)
+        let linkText = try XCTUnwrap(KitTest.views(UILabel.self, in: screen.codeStep.resendLink).first?.attributedText)
+        assertColor(linkText.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor, PersonalizationColor.brandPrimary, "the link is Brand")
+        XCTAssertEqual(screen.codeStep.resendLink.accessibilityLabel, "Send the code again")
+        XCTAssertTrue(screen.codeStep.resendLink.accessibilityTraits.contains(.button))
         XCTAssertEqual(screen.codeStep.icon.image, PersonalizationIcons.checkRosette)
-        assertColor(screen.codeStep.icon.tintColor, PersonalizationColor.neutralSubtle)
+        assertColor(screen.codeStep.icon.tintColor, PersonalizationColor.brandPrimary)
         assertText(screen.codeStep.messageLabel, 18, 28, .regular, PersonalizationColor.textSecondary)
         assertText(screen.codeStep.timerLabel, 18, 28, .regular, PersonalizationColor.textHint)
     }

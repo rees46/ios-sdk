@@ -2,23 +2,25 @@ import XCTest
 import REES46
 
 /// Sign-in by an SMS code as an app sees it. This file imports the SDK without `@testable`: it
-/// compiles only while everything a host fills — its source of codes, the form and the answers, the
-/// checks of the phone, the texts, the handlers, the instance, the screens' codes and the code field
-/// — stays public. Nothing reaches a server.
+/// compiles only while everything a host fills — its source of codes, the form and the one answer of
+/// both calls, the checks of the phone, the texts and the note, the handlers, the instance, the
+/// screens' codes and the code field — stays public. Nothing reaches a server.
 final class PersonalizationAuthPublicApiTests: XCTestCase {
 
     /// A host's source: its own server would send and check the codes.
     private final class HostSource: PersonalizationAuthSource {
 
-        func sendCode(phone: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthSendResult {
+        func sendCode(phone: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthResult {
             switch purpose {
             case .login: return .ok
-            case .registration(let form): return form.email == nil ? .ok : .error("No e-mail, please")
+            case .registration: return phone.isEmpty ? .error("No phone, please") : .ok
             }
         }
 
-        func checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose) async -> PersonalizationAuthCheckResult {
-            code == "000000" ? .wrongCode : .ok
+        func checkCode(phone: String, code: String, purpose: PersonalizationAuthPurpose, form: PersonalizationRegistrationForm?) async -> PersonalizationAuthResult {
+            if code == "000000" { return .wrongCode }
+            if purpose == .registration, form?.email != nil { return .error("No e-mail, please") }
+            return .ok
         }
     }
 
@@ -29,16 +31,18 @@ final class PersonalizationAuthPublicApiTests: XCTestCase {
         form.email = "anna@example.com"
         form.newsletter = true
         XCTAssertEqual(form, PersonalizationRegistrationForm(name: "Anna", phone: "+7 900 123-45-67", email: "anna@example.com", newsletter: true))
-        XCTAssertNotEqual(PersonalizationAuthPurpose.login, .registration(form))
+        XCTAssertNotEqual(PersonalizationAuthPurpose.login, .registration)
 
         let source: PersonalizationAuthSource = HostSource()
-        let sent = await source.sendCode(phone: "+7", purpose: .registration(form))
-        XCTAssertEqual(sent, .error("No e-mail, please"))
+        let sent = await source.sendCode(phone: "", purpose: .registration)
+        XCTAssertEqual(sent, .error("No phone, please"))
         let login = await source.sendCode(phone: "+7", purpose: .login)
-        XCTAssertEqual(login, PersonalizationAuthSendResult.ok)
-        let wrong = await source.checkCode(phone: "+7", code: "000000", purpose: .login)
+        XCTAssertEqual(login, PersonalizationAuthResult.ok)
+        let wrong = await source.checkCode(phone: "+7", code: "000000", purpose: .login, form: nil)
         XCTAssertEqual(wrong, .wrongCode)
-        XCTAssertNotEqual(PersonalizationAuthCheckResult.error(nil), .error("x"))
+        let registered = await source.checkCode(phone: "+7", code: "123456", purpose: .registration, form: form)
+        XCTAssertEqual(registered, .error("No e-mail, please"))
+        XCTAssertNotEqual(PersonalizationAuthResult.error(nil), .error("x"))
     }
 
     func testTheDefaultsAreTheSameOnEveryPlatform() {
@@ -51,7 +55,7 @@ final class PersonalizationAuthPublicApiTests: XCTestCase {
             ["Log in", "Phone", "Get code", "Create an account", "Enter your phone number",
              "Confirm", "Send the code again", "Wrong code", "Something went wrong. Try again."]
         )
-        XCTAssertNil(login.phoneMessageText)
+        XCTAssertNil(login.noteText)
         XCTAssertEqual(login.resendTimerText(30), "Resend code in 30 s")
         XCTAssertEqual(login.codeSentText("+7 900"), "We sent an SMS with a confirmation code to +7 900")
         XCTAssertEqual(login.step, .phone)
@@ -71,11 +75,12 @@ final class PersonalizationAuthPublicApiTests: XCTestCase {
              registration.consentText, registration.newsletterText, registration.signUpText, registration.emptyNameText,
              registration.emptyPhoneText, registration.invalidEmailText, registration.confirmText, registration.resendText,
              registration.wrongCodeText, registration.errorText, registration.successText, registration.continueText],
-            ["Create an account", "Name", "Phone", "E-mail",
+            ["Sign up", "Name", "Phone", "E-mail",
              "I agree to the processing of personal data", "I want to receive news and offers", "Sign up", "Enter your name",
              "Enter your phone number", "Enter a valid e-mail", "Confirm", "Send the code again",
              "Wrong code", "Something went wrong. Try again.", "You are registered", "Continue"]
         )
+        XCTAssertNil(registration.noteText)
         XCTAssertEqual(registration.step, .form)
         XCTAssertNil(registration.form)
         XCTAssertFalse(registration.isSending)
@@ -93,7 +98,7 @@ final class PersonalizationAuthPublicApiTests: XCTestCase {
         screen.formatPhone = { "+\($0)" }
         screen.titleText = "Вход"
         screen.phoneLabelText = "Телефон"
-        screen.phoneMessageText = "Подсказка"
+        screen.noteText = "Подсказка"
         screen.getCodeText = "Получить код"
         screen.registerText = "Регистрация"
         screen.emptyPhoneText = "Введите телефон"
@@ -126,7 +131,7 @@ final class PersonalizationAuthPublicApiTests: XCTestCase {
         screen.nameLabelText = "Имя"
         screen.phoneLabelText = "Телефон"
         screen.emailLabelText = "Почта"
-        screen.phoneMessageText = nil
+        screen.noteText = nil
         screen.consentText = "Согласен"
         screen.newsletterText = "Новости"
         screen.signUpText = "Зарегистрироваться"

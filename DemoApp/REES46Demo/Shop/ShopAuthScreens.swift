@@ -9,8 +9,8 @@ protocol ShopSwipeBack: AnyObject {
 
 /// Log in (the layout's PersonalAccount / Login): the kit's `PersonalizationLoginScreen` under the shop's
 /// header, opened by the account's "Log in". The codes come from the demo's stub (`ShopAuthStub`): no
-/// SMS goes out, any code but 000000 signs in — the hint under the phone field says so. The screen
-/// reports itself to popups v3 as `login` on its own.
+/// SMS goes out, any code but 000000 signs in — the note under the steps says so. The screen reports
+/// itself to popups v3 as `login` on its own.
 ///
 /// Signed in, the demo keeps the customer on the device, tells the SDK the profile and goes back to the
 /// account. "Create an account" opens the registration. The back swipe on the code step goes back to the
@@ -26,7 +26,7 @@ final class ShopLoginViewController: UIViewController, ShopSwipeBack {
         screen.source = ShopAuthStub()
         screen.validatePhone = ShopPhone.validate
         screen.formatPhone = ShopPhone.format
-        screen.phoneMessageText = ShopAuthStub.hint
+        screen.noteText = ShopAuthStub.note
         screen.phoneField.placeholder = "+7 (900) 000-00-00"
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         screen.onRegister = { [weak self] in
@@ -62,7 +62,7 @@ final class ShopRegistrationViewController: UIViewController, ShopSwipeBack {
         screen.source = ShopAuthStub()
         screen.validatePhone = ShopPhone.validate
         screen.formatPhone = ShopPhone.format
-        screen.phoneMessageText = ShopAuthStub.hint
+        screen.noteText = ShopAuthStub.note
         screen.phoneField.placeholder = "+7 (900) 000-00-00"
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         screen.onRegistered = { [weak self] form in
