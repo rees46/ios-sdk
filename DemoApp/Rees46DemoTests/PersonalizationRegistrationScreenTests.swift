@@ -1,0 +1,470 @@
+import XCTest
+@testable import REES46
+
+/// The registration screen over a scripted source of the host: "Sign up" only with the consent, the
+/// form's errors under their fields and an edit that takes its own away, the host's check of the
+/// phone, the form in the purpose of both calls, the success and "Continue" with the form, the code's
+/// errors, back to the form that keeps what was typed, the answers after leaving, no source, the
+/// texts, a long consent that wraps, the keyboard that keeps the field and the button in sight and
+/// the screen's code for popups v3. Nothing reaches a server: the answers come from the test.
+final class PersonalizationRegistrationScreenTests: XCTestCase {
+
+    private var window: UIWindow!
+    private var sdk: FakeSDK!
+    private var source: ScriptedAuthSource!
+    private var clock: FakeAuthClock!
+    private var screen: PersonalizationRegistrationScreen!
+    private var reported: [String] = []
+    private var toasts: [String] = []
+    private var errors: [String?] = []
+    private var registered: [PersonalizationRegistrationForm] = []
+
+    private let anna = PersonalizationRegistrationForm(name: "Anna", phone: "+7 900 123-45-67", email: "anna@example.com", newsletter: true)
+
+    override func setUp() {
+        super.setUp()
+        // Never shown unless a test shows it: the screen lays out the same in a hidden window.
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        sdk = FakeSDK(shopId: "registration-screen-tests")
+        source = ScriptedAuthSource()
+        clock = FakeAuthClock()
+        reported = []
+        toasts = []
+        errors = []
+        registered = []
+        screen = PersonalizationRegistrationScreen()
+        screen.frame = window.bounds
+        screen.reportScreen = { [weak self] _, name in self?.reported.append(name) }
+        screen.showToast = { [weak self] text in self?.toasts.append(text) }
+        screen.onError = { [weak self] message in self?.errors.append(message) }
+        screen.onRegistered = { [weak self] form in self?.registered.append(form) }
+        screen.source = source
+        clock.install(on: screen.codeStep)
+    }
+
+    override func tearDown() {
+        source.finish()
+        screen = nil
+        source = nil
+        clock = nil
+        sdk = nil
+        window.isHidden = true
+        window = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private func open() {
+        screen.attach(sdk)
+        window.addSubview(screen)
+        window.layoutIfNeeded()
+    }
+
+    private func tapSignUp() {
+        screen.signUp.button.sendActions(for: .touchUpInside)
+    }
+
+    private func tap(_ checkbox: PersonalizationCheckboxWithLabel) {
+        checkbox.sendActions(for: .touchUpInside)
+    }
+
+    private func fill(name: String = "Anna", phone: String = "+7 900 123-45-67", email: String = "anna@example.com", newsletter: Bool = true) {
+        screen.nameField.editForTest(name)
+        screen.phoneField.editForTest(phone)
+        screen.emailField.editForTest(email)
+        if screen.consentCheckbox.checkState != .checked { tap(screen.consentCheckbox) }
+        if (screen.newsletterCheckbox.checkState == .checked) != newsletter { tap(screen.newsletterCheckbox) }
+    }
+
+    private func settle() {
+        spin(until: { false }, seconds: 0.15)
+        window.layoutIfNeeded()
+    }
+
+    private func waitForSend(_ count: Int = 1, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(spin(until: { self.source.sends.count >= count && self.source.sendsWaiting > 0 }), "no code was sent", file: file, line: line)
+    }
+
+    private func waitForCheck(_ count: Int = 1, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(spin(until: { self.source.checks.count >= count && self.source.checksWaiting > 0 }), "no code was checked", file: file, line: line)
+    }
+
+    private func toCodeStep() {
+        open()
+        fill()
+        tapSignUp()
+        waitForSend()
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .code }), "the code step did not open")
+        window.layoutIfNeeded()
+    }
+
+    private func toSuccess() {
+        toCodeStep()
+        screen.codeField.typeForTest("123456")
+        waitForCheck()
+        source.answerCheck(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .success }), "no success")
+        window.layoutIfNeeded()
+    }
+
+    private func text(_ label: UILabel) -> String? {
+        label.isHidden ? nil : label.attributedText?.string
+    }
+
+    // MARK: - The form
+
+    func testSignUpIsOffWithoutTheConsent() {
+        open()
+        screen.nameField.editForTest("Anna")
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        XCTAssertFalse(screen.signUp.button.isEnabled)
+        tapSignUp()
+        settle()
+        XCTAssertTrue(source.sends.isEmpty)
+        tap(screen.consentCheckbox)
+        XCTAssertTrue(screen.signUp.button.isEnabled)
+        tap(screen.consentCheckbox)
+        XCTAssertFalse(screen.signUp.button.isEnabled)
+        XCTAssertEqual(screen.consentCheckbox.text, "I agree to the processing of personal data")
+        XCTAssertEqual(screen.newsletterCheckbox.text, "I want to receive news and offers")
+    }
+
+    func testTheFormsErrorsAreUnderTheirFieldsAndAnEditTakesItsOwnAway() {
+        open()
+        tap(screen.consentCheckbox)
+        tapSignUp()
+        XCTAssertTrue(screen.nameField.danger)
+        XCTAssertEqual(screen.nameField.message, "Enter your name")
+        XCTAssertTrue(screen.phoneField.danger)
+        XCTAssertEqual(screen.phoneField.message, "Enter your phone number")
+        XCTAssertFalse(screen.emailField.danger, "the e-mail may be empty")
+
+        screen.emailField.editForTest("anna@")
+        tapSignUp()
+        XCTAssertTrue(screen.emailField.danger)
+        XCTAssertEqual(screen.emailField.message, "Enter a valid e-mail")
+
+        screen.nameField.editForTest("Anna")
+        XCTAssertFalse(screen.nameField.danger)
+        XCTAssertNil(screen.nameField.message)
+        XCTAssertTrue(screen.phoneField.danger, "an edit takes only its own field's error away")
+        XCTAssertTrue(screen.emailField.danger)
+        settle()
+        XCTAssertTrue(source.sends.isEmpty)
+        XCTAssertEqual(screen.step, .form)
+
+        screen.nameField.editForTest("   ")
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        screen.emailField.editForTest("anna@example")
+        tapSignUp()
+        XCTAssertEqual(screen.nameField.message, "Enter your name", "spaces are no name")
+        XCTAssertEqual(screen.emailField.message, "Enter a valid e-mail")
+        XCTAssertFalse(screen.phoneField.danger)
+    }
+
+    func testTheHostChecksAPhone() {
+        screen.validatePhone = { $0.count < 10 ? "Enter the full phone number" : nil }
+        screen.phoneMessageText = "Demo hint"
+        open()
+        XCTAssertEqual(screen.phoneField.message, "Demo hint")
+        fill(phone: "12345")
+        tapSignUp()
+        XCTAssertEqual(screen.phoneField.message, "Enter the full phone number")
+        screen.phoneField.editForTest("+7 900 123-45-67")
+        XCTAssertEqual(screen.phoneField.message, "Demo hint")
+        tapSignUp()
+        waitForSend()
+    }
+
+    func testSignUpSendsTheFormAsThePurposeAndWaits() {
+        open()
+        fill(name: " Anna ", phone: " +7 900 123-45-67 ", email: " anna@example.com ")
+        tapSignUp()
+        XCTAssertTrue(screen.isSending)
+        XCTAssertTrue(screen.signUp.isLoading)
+        XCTAssertFalse(screen.signUp.button.isEnabled)
+        for field in [screen.nameField, screen.phoneField, screen.emailField] {
+            XCTAssertFalse(field.isEnabled)
+        }
+        XCTAssertFalse(screen.consentCheckbox.isEnabled)
+        XCTAssertFalse(screen.newsletterCheckbox.isEnabled)
+        tapSignUp()
+        waitForSend()
+        settle()
+        XCTAssertEqual(source.sends, [.init(phone: "+7 900 123-45-67", purpose: .registration(anna))], "one send, the form trimmed")
+
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .code }))
+        XCTAssertEqual(screen.form, anna)
+        XCTAssertTrue(screen.formStep.isHidden)
+        XCTAssertFalse(screen.codeStep.isHidden)
+        XCTAssertEqual(text(screen.codeStep.messageLabel), "We sent an SMS with a confirmation code to +7 900 123-45-67")
+        XCTAssertEqual(text(screen.codeStep.timerLabel), "Resend code in 30 s")
+
+        screen.codeField.typeForTest("123456")
+        waitForCheck()
+        XCTAssertEqual(source.checks, [.init(phone: "+7 900 123-45-67", code: "123456", purpose: .registration(anna))])
+    }
+
+    func testAnEmptyEmailIsNoneAndTheNewsletterIsTheCheckbox() {
+        open()
+        fill(email: "", newsletter: false)
+        tapSignUp()
+        waitForSend()
+        XCTAssertEqual(source.sends.first?.purpose, .registration(.init(name: "Anna", phone: "+7 900 123-45-67", email: nil, newsletter: false)))
+    }
+
+    func testTheCodeStepShowsThePhoneAsTheHostFormatsIt() {
+        screen.formatPhone = { _ in "+7 (900) 123-45-67" }
+        toCodeStep()
+        XCTAssertEqual(text(screen.codeStep.messageLabel), "We sent an SMS with a confirmation code to +7 (900) 123-45-67")
+    }
+
+    func testASendErrorIsAToastAndTheFormStays() {
+        open()
+        fill()
+        tapSignUp()
+        waitForSend()
+        source.answerSend(.error("The phone is taken"))
+        XCTAssertTrue(spin(until: { !self.screen.isSending }))
+        XCTAssertEqual(screen.step, .form)
+        XCTAssertEqual(toasts, ["The phone is taken"])
+        XCTAssertEqual(errors, ["The phone is taken"])
+        XCTAssertNil(screen.form)
+        XCTAssertTrue(screen.nameField.isEnabled)
+        XCTAssertTrue(screen.signUp.button.isEnabled)
+    }
+
+    // MARK: - The code and the success
+
+    func testACorrectCodeShowsTheSuccessAndContinueGivesTheForm() throws {
+        screen.onBack = {}
+        toSuccess()
+        XCTAssertTrue(screen.codeStep.isHidden)
+        XCTAssertFalse(screen.successState.isHidden)
+        XCTAssertFalse(screen.title.showBack, "no way back from the success")
+        XCTAssertEqual(screen.successState.title, "You are registered")
+        XCTAssertEqual(screen.successState.actionText, "Continue")
+        XCTAssertEqual(screen.successState.icon, PersonalizationIcons.checkRosette)
+        XCTAssertFalse(screen.goBack())
+        XCTAssertTrue(registered.isEmpty, "the host hears of it on Continue")
+
+        let button = try XCTUnwrap(KitTest.visible(PersonalizationButton.self, in: screen.successState).first)
+        XCTAssertEqual(button.text, "Continue")
+        button.sendActions(for: .touchUpInside)
+        XCTAssertEqual(registered, [anna])
+        XCTAssertTrue(toasts.isEmpty)
+    }
+
+    func testTheSuccessStandsInTheMiddleOfTheScreen() {
+        toSuccess()
+        let state = KitTest.frame(screen.successState, in: screen)
+        let title = KitTest.frame(screen.title, in: screen)
+        XCTAssertGreaterThanOrEqual(state.minY, title.maxY - 0.5)
+        XCTAssertEqual(state.maxY, 844 - screen.body.safeAreaInsets.bottom, accuracy: 0.5, "the success fills the rest of the screen above the safe area")    }
+
+    func testAWrongCodeIsTheFieldsErrorAndACheckErrorAToast() {
+        toCodeStep()
+        screen.codeField.typeForTest("000000")
+        waitForCheck()
+        source.answerCheck(.wrongCode)
+        XCTAssertTrue(spin(until: { self.screen.codeField.danger }))
+        XCTAssertEqual(screen.step, .code)
+        XCTAssertTrue(toasts.isEmpty)
+
+        screen.codeStep.confirm.button.sendActions(for: .touchUpInside)
+        waitForCheck(2)
+        source.answerCheck(.error(nil))
+        XCTAssertTrue(spin(until: { !self.toasts.isEmpty }))
+        XCTAssertEqual(toasts, ["Something went wrong. Try again."])
+        XCTAssertEqual(errors, [nil])
+        XCTAssertEqual(screen.codeField.code, "")
+        XCTAssertTrue(registered.isEmpty)
+    }
+
+    func testBackFromTheCodeGoesToTheFormThatKeepsWhatWasTyped() {
+        toCodeStep()
+        XCTAssertTrue(screen.title.showBack)
+        screen.title.onBack?()
+        XCTAssertEqual(screen.step, .form)
+        XCTAssertFalse(screen.formStep.isHidden)
+        XCTAssertTrue(screen.codeStep.isHidden)
+        XCTAssertEqual(screen.nameField.text, "Anna")
+        XCTAssertEqual(screen.phoneField.text, "+7 900 123-45-67")
+        XCTAssertEqual(screen.emailField.text, "anna@example.com")
+        XCTAssertEqual(screen.consentCheckbox.checkState, .checked)
+        XCTAssertEqual(screen.newsletterCheckbox.checkState, .checked)
+        XCTAssertFalse(screen.title.showBack, "no arrow on the form without a handler")
+        XCTAssertFalse(screen.goBack())
+        var closed = 0
+        screen.onBack = { closed += 1 }
+        screen.title.onBack?()
+        XCTAssertEqual(closed, 1)
+
+        screen.emailField.editForTest("")
+        tapSignUp()
+        waitForSend(2)
+        XCTAssertEqual(source.sends.last?.purpose, .registration(.init(name: "Anna", phone: "+7 900 123-45-67", email: nil, newsletter: true)))
+    }
+
+    func testAnAnswerAfterLeavingTheScreenIsDropped() {
+        open()
+        fill()
+        tapSignUp()
+        waitForSend()
+        screen.removeFromSuperview()
+        XCTAssertFalse(screen.isSending)
+        source.answerSend(.ok)
+        settle()
+        XCTAssertEqual(screen.step, .form)
+        XCTAssertNil(screen.form)
+
+        window.addSubview(screen)
+        tapSignUp()
+        waitForSend(2)
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .code }))
+        screen.codeField.typeForTest("123456")
+        waitForCheck()
+        screen.removeFromSuperview()
+        source.answerCheck(.ok)
+        settle()
+        XCTAssertEqual(screen.step, .code)
+    }
+
+    // MARK: - No source
+
+    func testWithoutASourceSignUpIsOff() {
+        screen.source = nil
+        open()
+        fill()
+        XCTAssertFalse(screen.signUp.button.isEnabled)
+        tapSignUp()
+        settle()
+        XCTAssertFalse(screen.isSending)
+        XCTAssertFalse(screen.nameField.danger, "no check without a source")
+        screen.source = source
+        XCTAssertTrue(screen.signUp.button.isEnabled)
+    }
+
+    // MARK: - Texts and layout
+
+    func testTheDefaultTexts() {
+        open()
+        XCTAssertEqual(screen.title.text, "Create an account")
+        XCTAssertEqual(screen.nameField.label, "Name")
+        XCTAssertEqual(screen.phoneField.label, "Phone")
+        XCTAssertEqual(screen.emailField.label, "E-mail")
+        XCTAssertEqual(screen.signUp.button.text, "Sign up")
+        XCTAssertEqual(PersonalizationRegistrationScreen.defaultSuccessText, "You are registered")
+        XCTAssertEqual(PersonalizationRegistrationScreen.defaultContinueText, "Continue")
+    }
+
+    func testTheTextsAreTheHosts() {
+        screen.titleText = "Регистрация"
+        screen.nameLabelText = "Имя"
+        screen.emailLabelText = "Почта"
+        screen.consentText = "Согласен на обработку данных"
+        screen.newsletterText = "Хочу новости"
+        screen.signUpText = "Зарегистрироваться"
+        screen.emptyNameText = "Введите имя"
+        screen.invalidEmailText = "Неверная почта"
+        screen.successText = "Готово"
+        screen.continueText = "Дальше"
+        open()
+        XCTAssertEqual(screen.title.text, "Регистрация")
+        XCTAssertEqual(screen.nameField.label, "Имя")
+        XCTAssertEqual(screen.emailField.label, "Почта")
+        XCTAssertEqual(screen.consentCheckbox.text, "Согласен на обработку данных")
+        XCTAssertEqual(screen.newsletterCheckbox.text, "Хочу новости")
+        XCTAssertEqual(screen.signUp.button.text, "Зарегистрироваться")
+        XCTAssertEqual(screen.successState.title, "Готово")
+        XCTAssertEqual(screen.successState.actionText, "Дальше")
+        tap(screen.consentCheckbox)
+        screen.emailField.editForTest("x")
+        tapSignUp()
+        XCTAssertEqual(screen.nameField.message, "Введите имя")
+        XCTAssertEqual(screen.emailField.message, "Неверная почта")
+        screen.titleText = ""
+        XCTAssertEqual(screen.title.text, "Create an account")
+    }
+
+    func testTheFormIsTheDesigns() {
+        open()
+        let name = KitTest.frame(screen.nameField, in: screen)
+        let phone = KitTest.frame(screen.phoneField, in: screen)
+        let email = KitTest.frame(screen.emailField, in: screen)
+        let consent = KitTest.frame(screen.consentCheckbox, in: screen)
+        let newsletter = KitTest.frame(screen.newsletterCheckbox, in: screen)
+        let button = KitTest.frame(screen.signUp, in: screen)
+        XCTAssertEqual(name.minX, 16, accuracy: 0.5)
+        XCTAssertEqual(name.width, 358, accuracy: 0.5)
+        XCTAssertEqual(phone.minY - name.maxY, 16, accuracy: 0.5)
+        XCTAssertEqual(email.minY - phone.maxY, 16, accuracy: 0.5)
+        XCTAssertEqual(consent.minY - email.maxY, 16, accuracy: 0.5)
+        XCTAssertEqual(newsletter.minY - consent.maxY, 16, accuracy: 0.5)
+        XCTAssertEqual(button.minY - newsletter.maxY, 32, accuracy: 0.5)
+        XCTAssertEqual(button.height, 48, accuracy: 0.5)
+        XCTAssertEqual(screen.emailField.textField.keyboardType, .emailAddress)
+        XCTAssertEqual(screen.phoneField.textField.keyboardType, .phonePad)
+    }
+
+    func testALongConsentWrapsWithTheBoxAtTheFirstLine() throws {
+        screen.consentText = "I agree to the processing of my personal data under the privacy policy of the shop and its partners"
+        open()
+        let consent = KitTest.frame(screen.consentCheckbox, in: screen)
+        XCTAssertGreaterThan(consent.height, 40, "the label takes more than one line")
+        let box = try XCTUnwrap(KitTest.views(PersonalizationCheckbox.self, in: screen.consentCheckbox).first)
+        XCTAssertEqual(KitTest.frame(box, in: screen.consentCheckbox).minY, 0, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(consent.maxX, 390 - 16 + 0.5)
+    }
+
+    // MARK: - The keyboard
+
+    func testTheKeyboardKeepsTheFieldAndSignUpInSight() {
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        screen.attach(sdk)
+        root.view.addSubview(screen)
+        window.layoutIfNeeded()
+
+        let safeTop = screen.body.safeAreaInsets.top
+        let name = { KitTest.frame(self.screen.nameField, in: self.window) }
+        let button = { KitTest.frame(self.screen.signUp, in: self.window) }
+        // A keyboard that leaves room for the name and the button with 16 around, but over the button.
+        let room = button().maxY - name().minY + 2 * 16 + 8
+        let keyboardTop = safeTop + room
+        XCTAssertGreaterThan(button().maxY + 16, keyboardTop, "the keyboard would cover the button")
+        let height = 844 - keyboardTop
+        NotificationCenter.default.post(
+            name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: CGRect(x: 0, y: keyboardTop, width: 390, height: height))]
+        )
+        XCTAssertEqual(screen.body.scroll.contentInset.bottom, height - screen.body.safeAreaInsets.bottom, accuracy: 0.5)
+        XCTAssertTrue(
+            spin(until: { button().maxY <= keyboardTop - 16 + 0.5 && name().minY >= safeTop + 16 - 0.5 }, seconds: 2),
+            "the name at \(name().minY), the button down to \(button().maxY), the keyboard from \(keyboardTop)"
+        )
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        XCTAssertEqual(screen.body.scroll.contentInset.bottom, 0)
+    }
+
+    // MARK: - Popups v3
+
+    func testTheScreenNameIsRegistrationOnEveryShow() {
+        XCTAssertEqual(PersonalizationRegistrationScreen.defaultScreenName, "registration")
+        open()
+        XCTAssertEqual(reported, ["registration"])
+        screen.removeFromSuperview()
+        screen.screenName = "sign-up"
+        window.addSubview(screen)
+        XCTAssertEqual(reported, ["registration", "sign-up"])
+        screen.removeFromSuperview()
+        screen.screenName = nil
+        window.addSubview(screen)
+        XCTAssertEqual(reported, ["registration", "sign-up"])
+    }
+}
