@@ -1,24 +1,20 @@
 import UIKit
 import REES46
 
-/// A screen of the shop's stack that takes the back swipe for a step of its own: `true` — the swipe is
-/// taken (a step back, or what the screen does instead of closing), and the navigation stays the
-/// screen's.
-protocol ShopSwipeBack: AnyObject {
-    func shopSwipeBack() -> Bool
-}
-
 /// Log in (the layout's PersonalAccount / Login): the kit's `PersonalizationLoginScreen` under the shop's
 /// header, opened by the account's "Log in". The codes come from the demo's stub (`ShopAuthStub`): no
 /// SMS goes out, any code but 000000 signs in — the note under the steps says so. The screen reports
 /// itself to popups v3 as `login` on its own.
 ///
 /// Signed in, the demo keeps the customer on the device, tells the SDK the profile and goes back to the
-/// account. "Create an account" opens the registration. The back swipe on the code step goes back to the
-/// phone, as the arrow does.
-final class ShopLoginViewController: UIViewController, ShopSwipeBack {
+/// account. "Create an account" opens the registration. The swipe from the edge on the code step goes back
+/// to the phone, as the arrow does (`ShopEdgeSwipeBack`); there the stack's own swipes are off.
+final class ShopLoginViewController: UIViewController, ShopSteppedScreen {
 
     private let screen = PersonalizationLoginScreen(shopId: AppEnvironments.shopId)
+    private var edgeSwipe: ShopEdgeSwipeBack?
+
+    var shopSteps: ShopSwipeBack { screen }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -40,22 +36,22 @@ final class ShopLoginViewController: UIViewController, ShopSwipeBack {
         screen.onError = { message in print("[demo shop] the code did not go: \(message ?? "no message")") }
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensAccount: false)
         screen.shopPinScreen(to: view, under: header)
-    }
-
-    func shopSwipeBack() -> Bool {
-        screen.goBack()
+        edgeSwipe = ShopEdgeSwipeBack(screen: screen, on: view)
     }
 }
 
 /// Sign up (the layout's PersonalAccount / Registration): the kit's `PersonalizationRegistrationScreen`
 /// with the same stub of codes, opened by "Create an account". "Continue" on its success keeps the
 /// customer — the phone, the name, the e-mail — tells the SDK the profile and goes back to the account.
-/// The screen reports itself to popups v3 as `registration` on its own. The back swipe on the code step
-/// goes back to the form; on the success it is "Continue": the customer is registered, and going back
-/// must not lose them.
-final class ShopRegistrationViewController: UIViewController, ShopSwipeBack {
+/// The screen reports itself to popups v3 as `registration` on its own. The swipe from the edge on the code
+/// step goes back to the form; on the success it is "Continue": the customer is registered, and going back
+/// must not lose them. On both the stack's own swipes are off.
+final class ShopRegistrationViewController: UIViewController, ShopSteppedScreen {
 
     private let screen = PersonalizationRegistrationScreen(shopId: AppEnvironments.shopId)
+    private var edgeSwipe: ShopEdgeSwipeBack?
+
+    var shopSteps: ShopSwipeBack { screen }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -74,10 +70,7 @@ final class ShopRegistrationViewController: UIViewController, ShopSwipeBack {
         screen.onError = { message in print("[demo shop] the code did not go: \(message ?? "no message")") }
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensAccount: false)
         screen.shopPinScreen(to: view, under: header)
-    }
-
-    func shopSwipeBack() -> Bool {
-        screen.goBack()
+        edgeSwipe = ShopEdgeSwipeBack(screen: screen, on: view)
     }
 }
 

@@ -104,6 +104,138 @@ final class ShopAuthTests: XCTestCase {
         XCTAssertFalse(store.isSignedIn)
     }
 
+    // MARK: - The back swipe on the sign-in screens
+
+    private final class FakeSteps: ShopSwipeBack {
+        var shopHasStepBack = false
+        private(set) var stepsBack = 0
+        func shopStepBack() { stepsBack += 1 }
+    }
+
+    private final class SteppedScreen: UIViewController, ShopSteppedScreen {
+        let steps = FakeSteps()
+        var shopSteps: ShopSwipeBack { steps }
+    }
+
+    /// A swipe from the edge in the state the test sets, gone as far as the test says.
+    private final class FakeEdgeSwipe: UIPanGestureRecognizer {
+        var fakeState: UIGestureRecognizer.State = .possible
+        var moved = CGPoint(x: 120, y: 0)
+        override var state: UIGestureRecognizer.State {
+            get { fakeState }
+            set { fakeState = newValue }
+        }
+        override func translation(in view: UIView?) -> CGPoint { moved }
+        override func velocity(in view: UIView?) -> CGPoint { moved }
+    }
+
+    func testTheStacksSwipesOnlyAnswerAndAreOffWhileTheScreenHasAStepBack() {
+        let stepped = SteppedScreen()
+        let stack = UINavigationController(rootViewController: UIViewController())
+        XCTAssertFalse(ShopBackSwipe.systemSwipeMayBegin(in: stack), "nothing to go back to on the root")
+        stack.setViewControllers([UIViewController(), UIViewController()], animated: false)
+        XCTAssertTrue(ShopBackSwipe.systemSwipeMayBegin(in: stack))
+        stack.setViewControllers([UIViewController(), stepped], animated: false)
+        XCTAssertTrue(ShopBackSwipe.systemSwipeMayBegin(in: stack), "no step back: the stack's swipe closes the screen")
+        stepped.steps.shopHasStepBack = true
+        for _ in 0..<3 {
+            XCTAssertFalse(ShopBackSwipe.systemSwipeMayBegin(in: stack), "a step back: the stack's swipes are off")
+        }
+        XCTAssertEqual(stepped.steps.stepsBack, 0, "asking takes no step: UIKit asks of gestures that never become a swipe back")
+    }
+
+    func testTheEdgeSwipeStepsBackOnceRecognizedNotWhenItBegins() {
+        let steps = FakeSteps()
+        let view = UIView()
+        let swipe = ShopEdgeSwipeBack(screen: steps, on: view)
+        XCTAssertTrue(view.gestureRecognizers?.contains(swipe.recognizer) == true)
+        XCTAssertTrue(ShopEdgeSwipeBack.startsAtTheEdge(CGPoint(x: 0, y: 600)))
+        XCTAssertTrue(ShopEdgeSwipeBack.startsAtTheEdge(CGPoint(x: ShopEdgeSwipeBack.edgeWidth, y: 600)))
+        XCTAssertFalse(ShopEdgeSwipeBack.startsAtTheEdge(CGPoint(x: ShopEdgeSwipeBack.edgeWidth + 1, y: 600)), "the middle of the screen is the content's")
+
+        let begins = FakeEdgeSwipe()
+        XCTAssertFalse(swipe.gestureRecognizerShouldBegin(begins), "no step back: the swipe does not begin")
+        steps.shopHasStepBack = true
+        XCTAssertTrue(swipe.gestureRecognizerShouldBegin(begins), "to the right from the edge: the swipe begins")
+        begins.moved = CGPoint(x: 10, y: 40)
+        XCTAssertFalse(swipe.gestureRecognizerShouldBegin(begins), "a drag along the edge is the content's scroll")
+        begins.moved = CGPoint(x: -10, y: 0)
+        XCTAssertFalse(swipe.gestureRecognizerShouldBegin(begins))
+        XCTAssertEqual(steps.stepsBack, 0, "asking takes no step")
+
+        let fake = FakeEdgeSwipe()
+        for state in [UIGestureRecognizer.State.began, .changed, .cancelled, .failed] {
+            fake.fakeState = state
+            swipe.swiped(fake)
+        }
+        XCTAssertEqual(steps.stepsBack, 0, "a swipe that begins, goes on or is given up takes no step")
+        fake.fakeState = .ended
+        fake.moved = CGPoint(x: -10, y: 40)
+        swipe.swiped(fake)
+        XCTAssertEqual(steps.stepsBack, 0, "a finger that came back to the edge takes no step")
+        fake.moved = CGPoint(x: 120, y: 0)
+        swipe.swiped(fake)
+        XCTAssertEqual(steps.stepsBack, 1, "a recognized swipe is the step back")
+        steps.shopHasStepBack = false
+        swipe.swiped(fake)
+        XCTAssertEqual(steps.stepsBack, 1, "no step back left — nothing")
+    }
+
+    func testTheContentsDragsWaitForTheEdgeSwipe() {
+        let view = UIView()
+        let swipe = ShopEdgeSwipeBack(screen: FakeSteps(), on: view)
+        let scroll = UIScrollView()
+        let field = UIView()
+        view.addSubview(scroll)
+        scroll.addSubview(field)
+        let deepPan = UIPanGestureRecognizer()
+        field.addGestureRecognizer(deepPan)
+        let tap = UITapGestureRecognizer()
+        field.addGestureRecognizer(tap)
+        let ownPan = UIPanGestureRecognizer()
+        view.addGestureRecognizer(ownPan)
+        let outside = UIPanGestureRecognizer()
+        UIView().addGestureRecognizer(outside)
+
+        XCTAssertTrue(swipe.gestureRecognizer(swipe.recognizer, shouldBeRequiredToFailBy: scroll.panGestureRecognizer),
+                      "the scroll waits for a touch from the edge to stop being the swipe")
+        XCTAssertTrue(swipe.gestureRecognizer(swipe.recognizer, shouldBeRequiredToFailBy: deepPan))
+        XCTAssertFalse(swipe.gestureRecognizer(swipe.recognizer, shouldBeRequiredToFailBy: tap), "a tap does not wait")
+        XCTAssertFalse(swipe.gestureRecognizer(swipe.recognizer, shouldBeRequiredToFailBy: ownPan))
+        XCTAssertFalse(swipe.gestureRecognizer(swipe.recognizer, shouldBeRequiredToFailBy: outside), "the stack's own swipes are the stack's")
+    }
+
+    func testTheKitsScreensHaveAStepBackOnTheCodeAndOnTheSuccess() throws {
+        let login = PersonalizationLoginScreen()
+        login.source = ShopAuthStub(delay: 0)
+        XCTAssertFalse(login.shopHasStepBack, "the phone is the first step")
+        login.phoneField.editForTest("+7 900 123-45-67")
+        try XCTUnwrap(KitTest.visible(PersonalizationButton.self, in: login).first).sendActions(for: .touchUpInside)
+        XCTAssertTrue(spin(until: { login.step == .code }))
+        XCTAssertTrue(login.shopHasStepBack)
+        XCTAssertEqual(login.step, .code, "asking takes no step")
+        login.shopStepBack()
+        XCTAssertEqual(login.step, .phone)
+
+        let registration = PersonalizationRegistrationScreen()
+        registration.source = ShopAuthStub(delay: 0)
+        var registered = 0
+        registration.onRegistered = { _ in registered += 1 }
+        XCTAssertFalse(registration.shopHasStepBack, "the form is the first step")
+        registration.nameField.editForTest("Anna")
+        registration.phoneField.editForTest("+7 900 123-45-67")
+        registration.consentCheckbox.checkState = .checked
+        try XCTUnwrap(KitTest.visible(PersonalizationButton.self, in: registration).first).sendActions(for: .touchUpInside)
+        XCTAssertTrue(spin(until: { registration.step == .code }))
+        XCTAssertTrue(registration.shopHasStepBack)
+        registration.codeField.code = "123456"
+        XCTAssertTrue(spin(until: { registration.step == .success }))
+        XCTAssertTrue(registration.shopHasStepBack, "the step back on the success is Continue")
+        XCTAssertEqual(registered, 0, "asking takes no step")
+        registration.shopStepBack()
+        XCTAssertEqual(registered, 1)
+    }
+
     // MARK: - The account
 
     func testTheAccountShowsTheCustomerAndLogOutOnlyWhenSignedIn() throws {

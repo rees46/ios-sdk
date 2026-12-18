@@ -164,3 +164,94 @@ enum ShopProfileSync {
         }
     }
 }
+
+// MARK: - The back swipe on screens with steps
+
+/// A screen with steps of its own: the kit's login and registration. `shopHasStepBack` is a question
+/// only — asking it does nothing; `shopStepBack()` takes the step.
+protocol ShopSwipeBack: AnyObject {
+    /// Whether the screen has a step back now.
+    var shopHasStepBack: Bool { get }
+    func shopStepBack()
+}
+
+/// The login steps back from the code to the phone.
+extension PersonalizationLoginScreen: ShopSwipeBack {
+    var shopHasStepBack: Bool { step == .code }
+    func shopStepBack() { goBack() }
+}
+
+/// The registration steps back from the code to the form; on the success the step back is Continue: the
+/// customer is registered, and going back must not lose them.
+extension PersonalizationRegistrationScreen: ShopSwipeBack {
+    var shopHasStepBack: Bool { step != .form }
+    func shopStepBack() { goBack() }
+}
+
+/// A screen of the shop's stack over a screen with steps.
+protocol ShopSteppedScreen: AnyObject {
+    var shopSteps: ShopSwipeBack { get }
+}
+
+/// The back swipes of the shop's stack, which draws no bar.
+enum ShopBackSwipe {
+
+    /// Whether the stack's own back swipe — from the edge, and from iOS 26 across the content — may begin:
+    /// there is a screen to go back to, no transition is under way, and the top screen has no step back of
+    /// its own (that one goes back by its own swipe, `ShopEdgeSwipeBack`). Only an answer: UIKit asks it of
+    /// gestures that never become a swipe back as well.
+    static func systemSwipeMayBegin(in stack: UINavigationController) -> Bool {
+        guard stack.viewControllers.count > 1, stack.transitionCoordinator == nil else { return false }
+        return (stack.topViewController as? ShopSteppedScreen)?.shopSteps.shopHasStepBack != true
+    }
+}
+
+/// The swipe from the left edge of a screen with steps: a step back once the swipe is recognized — the
+/// finger went right from the edge and was lifted — not when it begins. While the screen has no step back
+/// the swipe takes no touch, and the stack's own swipe closes the screen. A pan that takes only the touches
+/// from the edge, not a screen-edge recognizer: under the stack's own edge swipe that one never begins. A
+/// drag from the edge that goes up or down is the content's. The screen keeps this object.
+final class ShopEdgeSwipeBack: NSObject, UIGestureRecognizerDelegate {
+
+    /// How far from the left edge the swipe may start.
+    static let edgeWidth: CGFloat = 24
+
+    let recognizer = UIPanGestureRecognizer()
+    private weak var screen: ShopSwipeBack?
+
+    init(screen: ShopSwipeBack, on view: UIView) {
+        self.screen = screen
+        super.init()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.addTarget(self, action: #selector(swiped(_:)))
+        recognizer.delegate = self
+        view.addGestureRecognizer(recognizer)
+    }
+
+    /// Whether a touch at this point of the screen's view starts at the left edge.
+    static func startsAtTheEdge(_ point: CGPoint) -> Bool {
+        point.x <= edgeWidth
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        screen?.shopHasStepBack == true && Self.startsAtTheEdge(touch.location(in: gestureRecognizer.view))
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard screen?.shopHasStepBack == true, let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+        let going = pan.velocity(in: pan.view)
+        return going.x > abs(going.y)
+    }
+
+    /// The drags of the content wait while a touch from the edge may still become the swipe.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        guard other is UIPanGestureRecognizer, let view = gestureRecognizer.view, let otherView = other.view else { return false }
+        return otherView !== view && otherView.isDescendant(of: view)
+    }
+
+    @objc func swiped(_ recognizer: UIGestureRecognizer) {
+        guard recognizer.state == .ended, let screen, screen.shopHasStepBack else { return }
+        if let pan = recognizer as? UIPanGestureRecognizer, pan.translation(in: pan.view).x <= 0 { return }
+        screen.shopStepBack()
+    }
+}
