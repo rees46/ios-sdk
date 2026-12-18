@@ -32,6 +32,8 @@ class SimplePersonalizationSDK: PersonalizationSDK {
     private let seanceLock = NSLock()
     /// Listeners of the old core's session: it changes only on `deleteUserCredentials`.
     private let legacySessionListeners = SessionListeners()
+    /// Listeners of the `/init` answers the new core applied (`onInitAnswer`).
+    private let initAnswerListeners = InitAnswerListeners()
     var stream: String
     var baseURL: String
     let autoSendPushToken: Bool
@@ -441,6 +443,15 @@ class SimplePersonalizationSDK: PersonalizationSDK {
             return session.observe(listener)
         }
         return legacySessionListeners.add(listener)
+    }
+
+    /// Calls `listener` on the main thread after each `/init` answer the new core applied, once what
+    /// it sets is set, until the handle is cancelled — for the bridges, whose snapshot keeps flags of
+    /// the answer. The old core never calls it.
+    @discardableResult
+    func onInitAnswer(_ listener: @escaping () -> Void) -> Cancellable {
+        guard initMachine != nil else { return .noop }
+        return initAnswerListeners.add(listener)
     }
 
     /// Calls `completion` once the first initialization settled, or now if it has.
@@ -2283,6 +2294,7 @@ extension SimplePersonalizationSDK: InitMachineDelegate {
         guard fromServer else {
             // The saved answer stands in: its flags, not its popup, nor what goes to the shop.
             popupsV3.initFinished(flag: response.popupsV3)
+            initAnswerListeners.notify()
             return
         }
         // The contacts given at creation and the advertising id go with the first answer for the
@@ -2306,6 +2318,8 @@ extension SimplePersonalizationSDK: InitMachineDelegate {
                 }
             }
         }
+        // Last: the bridges read the answer's flags once all of them are set.
+        initAnswerListeners.notify()
     }
 
     func initMachine(didSettle error: Rees46.SdkError?) {
