@@ -282,6 +282,47 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertEqual(registered, [anna])
     }
 
+    func testContinueAndTheBackAfterItGiveTheFormOnce() throws {
+        toSuccess()
+        let button = try XCTUnwrap(KitTest.visible(PersonalizationButton.self, in: screen.successState).first)
+        button.sendActions(for: .touchUpInside)
+        button.sendActions(for: .touchUpInside)
+        XCTAssertEqual(registered, [anna], "a double Continue is one registration")
+        XCTAssertTrue(screen.goBack(), "the back after Continue is taken and does nothing")
+        XCTAssertEqual(registered, [anna])
+        XCTAssertEqual(screen.step, .success)
+    }
+
+    func testTheCodeStepStaysStoppedUnderTheSuccess() {
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        toCodeStep()
+        clock.advance(30)
+        screen.codeStep.resendLink.sendActions(for: .touchUpInside)
+        waitForSend(2)
+        // The first SMS comes after all, and the autofill puts its code in.
+        screen.codeField.typeForTest("123456")
+        settle()
+        XCTAssertTrue(source.checks.isEmpty, "no check under a resend")
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.clock.started == 2 }))
+
+        screen.codeField.typeForTest("123456")
+        waitForCheck()
+        source.answerCheck(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .success }))
+        XCTAssertNil(clock.tick, "the countdown of the hidden code step stands")
+        XCTAssertFalse(screen.codeField.isFirstResponder, "no keyboard over the success")
+        XCTAssertFalse(screen.codeStep.resendLink.isEnabled)
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        settle()
+        XCTAssertNil(clock.tick, "a show of the success does not start the code's countdown")
+        XCTAssertFalse(screen.codeField.isFirstResponder)
+        XCTAssertEqual(screen.step, .success)
+        XCTAssertEqual(source.checks.count, 1)
+    }
+
     func testBackOnTheFormIsTheHosts() {
         open()
         fill()

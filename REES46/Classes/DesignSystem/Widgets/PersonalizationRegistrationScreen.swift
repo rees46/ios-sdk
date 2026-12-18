@@ -18,8 +18,9 @@ import UIKit
 /// - **код** — как у экрана входа: `check-rosette`, текст с номером (`formatPhone`), `codeField`,
 ///   «Confirm», повтор через 30 с; `source.checkCode(phone, code, .registration, form)`;
 /// - **успех** — состояние кита: `check-rosette` 80 Brand/Primary, `successText` («You are
-///   registered») и кнопка `continueText` («Continue») → `onRegistered(form)`. В макете «Registration /
-///   Success» (730:12511) только иконка; текст и кнопка — наши: без кнопки с шага не уйти.
+///   registered») и кнопка `continueText` («Continue») → `onRegistered(form)`, один раз: второе
+///   «Continue» и `goBack()` после него ничего не делают. В макете «Registration / Success»
+///   (730:12511) только иконка; текст и кнопка — наши: без кнопки с шага не уйти.
 ///
 /// Форма уходит хосту четвёртым параметром `checkCode`: хост может завести покупателя до ответа `ok`.
 /// Тексты чекбоксов заменяемые; ссылок чекбокс кита не умеет — текст согласия простой. Под формой и
@@ -216,7 +217,7 @@ public final class PersonalizationRegistrationScreen: UIView {
         didSet { render() }
     }
 
-    /// «Continue» на шаге успеха: форма, с которой покупатель зарегистрировался.
+    /// «Continue» на шаге успеха: форма, с которой покупатель зарегистрировался. Один раз на регистрацию.
     public var onRegistered: ((PersonalizationRegistrationForm) -> Void)?
 
     /// Хост не смог отправить или проверить код: его сообщение или `nil`. Экран уже показал тост.
@@ -245,7 +246,8 @@ public final class PersonalizationRegistrationScreen: UIView {
     }
 
     /// Шаг назад: с кода — к форме (`true`); на успехе — то же, что «Continue»: `onRegistered(form)` и
-    /// `true`, без `onRegistered` — `false`. На форме — `false`: уходить с экрана решает хост.
+    /// `true`, без `onRegistered` — `false`, после «Continue» — `true` без второго вызова. На форме —
+    /// `false`: уходить с экрана решает хост.
     @discardableResult
     public func goBack() -> Bool {
         if step == .success { return continueRegistered() }
@@ -292,6 +294,8 @@ public final class PersonalizationRegistrationScreen: UIView {
     private(set) var errors: [Field: String] = [:]
 
     private var seq = 0
+    /// «Continue» уже отдал форму: второй раз не отдаёт.
+    private var handedOver = false
 
     public init(shopId: String? = nil) {
         super.init(frame: .zero)
@@ -495,6 +499,7 @@ public final class PersonalizationRegistrationScreen: UIView {
 
     private func registered() {
         codeField.resignFirstResponder()
+        handedOver = false
         step = .success
         body.show(successState, fills: true, note: false)
         render()
@@ -504,10 +509,12 @@ public final class PersonalizationRegistrationScreen: UIView {
         continueRegistered()
     }
 
-    /// «Continue»: форма хосту. `false` — не успех или некому отдать.
+    /// «Continue»: форма хосту, один раз. `false` — не успех или некому отдать.
     @discardableResult
     private func continueRegistered() -> Bool {
         guard step == .success, let form, let onRegistered else { return false }
+        guard !handedOver else { return true }
+        handedOver = true
         onRegistered(form)
         return true
     }

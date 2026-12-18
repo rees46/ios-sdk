@@ -503,6 +503,79 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertFalse(screen.codeStep.resendLink.isHidden)
     }
 
+    // MARK: - The resend and the check
+
+    /// In a key window, where the code field can take the focus.
+    private func showInAKeyWindow() {
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+    }
+
+    func testNoCodeIsCheckedWhileAResendGoes() {
+        toCodeStep()
+        clock.advance(30)
+        screen.codeStep.resendLink.sendActions(for: .touchUpInside)
+        waitForSend(2)
+        // The first SMS comes after all, and the autofill puts its code in.
+        screen.codeField.typeForTest("123456")
+        settle()
+        XCTAssertTrue(source.checks.isEmpty, "no check under a resend: its answer would empty the field under the check")
+        XCTAssertFalse(screen.codeStep.confirm.button.isEnabled)
+        screen.codeStep.confirm.button.sendActions(for: .touchUpInside)
+        settle()
+        XCTAssertTrue(source.checks.isEmpty)
+
+        source.answerSend(.ok)
+        XCTAssertTrue(spin(until: { self.clock.started == 2 }), "the new code counts anew")
+        XCTAssertEqual(screen.codeField.code, "", "the new code — an empty field")
+        XCTAssertFalse(screen.codeField.danger, "no Wrong code under empty cells")
+        screen.codeField.typeForTest("654321")
+        waitForCheck()
+        XCTAssertEqual(source.checks.map(\.code), ["654321"])
+    }
+
+    func testACodeTypedUnderAResendThatFailedIsConfirmed() {
+        toCodeStep()
+        clock.advance(30)
+        screen.codeStep.resendLink.sendActions(for: .touchUpInside)
+        waitForSend(2)
+        screen.codeField.typeForTest("123456")
+        source.answerSend(.error(nil))
+        XCTAssertTrue(spin(until: { !self.toasts.isEmpty }))
+        XCTAssertEqual(screen.codeField.code, "123456", "a failed resend keeps the code")
+        XCTAssertTrue(source.checks.isEmpty)
+        XCTAssertTrue(screen.codeStep.confirm.button.isEnabled)
+        screen.codeStep.confirm.button.sendActions(for: .touchUpInside)
+        waitForCheck()
+        XCTAssertEqual(source.checks.map(\.code), ["123456"])
+    }
+
+    func testAfterOkTheCodeStepStopsAndSignsInOnce() {
+        showInAKeyWindow()
+        toCodeStep()
+        XCTAssertTrue(screen.codeField.isFirstResponder)
+        screen.codeField.typeForTest("123456")
+        waitForCheck()
+        screen.codeStep.confirm.button.sendActions(for: .touchUpInside)
+        source.answerCheck(.ok)
+        XCTAssertTrue(spin(until: { self.signedIn.count == 1 }))
+        XCTAssertFalse(screen.codeField.isFirstResponder, "no focus and no keyboard after the sign-in")
+        XCTAssertNil(clock.tick, "the countdown stands")
+        XCTAssertFalse(screen.codeField.isEnabled)
+        XCTAssertFalse(screen.codeStep.confirm.button.isEnabled)
+        XCTAssertFalse(screen.codeStep.resendLink.isEnabled)
+
+        screen.codeStep.confirm.button.sendActions(for: .touchUpInside)
+        screen.codeField.typeForTest("1")
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        settle()
+        XCTAssertNil(clock.tick, "a show after the sign-in does not start the countdown again")
+        XCTAssertFalse(screen.codeField.isFirstResponder)
+        XCTAssertEqual(source.checks.count, 1)
+        XCTAssertEqual(signedIn, ["+7 900 123-45-67"], "one sign-in")
+    }
+
     // MARK: - Late answers
 
     func testASendAnswerAfterLeavingTheScreenIsDropped() {

@@ -16,7 +16,7 @@ import UIKit
 /// - **код** — `check-rosette`, «We sent an SMS with a confirmation code to {phone}» (номер — как его
 ///   вернул `formatPhone` хоста, без него — как введён), поле кода `codeField`, «Confirm» и повтор через
 ///   30 с. Набран весь код — проверка сразу (`source.checkCode(phone, code, .login, nil)`). `ok` —
-///   `onSignedIn(phone)`, экрана успеха у входа нет; `wrongCode` — ошибка поля; `error` — тост с
+///   `onSignedIn(phone)`, один раз: шаг кода дальше заперт, экрана успеха у входа нет; `wrongCode` — ошибка поля; `error` — тост с
 ///   сообщением хоста (или `errorText`), `onError` и пустое поле. `wrongCode` в ответ на `sendCode` —
 ///   ошибка без сообщения.
 ///

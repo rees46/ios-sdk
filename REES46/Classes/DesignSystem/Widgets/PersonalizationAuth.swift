@@ -487,9 +487,12 @@ final class AuthScreenBody: UIView {
 /// LG/Default Text/Hint, после него — ссылка кита (Text/Link, по умолчанию Brand/Primary).
 ///
 /// Набран весь код — проверка сразу; «Confirm» активна, когда код набран. Пока идёт проверка,
-/// кнопка в загрузке, поле выключено. `wrongCode` — ошибка поля; `error` — `onFailure` с сообщением
-/// и пустое поле; `ok` — `onChecked`. Повтор зовёт `sendCode` и запускает отсчёт заново; `wrongCode`
-/// в ответ на повтор — ошибка без сообщения.
+/// кнопка в загрузке, поле выключено, повтора нет. `wrongCode` — ошибка поля; `error` — `onFailure` с
+/// сообщением и пустое поле; `ok` — `onChecked`, один раз: шаг остановлен до нового `start` — поле,
+/// кнопка и ссылка выключены, отсчёт стоит, фокуса и клавиатуры нет. Повтор зовёт `sendCode` и
+/// запускает отсчёт заново; пока он идёт, код не проверяется: новый код стёр бы проверяемый.
+/// `wrongCode` в ответ на повтор — ошибка без сообщения; ответ повтора, пришедший к проверке или
+/// после `ok`, ничего на шаге не меняет.
 final class AuthCodeStep: UIView {
 
     /// Высота строки повтора — из макета.
@@ -663,7 +666,7 @@ final class AuthCodeStep: UIView {
     }
 
     private func startTicking() {
-        guard stopTicking == nil, resendAt != nil, window != nil else { return }
+        guard stopTicking == nil, resendAt != nil, window != nil, !isDone else { return }
         stopTicking = clock.everySecond { [weak self] in self?.tick() }
     }
 
@@ -693,7 +696,8 @@ final class AuthCodeStep: UIView {
         }
         confirm.text = confirmText
         confirm.isLoading = isChecking
-        confirm.isActive = source != nil && codeField.isComplete && !isDone
+        // Пока идёт повтор, код не проверяется: ответ повтора стёр бы его.
+        confirm.isActive = source != nil && codeField.isComplete && !isDone && !isResending
         codeField.isEnabled = !isChecking && !isDone
 
         let left = secondsLeft
@@ -717,9 +721,10 @@ final class AuthCodeStep: UIView {
         check()
     }
 
-    /// Проверка набранного кода; вторая, пока идёт первая, не уходит.
+    /// Проверка набранного кода; вторая, пока идёт первая, не уходит, как и проверка во время повтора
+    /// и после `ok`.
     func check() {
-        guard let source, let phone, codeField.isComplete, !isChecking, !isDone else { return }
+        guard let source, let phone, codeField.isComplete, !isChecking, !isResending, !isDone else { return }
         let code = codeField.code
         let purpose = self.purpose
         let form = self.form
@@ -737,9 +742,11 @@ final class AuthCodeStep: UIView {
         isChecking = false
         switch result {
         case .ok:
+            // Шаг остановлен: отсчёт стоит, фокуса и клавиатуры нет.
             isDone = true
             stopTicking?()
             stopTicking = nil
+            codeField.resignFirstResponder()
             render()
             onChecked?()
         case .wrongCode:
@@ -774,6 +781,8 @@ final class AuthCodeStep: UIView {
     private func resent(_ result: PersonalizationAuthResult, seq current: Int) {
         guard current == seq, isResending else { return }
         isResending = false
+        // К проверке или к принятому коду ответ повтора опоздал: поле, ошибка, отсчёт и фокус — как есть.
+        guard !isChecking, !isDone else { return render() }
         switch result {
         case .ok:
             codeField.clear()
