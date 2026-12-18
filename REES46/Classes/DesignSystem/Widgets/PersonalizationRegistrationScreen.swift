@@ -87,8 +87,9 @@ public final class PersonalizationRegistrationScreen: UIView {
     /// Согласие на новости и предложения — `newsletter` формы.
     public let newsletterCheckbox = PersonalizationCheckboxWithLabel()
 
-    /// Поле кода; длину (по умолчанию 6) и подпись VoiceOver задаёт хост. `onChange` и `onComplete`
-    /// заняты экраном.
+    /// Поле кода; длину (по умолчанию 6) и подпись VoiceOver задаёт хост. Его `onChange` и
+    /// `onComplete` — хосту: экран слушает поле сам. Код, поставленный хостом (`code`), — то же, что
+    /// ввод; код из SMS лучше подать через `fillCode(_:)`.
     public let codeField = PersonalizationCodeField()
 
     /// Шаг успеха: иконка `check-rosette` Brand/Primary, текст и «Continue».
@@ -259,6 +260,13 @@ public final class PersonalizationRegistrationScreen: UIView {
         body.show(formStep)
         render()
         return true
+    }
+
+    /// Код из SMS, который прочитал хост, — как ввод покупателя: цифры текста по ячейкам, полный код
+    /// уходит на проверку. Только на шаге кода и пока поле включено; текст SMS годится — берутся цифры.
+    public func fillCode(_ code: String) {
+        guard step == .code else { return }
+        codeStep.fill(code)
     }
 
     /// Явный инстанс вместо резолва по `shopId` — только для кода экрана.

@@ -486,11 +486,13 @@ final class AuthScreenBody: UIView {
 /// «Confirm» LG primary 48 во всю ширину; через 16 строка повтора высотой 28 по центру: отсчёт
 /// LG/Default Text/Hint, после него — ссылка кита (Text/Link, по умолчанию Brand/Primary).
 ///
-/// Набран весь код — проверка сразу; «Confirm» активна, когда код набран. Пока идёт проверка,
-/// кнопка в загрузке, поле выключено, повтора нет. `wrongCode` — ошибка поля; `error` — `onFailure` с
-/// сообщением и пустое поле; `ok` — `onChecked`, один раз: шаг остановлен до нового `start` — поле,
-/// кнопка и ссылка выключены, отсчёт стоит, фокуса и клавиатуры нет. Повтор зовёт `sendCode` и
-/// запускает отсчёт заново; пока он идёт, код не проверяется: новый код стёр бы проверяемый.
+/// Набран весь код — проверка сразу, и код, который хост поставил в поле сам (`code`, `fill`), тоже:
+/// поле экран слушает не через его `onChange` / `onComplete`, они остаются хосту. «Confirm» активна,
+/// когда код набран. Пока идёт проверка, кнопка в загрузке, поле выключено, повтора нет. `wrongCode` —
+/// ошибка поля; `error` — `onFailure` с сообщением и пустое поле; `ok` — `onChecked`, один раз: шаг
+/// остановлен до нового `start` — поле, кнопка и ссылка выключены, отсчёт стоит, фокуса и клавиатуры
+/// нет. Повтор зовёт `sendCode` и запускает отсчёт заново; пока он идёт, код не проверяется: новый код
+/// стёр бы проверяемый.
 /// `wrongCode` в ответ на повтор — ошибка без сообщения; ответ повтора, пришедший к проверке или
 /// после `ok`, ничего на шаге не меняет.
 ///
@@ -548,6 +550,8 @@ final class AuthCodeStep: UIView {
     private(set) var isDone = false
     /// Когда можно отправить код ещё раз.
     private(set) var resendAt: Date?
+    /// Шаг открыт: от `start` до `stop`. Закрытый код не проверяет, даже если поле заполнили.
+    private(set) var isOpen = false
 
     private var seq = 0
     private var stopTicking: (() -> Void)?
@@ -570,8 +574,7 @@ final class AuthCodeStep: UIView {
 
         messageLabel.numberOfLines = 0
 
-        codeField.onComplete = { [weak self] _ in self?.check() }
-        codeField.onChange = { [weak self] _ in self?.render() }
+        codeField.onDigitsChanged = { [weak self] in self?.digitsChanged() }
         confirm.button.addTarget(self, action: #selector(confirmTapped), for: .touchUpInside)
         resendLink.addTarget(self, action: #selector(resendTapped), for: .touchUpInside)
 
@@ -638,6 +641,7 @@ final class AuthCodeStep: UIView {
         self.purpose = purpose
         self.form = form
         isDone = false
+        isOpen = true
         codeField.clear()
         codeField.isEnabled = true
         resendAt = clock.now().addingTimeInterval(TimeInterval(AuthScreenParts.resendDelay))
@@ -649,6 +653,7 @@ final class AuthCodeStep: UIView {
     /// Шаг закрыт: ответы, что ещё в пути, не нужны; отсчёт стоит.
     func stop() {
         seq += 1
+        isOpen = false
         isChecking = false
         isResending = false
         focusOnShow = false
@@ -746,10 +751,24 @@ final class AuthCodeStep: UIView {
         check()
     }
 
+    /// Цифры поменялись — ввод покупателя или код хоста: ошибка снята, кнопка — по набранному, полный
+    /// код — на проверку.
+    private func digitsChanged() {
+        if codeField.danger { codeField.danger = false }
+        render()
+        if codeField.isComplete { check() }
+    }
+
+    /// Код из SMS, прочитанный хостом, — как ввод. Закрытый шаг и выключенное поле его не берут.
+    func fill(_ code: String) {
+        guard isOpen else { return }
+        codeField.fill(code)
+    }
+
     /// Проверка набранного кода; вторая, пока идёт первая, не уходит, как и проверка во время повтора
     /// и после `ok`.
     func check() {
-        guard let source, let phone, codeField.isComplete, !isChecking, !isResending, !isDone else { return }
+        guard isOpen, let source, let phone, codeField.isComplete, !isChecking, !isResending, !isDone else { return }
         let code = codeField.code
         let purpose = self.purpose
         let form = self.form

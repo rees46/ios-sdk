@@ -77,8 +77,9 @@ public final class PersonalizationLoginScreen: UIView {
     /// `onTextChange` поля занят экраном.
     public let phoneField = PersonalizationInputField(size: .lg, type: .input)
 
-    /// Поле кода; длину (по умолчанию 6) и подпись VoiceOver задаёт хост. `onChange` и `onComplete`
-    /// заняты экраном.
+    /// Поле кода; длину (по умолчанию 6) и подпись VoiceOver задаёт хост. Его `onChange` и
+    /// `onComplete` — хосту: экран слушает поле сам. Код, поставленный хостом (`code`), — то же, что
+    /// ввод; код из SMS лучше подать через `fillCode(_:)`.
     public let codeField = PersonalizationCodeField()
 
     /// Магазин; `nil` — единственный зарегистрированный. Менять до показа.
@@ -224,6 +225,13 @@ public final class PersonalizationLoginScreen: UIView {
         body.show(phoneStep)
         render()
         return true
+    }
+
+    /// Код из SMS, который прочитал хост, — как ввод покупателя: цифры текста по ячейкам, полный код
+    /// уходит на проверку. Только на шаге кода и пока поле включено; текст SMS годится — берутся цифры.
+    public func fillCode(_ code: String) {
+        guard step == .code else { return }
+        codeStep.fill(code)
     }
 
     /// Явный инстанс вместо резолва по `shopId` — только для кода экрана.

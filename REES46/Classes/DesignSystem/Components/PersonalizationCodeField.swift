@@ -19,7 +19,8 @@ import UIKit
 /// конце, маркеров выделения нет; набранное дописывается в конец, стирание — последней цифры, где
 /// бы ни оказалась каретка. Ошибку снимает любой следующий ввод — цифра или стирание.
 /// `onComplete` — когда набраны все цифры, один раз на код: тот же код, вставленный ещё раз, его не
-/// зовёт. `code`, заданный снаружи, и `clear()` колбэков не зовут.
+/// зовёт. `code`, заданный снаружи, и `clear()` колбэков не зовут. Экраны входа и регистрации слушают
+/// поле сами: его `onChange` и `onComplete` у них остаются хосту.
 ///
 /// VoiceOver видит одно поле: подпись `accessibilityLabel` (по умолчанию «Confirmation code»), значение —
 /// набранные цифры. Ячейки ему не видны, сообщение об ошибке — отдельный текст под полем.
@@ -51,9 +52,12 @@ public final class PersonalizationCodeField: UIControl {
     public var code: String {
         get { digits }
         set {
-            digits = String(Self.digits(in: newValue).prefix(length))
+            let next = String(Self.digits(in: newValue).prefix(length))
+            let changed = next != digits
+            digits = next
             input.text = digits
             render()
+            if changed { onDigitsChanged?() }
         }
     }
 
@@ -115,6 +119,16 @@ public final class PersonalizationCodeField: UIControl {
     }
 
     // MARK: - Внутреннее
+
+    /// Цифры поменялись — вводом, вставкой, автозаполнением или `code`, заданным снаружи (`clear()` — нет).
+    /// Для экранов кита: им ввод и код хоста — одно, а `onChange` и `onComplete` остаются хосту.
+    var onDigitsChanged: (() -> Void)?
+
+    /// Код, поданный как ввод (код из SMS, прочитанный хостом): цифры текста — весь код вместо
+    /// набранного, полный — `onComplete`. Выключенное поле его не берёт.
+    func fill(_ text: String) {
+        replace(NSRange(location: 0, length: digits.utf16.count), with: text)
+    }
 
     /// Скрытое поле ввода поверх ячеек: клавиатура, вставка, автозаполнение, VoiceOver.
     let input = CodeInput()
@@ -286,6 +300,7 @@ public final class PersonalizationCodeField: UIControl {
         }
         render()
         sendActions(for: .valueChanged)
+        onDigitsChanged?()
         onChange?(next)
         if next.count == length { onComplete?(next) }
     }

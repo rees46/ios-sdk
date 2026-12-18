@@ -576,6 +576,51 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(signedIn, ["+7 900 123-45-67"], "one sign-in")
     }
 
+    // MARK: - The host's code
+
+    func testACodeTheHostPutsInIsInputAndTheFieldsCallbacksStayTheHosts() {
+        var changes: [String] = []
+        var completions: [String] = []
+        screen.codeField.onChange = { changes.append($0) }
+        screen.codeField.onComplete = { completions.append($0) }
+        screen.fillCode("123456")
+        XCTAssertEqual(screen.codeField.code, "", "no code on the phone step")
+        toCodeStep()
+
+        screen.fillCode("Your code: 12-34")
+        XCTAssertEqual(screen.codeField.code, "1234")
+        XCTAssertFalse(screen.codeStep.confirm.button.isEnabled)
+        screen.fillCode("Code 654321, valid for 5 minutes")
+        waitForCheck()
+        XCTAssertEqual(source.checks.map(\.code), ["654321"], "a whole code goes to the check, as typed")
+        XCTAssertEqual(changes, ["1234", "654321"], "the field's callbacks are the host's")
+        XCTAssertEqual(completions, ["654321"])
+        screen.fillCode("111111")
+        XCTAssertEqual(screen.codeField.code, "654321", "nothing goes into a field under the check")
+
+        source.answerCheck(.wrongCode)
+        XCTAssertTrue(spin(until: { !self.screen.isChecking }))
+        XCTAssertTrue(screen.codeField.danger)
+        screen.codeField.code = "222222"
+        waitForCheck(2)
+        XCTAssertEqual(source.checks.map(\.code), ["654321", "222222"], "the code the host sets on the field is input too")
+        source.answerCheck(.wrongCode)
+        XCTAssertTrue(spin(until: { !self.screen.isChecking }))
+        XCTAssertTrue(screen.codeField.danger)
+        screen.codeField.code = "22233"
+        XCTAssertFalse(screen.codeField.danger, "as input, the host's code takes the error away")
+        XCTAssertFalse(screen.codeStep.confirm.button.isEnabled, "Confirm follows the code the host set")
+        screen.codeField.code = "222333"
+        waitForCheck(3)
+        source.answerCheck(.ok)
+        XCTAssertTrue(spin(until: { self.signedIn.count == 1 }))
+        screen.fillCode("333333")
+        XCTAssertTrue(screen.goBack())
+        screen.codeField.code = "444444"
+        settle()
+        XCTAssertEqual(source.checks.count, 3, "no check after ok or off the code step")
+    }
+
     // MARK: - A screen that is not shown
 
     func testCreateAnAccountWaitsForTheSend() {

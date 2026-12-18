@@ -116,6 +116,7 @@ final class PersonalizationAuthPublicApiTests: XCTestCase {
         screen.phoneField.placeholder = "+7 (900) 000-00-00"
         screen.codeField.accessibilityLabel = "Код"
         screen.title.showBack = true
+        screen.fillCode("123456")
         XCTAssertFalse(screen.goBack(), "the phone is the first step")
         XCTAssertEqual(screen.titleText, "Вход")
     }
@@ -152,6 +153,7 @@ final class PersonalizationAuthPublicApiTests: XCTestCase {
         screen.isScrollEnabled = true
         screen.nameField.placeholder = "Анна"
         screen.successState.message = "Добро пожаловать"
+        screen.fillCode("123456")
         XCTAssertFalse(screen.goBack())
         XCTAssertEqual(screen.screenName, "sign-up")
     }

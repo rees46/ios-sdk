@@ -282,6 +282,22 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertEqual(registered, [anna])
     }
 
+    func testACodeTheHostPutsInIsInput() {
+        var completions: [String] = []
+        screen.codeField.onComplete = { completions.append($0) }
+        toCodeStep()
+        screen.fillCode("123456")
+        waitForCheck()
+        XCTAssertEqual(source.checks, [.init(phone: "+7 900 123-45-67", code: "123456", purpose: .registration, form: anna)])
+        XCTAssertEqual(completions, ["123456"], "the field's callbacks are the host's")
+        source.answerCheck(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .success }))
+        screen.fillCode("654321")
+        screen.codeField.code = "654321"
+        settle()
+        XCTAssertEqual(source.checks.count, 1)
+    }
+
     func testTheCodeFieldTakesTheFocusOnlyOnAShownScreen() {
         window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
