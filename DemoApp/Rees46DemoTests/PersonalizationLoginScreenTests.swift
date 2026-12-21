@@ -405,6 +405,37 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertTrue(toasts.isEmpty)
     }
 
+    /// A code of 4 digits, as the loyalty program's: the host sets `codeField.length`, and the whole step
+    /// goes by it — Confirm, the check of a full code, the field's `onComplete` and `fillCode`.
+    func testACodeOfFourDigitsIsCheckedAtItsFourthDigitAndByFillCode() {
+        var completions: [String] = []
+        screen.codeField.length = 4
+        screen.codeField.onComplete = { completions.append($0) }
+        toCodeStep()
+        screen.codeField.typeForTest("123")
+        XCTAssertFalse(screen.codeStep.confirm.button.isEnabled, "three digits of four")
+        settle()
+        XCTAssertTrue(source.checks.isEmpty)
+        screen.codeField.typeForTest("4")
+        waitForCheck()
+        XCTAssertEqual(source.checks, [.init(phone: "+7 900 123-45-67", code: "1234", purpose: .login, form: nil)])
+        XCTAssertEqual(completions, ["1234"], "the field's onComplete stays the host's")
+        source.answerCheck(.wrongCode)
+        XCTAssertTrue(spin(until: { !self.screen.isChecking }))
+        XCTAssertTrue(screen.codeField.danger)
+        XCTAssertTrue(screen.codeStep.confirm.button.isEnabled, "Confirm is on at four digits")
+        screen.codeStep.confirm.button.sendActions(for: .touchUpInside)
+        waitForCheck(2)
+        source.answerCheck(.wrongCode)
+        XCTAssertTrue(spin(until: { !self.screen.isChecking }))
+
+        screen.fillCode("Your code: 5678. It is valid for 5 minutes")
+        waitForCheck(3)
+        XCTAssertEqual(source.checks.map(\.code), ["1234", "1234", "5678"], "fillCode takes the first four digits")
+        source.answerCheck(.ok)
+        XCTAssertTrue(spin(until: { self.signedIn == ["+7 900 123-45-67"] }))
+    }
+
     func testAWrongCodeIsTheFieldsErrorAndConfirmChecksItAgain() {
         toCodeStep()
         screen.codeField.typeForTest("000000")

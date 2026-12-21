@@ -332,6 +332,33 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertEqual(registered, [anna])
     }
 
+    /// A code of 4 digits, as the loyalty program's: the host sets `codeField.length`; the check goes at
+    /// the fourth digit with the form, Confirm is on at four, `fillCode` takes four.
+    func testACodeOfFourDigitsIsCheckedAtItsFourthDigitAndByFillCode() {
+        var completions: [String] = []
+        screen.codeField.length = 4
+        screen.codeField.onComplete = { completions.append($0) }
+        toCodeStep()
+        screen.codeField.typeForTest("987")
+        XCTAssertFalse(screen.codeStep.confirm.button.isEnabled, "three digits of four")
+        settle()
+        XCTAssertTrue(source.checks.isEmpty)
+        screen.codeField.typeForTest("6")
+        waitForCheck()
+        XCTAssertEqual(source.checks, [.init(phone: "+7 900 123-45-67", code: "9876", purpose: .registration, form: anna)])
+        XCTAssertEqual(completions, ["9876"])
+        source.answerCheck(.wrongCode)
+        XCTAssertTrue(spin(until: { !self.screen.isChecking }))
+        XCTAssertTrue(screen.codeField.danger)
+        XCTAssertTrue(screen.codeStep.confirm.button.isEnabled, "Confirm is on at four digits")
+
+        screen.fillCode("4321 is your code")
+        waitForCheck(2)
+        XCTAssertEqual(source.checks.map(\.code), ["9876", "4321"])
+        source.answerCheck(.ok)
+        XCTAssertTrue(spin(until: { self.screen.step == .success }))
+    }
+
     func testACodeTheHostPutsInIsInput() {
         var completions: [String] = []
         screen.codeField.onComplete = { completions.append($0) }

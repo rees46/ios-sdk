@@ -177,4 +177,24 @@ final class PersonalizationAuthPublicApiTests: XCTestCase {
         XCTAssertFalse(field.danger)
         XCTAssertFalse(field.isFirstResponder)
     }
+
+    /// The kit's ready source on the loyalty program's codes, its text of a refused secret, and the SDK's
+    /// root methods under it, as an app calls them. Nothing is called on a real instance: the fake sends
+    /// nothing.
+    func testTheReadySourceOfTheLoyaltyCodesAndTheRootMethods() {
+        let sdk: PersonalizationSDK = FakeSDK(shopId: "public-api")
+        let loyalty = PersonalizationLoyaltyAuthSource(sdk: sdk, shopSecret: "secret")
+        XCTAssertEqual(PersonalizationLoyaltyAuthSource.defaultSecretNotAcceptedText, "The shop's secret was not accepted")
+        XCTAssertEqual(loyalty.secretNotAcceptedText, PersonalizationLoyaltyAuthSource.defaultSecretNotAcceptedText)
+        loyalty.secretNotAcceptedText = "Секрет магазина не принят"
+        let screen = PersonalizationLoginScreen(shopId: "public-api")
+        screen.source = loyalty
+        screen.codeField.length = 4
+        XCTAssertEqual(screen.codeField.length, 4)
+
+        let send: (String, String, String, @escaping (Result<Void, SdkError>) -> Void) -> Void = sdk.sendLoyaltyCode(shopSecret:phone:event:completion:)
+        let check: (String, String, String, String, @escaping (Result<Bool, SdkError>) -> Void) -> Void = sdk.checkLoyaltyCode(shopSecret:phone:event:code:completion:)
+        XCTAssertNotNil(send)
+        XCTAssertNotNil(check)
+    }
 }
