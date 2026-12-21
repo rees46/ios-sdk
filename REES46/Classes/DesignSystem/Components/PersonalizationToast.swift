@@ -10,6 +10,12 @@ import UIKit
 /// В макете он покрашен сырым #000 без переменной — здесь Text/Primary, чтобы тост
 /// читался и в тёмной теме. Однострочный тост — 50 в высоту.
 ///
+/// Строка 18 ниже самого шрифта (у системного 21,5, у Inter 21,8): в двух строках
+/// заглавные с надстрочными знаками второй строки («Ё», «Й», «É», «Ü») налезали на первую,
+/// и её хвосты «д», «р», «у» срезались. Поэтому строка 22, а поля по вертикали на ту же
+/// разницу меньше — 14: однострочный тост по-прежнему 14 + 22 + 14 = 50, текст в нём по
+/// центру, а строки длинного не налезают друг на друга.
+///
 /// Саму плашку можно положить куда угодно как обычную вью, но обычно её показывает
 /// `show(_:in:position:duration:)`: поверх экрана, с появлением и исчезновением.
 /// Тень на самом тосте, фон и скругление — на внутренней подложке, как у инап-попапа.
@@ -52,7 +58,8 @@ public final class PersonalizationToast: UIView {
         label.translatesAutoresizingMaskIntoConstraints = false
         surface.addSubview(label)
 
-        let vertical = PersonalizationSpacing.xl     // 16
+        // 16 макета без половины прибавки к строке: 16 − (22 − 18) / 2 = 14.
+        let vertical = PersonalizationSpacing.xl - (Self.textStyle.lineHeight - Self.textStyle.size) / 2
         let horizontal = PersonalizationSpacing.xl2  // 20
         NSLayoutConstraint.activate([
             surface.topAnchor.constraint(equalTo: topAnchor),
@@ -110,8 +117,9 @@ public final class PersonalizationToast: UIView {
         }
     }
 
-    /// Medium 18/18 без трекинга — в типографической шкале такой ступени нет.
-    private static let textStyle = PersonalizationTextStyle(size: 18, lineHeight: 18, tracking: 0, weight: .medium)
+    /// Medium 18 без трекинга — в типографической шкале такой ступени нет. Строка 22, а не 18
+    /// макета: в 18 буквы шрифта не помещаются (см. описание типа).
+    private static let textStyle = PersonalizationTextStyle(size: 18, lineHeight: 22, tracking: 0, weight: .medium)
 
     // MARK: - Показ
 
