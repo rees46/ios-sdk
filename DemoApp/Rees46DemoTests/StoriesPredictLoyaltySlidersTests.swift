@@ -54,6 +54,12 @@ final class StoriesPredictLoyaltySlidersTests: CoreScenarioTestCase {
                 locationId: text("locationId"), promoCodes: args["promoCodes"] as? [String],
                 chargeBonuses: args["chargeBonuses"] as? Bool, currentTime: text("currentTime")
             ) { finish($0) }
+        case "loyalty.sendCode":
+            sdk.loyalty.sendCode(shopSecret: text("shopSecret") ?? "", phone: text("phone") ?? "", event: text("event") ?? "") { finish($0) }
+        case "loyalty.checkCode":
+            sdk.loyalty.checkCode(
+                shopSecret: text("shopSecret") ?? "", phone: text("phone") ?? "", event: text("event") ?? "", code: text("code") ?? ""
+            ) { finish($0) }
         case "sliders.get":
             sdk.sliders.get(code: text("code") ?? "", tags: args["tags"] as? [String], locationId: text("locationId")) { finish($0) }
         case "tracking.bannerView":
@@ -88,7 +94,7 @@ final class StoriesPredictLoyaltySlidersTests: CoreScenarioTestCase {
         let sdk = makeV2(shop)
         // The events of the banners go through the queue: their own test is below.
         let cases = try cases().filter { $0.item.request != nil && $0.item.call?.namespace != "tracking" }
-        XCTAssertEqual(cases.count, 9)
+        XCTAssertEqual(cases.count, 11)
         for (item, raw) in cases {
             let call = try XCTUnwrap(item.call, item.name)
             let expected = try XCTUnwrap(item.request)
@@ -111,7 +117,18 @@ final class StoriesPredictLoyaltySlidersTests: CoreScenarioTestCase {
             for (key, value) in expected.body {
                 XCTAssertTrue((request.body[key] as AnyObject?)?.isEqual(value) ?? false, "\(item.name): \(key) = \(String(describing: request.body[key]))")
             }
-            // What the core adds: in the query of a GET, in the body of a POST.
+            // What the core adds: in the query of a GET, in the body of a POST. A method with the shop's
+            // secret lists the only common fields it goes with (decision 0006): the shop's id.
+            if let listed = (raw["request"] as? [String: Any])?["commonFields"] as? [String] {
+                XCTAssertEqual(listed, ["shop_id"], item.name)
+                let fields = request.method == "GET" ? request.query.mapValues { $0 as Any } : request.body
+                XCTAssertEqual(fields["shop_id"] as? String, shop, item.name)
+                for field in ["did", "sid", "seance", "stream", "segment", "email", "external_id", "loyalty_id", "telegram_id", "phone"] {
+                    XCTAssertNil(fields[field], "\(item.name): no \(field)")
+                }
+                XCTAssertEqual(fields["shop_secret"] as? String, call.args["shopSecret"] as? String, item.name)
+                continue
+            }
             let common: [String: String?] = request.method == "GET"
                 ? ["shop_id": request.query["shop_id"], "did": request.query["did"], "sid": request.query["sid"],
                    "seance": request.query["seance"], "stream": request.query["stream"], "segment": request.query["segment"]]
@@ -142,7 +159,7 @@ final class StoriesPredictLoyaltySlidersTests: CoreScenarioTestCase {
         let shop = newShop()
         let sdk = makeV2(shop)
         let cases = try cases().filter { $0.item.expectedError != nil && $0.item.response == nil }
-        XCTAssertEqual(cases.count, 14)
+        XCTAssertEqual(cases.count, 22)
         for (item, _) in cases {
             let call = try XCTUnwrap(item.call, item.name)
             let result = run(call, on: sdk)
@@ -172,8 +189,12 @@ final class StoriesPredictLoyaltySlidersTests: CoreScenarioTestCase {
             let result = run(call, on: sdk)
             XCTAssertEqual(requests(path, shop).count, before + 1, "\(item.name): one request, not repeated")
             switch result {
-            case .success?:
+            case .success(let value)?:
                 XCTAssertNil(item.expectedError, item.name)
+                // `loyalty.checkCode`'s answer, a wrong code's 400 among them, is a value.
+                if let expected = item.expect["result"] as? Bool {
+                    XCTAssertEqual(value as? Bool, expected, item.name)
+                }
             case .failure(let error)?:
                 XCTAssertTrue(item.expectedError?.matches(error) == true, "\(item.name): \(error)")
             case nil:
@@ -192,6 +213,8 @@ final class StoriesPredictLoyaltySlidersTests: CoreScenarioTestCase {
         case "loyalty.join": return "/loyalty/members/join"
         case "loyalty.getStatus": return "/loyalty/members/status"
         case "loyalty.getPromotions": return "/loyalty/promos/for-client"
+        case "loyalty.sendCode": return "/loyalty/otp/send"
+        case "loyalty.checkCode": return "/loyalty/otp/check"
         case "sliders.get": return "/slider"
         default: return nil
         }
@@ -204,7 +227,7 @@ final class StoriesPredictLoyaltySlidersTests: CoreScenarioTestCase {
         let sdk = makeLegacy(shop)
         let calls = try cases().compactMap { $0.item.request != nil ? $0.item.call : nil }
         let names = Set(calls.map(\.name))
-        XCTAssertEqual(names.count, 8, "\(names)")
+        XCTAssertEqual(names.count, 10, "\(names)")
         for call in calls {
             XCTAssertEqual(error(of: run(call, on: sdk)), .notInitialized, call.name)
         }
