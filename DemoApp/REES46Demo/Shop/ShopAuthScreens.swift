@@ -2,9 +2,10 @@ import UIKit
 import REES46
 
 /// Log in (the layout's PersonalAccount / Login): the kit's `PersonalizationLoginScreen` under the shop's
-/// header, opened by the account's "Log in". The codes come from the demo's stub (`ShopAuthStub`): no
-/// SMS goes out, any code but 000000 signs in — the note under the steps says so. The screen reports
-/// itself to popups v3 as `login` on its own.
+/// header, opened by the account's "Log in". The codes come from the demo's "shop backend"
+/// (`ShopAuthCodes`): built with its local keys, the loyalty program's SMS codes of 4 digits; without
+/// them, the stub (`ShopAuthStub`) — no SMS goes out, any code but 000000 signs in, and the note under the
+/// steps says so. The screen reports itself to popups v3 as `login` on its own.
 ///
 /// Signed in, the demo keeps the customer on the device, tells the SDK the profile and goes back to the
 /// account. "Create an account" opens the registration. The swipe from the edge on the code step goes back
@@ -20,10 +21,9 @@ final class ShopLoginViewController: UIViewController, ShopSteppedScreen {
         super.viewDidLoad()
         view.backgroundColor = PersonalizationColor.backgroundGeneric
 
-        screen.source = ShopAuthStub()
+        ShopAuthCodes.make().apply(to: screen)
         screen.validatePhone = ShopPhone.validate
         screen.formatPhone = ShopPhone.format
-        screen.noteText = ShopAuthStub.note
         screen.phoneField.placeholder = "+7 (900) 000-00-00"
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         screen.onRegister = { [weak self] in
@@ -33,7 +33,8 @@ final class ShopLoginViewController: UIViewController, ShopSteppedScreen {
             ShopAuth.signedIn(ShopSignIn.shared.signedIn(phone: phone))
             self?.backToAccount()
         }
-        screen.onError = { message in print("[demo shop] the code did not go: \(message ?? "no message")") }
+        // Only that it failed: the kind and the HTTP status are in the SDK's log; the text is on the screen.
+        screen.onError = { _ in print("[demo shop] the code did not go") }
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensAccount: false)
         screen.shopPinScreen(to: view, under: header)
         edgeSwipe = ShopEdgeSwipeBack(screen: screen, on: view)
@@ -41,7 +42,7 @@ final class ShopLoginViewController: UIViewController, ShopSteppedScreen {
 }
 
 /// Sign up (the layout's PersonalAccount / Registration): the kit's `PersonalizationRegistrationScreen`
-/// with the same stub of codes, opened by "Create an account". "Continue" on its success keeps the
+/// with the same source of codes, opened by "Create an account". "Continue" on its success keeps the
 /// customer — the phone, the name, the e-mail — tells the SDK the profile and goes back to the account.
 /// The screen reports itself to popups v3 as `registration` on its own. The swipe from the edge on the code
 /// step goes back to the form; on the success it is "Continue": the customer is registered, and going back
@@ -57,17 +58,17 @@ final class ShopRegistrationViewController: UIViewController, ShopSteppedScreen 
         super.viewDidLoad()
         view.backgroundColor = PersonalizationColor.backgroundGeneric
 
-        screen.source = ShopAuthStub()
+        ShopAuthCodes.make().apply(to: screen)
         screen.validatePhone = ShopPhone.validate
         screen.formatPhone = ShopPhone.format
-        screen.noteText = ShopAuthStub.note
         screen.phoneField.placeholder = "+7 (900) 000-00-00"
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         screen.onRegistered = { [weak self] form in
             ShopAuth.signedIn(ShopSignIn.shared.registered(form))
             self?.backToAccount()
         }
-        screen.onError = { message in print("[demo shop] the code did not go: \(message ?? "no message")") }
+        // Only that it failed: the kind and the HTTP status are in the SDK's log; the text is on the screen.
+        screen.onError = { _ in print("[demo shop] the code did not go") }
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensAccount: false)
         screen.shopPinScreen(to: view, under: header)
         edgeSwipe = ShopEdgeSwipeBack(screen: screen, on: view)

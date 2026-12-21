@@ -56,6 +56,10 @@
 	<string>https://mir-s3-cdn-cf.behance.net/projects/404/01d316151239201.Y3JvcCwzMzA0LDI1ODUsMzQzLDA.png</string>
 	<key>RECOMMENDATION_ID</key>
 	<string>655</string>
+	<key>SHOP_BACKEND_ID</key>
+	<string>$(SHOP_BACKEND_ID)</string>
+	<key>SHOP_BACKEND_SECRET</key>
+	<string>$(SHOP_BACKEND_SECRET)</string>
 	<key>SHOP_ID</key>
 	<string>c1140c8254976de297c3caf971701a</string>
 	<key>STORIES_CODE</key>

@@ -4,10 +4,15 @@ import REES46
 /// The demo's stand-in for the shop's server of SMS codes (`PersonalizationAuthSource`): nothing goes
 /// out and no SMS is sent. A code is "sent" in half a second; any full code but `000000` signs in, and
 /// `000000` is a wrong code. A real shop sends and checks the codes on its own server — the loyalty
-/// one-time codes need the shop's secret, which an app never holds.
+/// one-time codes need the shop's secret, which an app with a backend keeps there. A demo built with the
+/// local keys of its "shop backend" sends real codes instead: `ShopAuthCodes` gives the screens the kit's
+/// `PersonalizationLoyaltyAuthSource`.
 final class ShopAuthStub: PersonalizationAuthSource {
 
     static let wrongCode = "000000"
+
+    /// The digits of the stub's codes: the code field's default.
+    static let codeLength = PersonalizationCodeField.defaultLength
 
     /// The note the demo puts under the screens' steps (`noteText`), the same on the four platforms.
     static let note = "Demo: no SMS is sent. Any 6 digits sign you in; 000000 is a wrong code."

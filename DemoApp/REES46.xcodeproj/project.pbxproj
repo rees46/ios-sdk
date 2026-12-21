@@ -229,6 +229,9 @@
 		FAB0000000000000000000AA /* PersonalizationRegistrationScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAB0000000000000000000A9 /* PersonalizationRegistrationScreenTests.swift */; };
 		FAB0000000000000000000AC /* PersonalizationAuthPublicApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAB0000000000000000000AB /* PersonalizationAuthPublicApiTests.swift */; };
 		FAB0000000000000000000AE /* ShopAuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAB0000000000000000000AD /* ShopAuthTests.swift */; };
+		FAC0000000000000000000A1 /* ShopAuthBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC0000000000000000000A0 /* ShopAuthBackend.swift */; };
+		FAC0000000000000000000A2 /* ShopAuthBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC0000000000000000000A0 /* ShopAuthBackend.swift */; };
+		FAC0000000000000000000A5 /* ShopAuthBackendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC0000000000000000000A4 /* ShopAuthBackendTests.swift */; };
 		FAC0000000000000000000A7 /* LoyaltyCodesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC0000000000000000000A6 /* LoyaltyCodesTests.swift */; };
 		FA80000000000000000000A3 /* PersonalizationSubscriptionsScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA80000000000000000000A2 /* PersonalizationSubscriptionsScreenTests.swift */; };
 		FA80000000000000000000A5 /* PersonalizationSubscriptionsPublicApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA80000000000000000000A4 /* PersonalizationSubscriptionsPublicApiTests.swift */; };
@@ -513,6 +516,9 @@
 		FAB0000000000000000000A9 /* PersonalizationRegistrationScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationRegistrationScreenTests.swift; sourceTree = "<group>"; };
 		FAB0000000000000000000AB /* PersonalizationAuthPublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationAuthPublicApiTests.swift; sourceTree = "<group>"; };
 		FAB0000000000000000000AD /* ShopAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAuthTests.swift; sourceTree = "<group>"; };
+		FAC0000000000000000000A0 /* ShopAuthBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAuthBackend.swift; sourceTree = "<group>"; };
+		FAC0000000000000000000A3 /* ShopBackend.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShopBackend.xcconfig; sourceTree = "<group>"; };
+		FAC0000000000000000000A4 /* ShopAuthBackendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAuthBackendTests.swift; sourceTree = "<group>"; };
 		FAC0000000000000000000A6 /* LoyaltyCodesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoyaltyCodesTests.swift; sourceTree = "<group>"; };
 		FA80000000000000000000A2 /* PersonalizationSubscriptionsScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationSubscriptionsScreenTests.swift; sourceTree = "<group>"; };
 		FA80000000000000000000A4 /* PersonalizationSubscriptionsPublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationSubscriptionsPublicApiTests.swift; sourceTree = "<group>"; };
@@ -662,6 +668,7 @@
 				CA2700000000000000000009 /* ShopCartStoreTests.swift */,
 				FA90000000000000000000AB /* ShopOrdersTests.swift */,
 				FAB0000000000000000000AD /* ShopAuthTests.swift */,
+				FAC0000000000000000000A4 /* ShopAuthBackendTests.swift */,
 				DE3061A70000000000000009 /* DemoLinksTests.swift */,
 				B5038AC43E9130E56F51F7FB /* InstanceResolverTests.swift */,
 				BD73D08B7AB7C93491292513 /* CoreHarnessTests.swift */,
@@ -970,6 +977,8 @@
 				FA90000000000000000000A3 /* ShopOrdersScreens.swift */,
 				FAB0000000000000000000A0 /* ShopAuth.swift */,
 				FAB0000000000000000000A3 /* ShopAuthScreens.swift */,
+				FAC0000000000000000000A0 /* ShopAuthBackend.swift */,
+				FAC0000000000000000000A3 /* ShopBackend.xcconfig */,
 			);
 			path = Shop;
 			sourceTree = "<group>";
@@ -1291,6 +1300,7 @@
 				FA90000000000000000000A4 /* ShopOrdersScreens.swift in Sources */,
 				FAB0000000000000000000A1 /* ShopAuth.swift in Sources */,
 				FAB0000000000000000000A4 /* ShopAuthScreens.swift in Sources */,
+				FAC0000000000000000000A1 /* ShopAuthBackend.swift in Sources */,
 				4190AA3745EF74A3AF7E2EF3 /* ShopSupport.swift in Sources */,
 				6A59C7C622D006D3E6930B04 /* ShopProductMapper.swift in Sources */,
 				4A35BD99FEA28483127196FA /* ShopProductViewController.swift in Sources */,
@@ -1447,6 +1457,8 @@
 				FA90000000000000000000AC /* ShopOrdersTests.swift in Sources */,
 				FAB0000000000000000000A2 /* ShopAuth.swift in Sources */,
 				FAB0000000000000000000AE /* ShopAuthTests.swift in Sources */,
+				FAC0000000000000000000A2 /* ShopAuthBackend.swift in Sources */,
+				FAC0000000000000000000A5 /* ShopAuthBackendTests.swift in Sources */,
 				DE3061A70000000000000008 /* DemoLinksTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1519,6 +1531,7 @@
 /* Begin XCBuildConfiguration section */
 		607FACED1AFB9204008FA782 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = FAC0000000000000000000A3 /* ShopBackend.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++0x";
@@ -1575,6 +1588,7 @@
 		};
 		5A0B5C0D0E0F101112131401 /* Shop */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = FAC0000000000000000000A3 /* ShopBackend.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++0x";
@@ -1631,6 +1645,7 @@
 		};
 		607FACEE1AFB9204008FA782 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = FAC0000000000000000000A3 /* ShopBackend.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++0x";
