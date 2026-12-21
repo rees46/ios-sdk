@@ -77,7 +77,10 @@ final class LegacyCore: Core {
         let path = request.path
         var url = URLComponents(string: base(of: request) + path)
         var queryItems = request.query.map { URLQueryItem(name: $0.key, value: $0.value) }
-        queryItems.append(URLQueryItem(name: "stream", value: stream))
+        // A server method's request (`CoreRequest.secret`) goes with its own fields only.
+        if !request.secret {
+            queryItems.append(URLQueryItem(name: "stream", value: stream))
+        }
         url?.queryItems = queryItems
 
         guard let endUrl = url?.url else {
@@ -119,7 +122,8 @@ final class LegacyCore: Core {
             completion(CoreResponse(status: nil, body: Data(), result: .failure(.invalidResponse), error: .invalidArgument("the path \(path) is not a URL path")))
             return
         }
-        var requestParams: [String: Any] = ["stream": stream]
+        // A server method's request (`CoreRequest.secret`) goes with its own fields only.
+        var requestParams: [String: Any] = request.secret ? [:] : ["stream": stream]
         for (key, value) in request.body {
             requestParams[key] = value
         }

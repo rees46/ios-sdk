@@ -28,6 +28,9 @@ struct ApiRequest<Value> {
     /// The method's value of a `2xx` answer's body — empty when the answer had none; throws when the
     /// body is not one (`decoding`).
     let decode: (Data) throws -> Value
+    /// The method's value of an answer that failed, given its error and its body — `false` of
+    /// `loyalty.checkCode` for a wrong code —; `nil`, as for every other method, leaves the error.
+    var valueOfFailure: ((Rees46.SdkError, Data) -> Value?)?
 
     /// The request as the core sends it.
     var coreRequest: CoreRequest {
