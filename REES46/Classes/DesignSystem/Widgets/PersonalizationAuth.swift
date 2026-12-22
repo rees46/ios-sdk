@@ -483,7 +483,7 @@ final class AuthScreenBody: UIView {
 /// подтверждения и повтор отправки через 30 с.
 ///
 /// Макет «PersonalAccount / Registration» (678:20330), «Code fill» (679:23558), «Code error»
-/// (678:20547): поля 16; иконка 80 Brand/Primary по центру, 16 от верха; через 16 текст LG/Default
+/// (678:20547): поля 16; иконка 80 Semantic/Success по центру, 16 от верха; через 16 текст LG/Default
 /// 18/28 Text/Secondary по центру; через 16 поле кода (ошибка — в 16 под ячейками); через 16
 /// «Confirm» LG primary 48 во всю ширину; через 16 строка повтора высотой 28 по центру: отсчёт
 /// LG/Default Text/Hint, после него — ссылка кита тем же LG/Default 18/28 цветом Brand/Primary темы:
@@ -571,7 +571,7 @@ final class AuthCodeStep: UIView {
         let padding = PersonalizationSpacing.xl  // 16
 
         icon.image = PersonalizationIcons.checkRosette
-        icon.tintColor = PersonalizationColor.brandPrimary
+        icon.tintColor = PersonalizationColor.semanticSuccess
         icon.contentMode = .scaleAspectFit
         icon.isAccessibilityElement = false
         let iconRow = UIView()

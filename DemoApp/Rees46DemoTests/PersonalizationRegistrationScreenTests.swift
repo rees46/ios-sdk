@@ -311,7 +311,7 @@ final class PersonalizationRegistrationScreenTests: XCTestCase {
         XCTAssertEqual(screen.successState.icon, PersonalizationIcons.checkRosette)
         let icon = try XCTUnwrap(KitTest.visible(UIImageView.self, in: screen.successState).first)
         XCTAssertEqual(KitTest.frame(icon, in: screen).size, CGSize(width: 80, height: 80))
-        assertColor(icon.tintColor, PersonalizationColor.brandPrimary, "the success's rosette is Brand")
+        assertColor(icon.tintColor, PersonalizationColor.semanticSuccess, "the success's rosette is Success")
         XCTAssertTrue(registered.isEmpty, "the host hears of it on Continue")
 
         let button = try XCTUnwrap(KitTest.visible(PersonalizationButton.self, in: screen.successState).first)

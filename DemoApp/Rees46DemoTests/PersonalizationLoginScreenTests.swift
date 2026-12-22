@@ -921,7 +921,7 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         XCTAssertEqual(screen.codeStep.resendLink.accessibilityLabel, "Send the code again")
         XCTAssertTrue(screen.codeStep.resendLink.accessibilityTraits.contains(.button))
         XCTAssertEqual(screen.codeStep.icon.image, PersonalizationIcons.checkRosette)
-        assertColor(screen.codeStep.icon.tintColor, PersonalizationColor.brandPrimary)
+        assertColor(screen.codeStep.icon.tintColor, PersonalizationColor.semanticSuccess, "the code step's rosette is Success")
         assertText(screen.codeStep.messageLabel, 18, 28, .regular, PersonalizationColor.textSecondary)
         assertText(screen.codeStep.timerLabel, 18, 28, .regular, PersonalizationColor.textHint)
     }

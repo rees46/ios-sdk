@@ -19,7 +19,7 @@ import UIKit
 ///   внешней клавиатуры). Затем `source.sendCode(phone, .registration)`;
 /// - **код** — как у экрана входа: `check-rosette`, текст с номером (`formatPhone`), `codeField`,
 ///   «Confirm», повтор через 30 с; `source.checkCode(phone, code, .registration, form)`;
-/// - **успех** — состояние кита: `check-rosette` 80 Brand/Primary, `successText` («You are
+/// - **успех** — состояние кита: `check-rosette` 80 Semantic/Success, `successText` («You are
 ///   registered») и кнопка `continueText` («Continue») → `onRegistered(form)`, один раз: второе
 ///   «Continue» и `goBack()` после него ничего не делают. В макете «Registration / Success»
 ///   (730:12511) только иконка; текст и кнопка — наши: без кнопки с шага не уйти.
@@ -96,7 +96,7 @@ public final class PersonalizationRegistrationScreen: UIView {
     /// ввод; код из SMS лучше подать через `fillCode(_:)`.
     public let codeField = PersonalizationCodeField()
 
-    /// Шаг успеха: иконка `check-rosette` Brand/Primary, текст и «Continue».
+    /// Шаг успеха: иконка `check-rosette` Semantic/Success, текст и «Continue».
     public let successState = PersonalizationState(icon: PersonalizationIcons.checkRosette, theme: .success)
 
     /// Магазин; `nil` — единственный зарегистрированный. Менять до показа.
@@ -364,7 +364,7 @@ public final class PersonalizationRegistrationScreen: UIView {
         codeStep.isScreenShown = { [weak self] in self?.reporter.isShowing ?? false }
         codeStep.onChecked = { [weak self] in self?.registered() }
         codeStep.onFailure = { [weak self] message in self?.failed(message) }
-        successState.iconTint = PersonalizationColor.brandPrimary
+        successState.iconTint = PersonalizationColor.semanticSuccess
         successState.onAction = { [weak self] in self?.continueTapped() }
 
         body.title.onBack = { [weak self] in self?.backTapped() }
