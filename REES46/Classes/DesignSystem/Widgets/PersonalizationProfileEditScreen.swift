@@ -58,10 +58,14 @@ public protocol PersonalizationProfileSource {
 /// или изменён: API подтверждения e-mail у REES46 нет, это действие хоста.
 ///
 /// «Save» активна, когда что-то изменено и есть `source`. Нажатие — проверка: пустое имя — «Enter your
-/// name»; непустой телефон — `validatePhone` хоста (пустой допустим); непустой e-mail — вида `x@y.z`,
-/// иначе «Enter a valid e-mail». Ошибки — под полями, правка поля снимает его ошибку; с ошибками
-/// ничего не уходит. Затем `source.save(form:)`: пока идёт, кнопка в загрузке, поля и «Confirm e-mail»
-/// выключены, второго вызова нет. `ok` — тост `savedText` («Changes saved»), сохранённое становится
+/// name»; непустой телефон — `validatePhone` хоста с тем телефоном, что уйдёт в `save` (неизменённый —
+/// каким его дал хост, не после `formatPhone`; пустой допустим); непустой e-mail — вида `x@y.z`, иначе
+/// «Enter a valid e-mail». Ошибки — под полями, правка поля снимает его ошибку; с ошибками ничего не
+/// уходит, фокус — в первое поле с ошибкой, прокрутка доводит его до видимой части. Затем
+/// `source.save(form:)`: пока идёт, кнопка в загрузке, поля и «Confirm e-mail» выключены и правок не
+/// берут — и того, что клавиатура вписала, уходя с поля после нажатия (автоисправление), — второго
+/// вызова нет. Тот же телефон в другом виде (после нормализации хоста равный исходному) — изменение:
+/// проверяется и уходит как введён; сравнивает ли хост номера, решает хост. `ok` — тост `savedText` («Changes saved»), сохранённое становится
 /// исходным (`profile`): «Save» снова выключена, признак подтверждения остаётся у неизменённого
 /// значения и снимается у изменённого; затем `onSaved(form)`. `error` — тост с сообщением хоста или
 /// `errorText`, поля — как ввёл покупатель, затем `onError`. Ответ, пришедший после ухода с экрана, не
@@ -76,7 +80,9 @@ public protocol PersonalizationProfileSource {
 /// Клавиша «Next» ведёт First name → Last name → Phone → E-mail, «Done» у e-mail только убирает
 /// клавиатуру (у телефонной клавиатуры iPhone своей клавиши нет — «Next» телефона есть на iPad и у
 /// внешней клавиатуры). Клавиатура не закрывает ни активное поле, ни «Save»: панель встаёт над ней,
-/// прокрутка доводит поле до видимой части. Тосты — у верхнего края.
+/// прокрутка доводит поле до видимой части — и когда оно растёт (ошибка под ним) или под e-mail
+/// появляется «Confirm e-mail». У имени и фамилии автоисправление выключено. Обработчики хоста —
+/// те, что заданы к ответу, не к нажатию. Тосты — у верхнего края.
 ///
 /// «Назад» — стрелка заголовка, только с `onBack`; о несохранённых правках экран не спрашивает (есть ли
 /// они — `hasChanges`). Попапы v3: на каждый показ — `sdk.popups.screenOpened(screenName)`, по
@@ -173,6 +179,7 @@ public final class PersonalizationProfileEditScreen: UIView {
             let typed = AuthScreenParts.trimmed(phoneField.text)
             if typed == shownBefore || typed == initial.phone {
                 phoneField.text = shownInitialPhone
+                if isSaving { savingTexts[.phone] = phoneField.text ?? "" }
                 render()
             }
         }
@@ -313,6 +320,9 @@ public final class PersonalizationProfileEditScreen: UIView {
     private var seq = 0
     /// Хост дал новые данные, пока шло сохранение: после `ok` исходное — они, не отправленная форма.
     private var hostChangedDuringSave = false
+    /// Тексты полей, пока идёт сохранение: правки в это время (и автоисправление при уходе с поля)
+    /// откатываются к ним.
+    private var savingTexts: [Field: String] = [:]
     private let avatarRow = UIView()
     private var fitsContent: NSLayoutConstraint?
     /// Своя прокрутка: «Save» над безопасной зоной и над клавиатурой, и как можно ниже.
@@ -344,9 +354,13 @@ public final class PersonalizationProfileEditScreen: UIView {
 
         firstNameField.textField.textContentType = .givenName
         firstNameField.textField.autocapitalizationType = .words
+        firstNameField.textField.autocorrectionType = .no
+        firstNameField.textField.spellCheckingType = .no
         firstNameField.textField.returnKeyType = .next
         lastNameField.textField.textContentType = .familyName
         lastNameField.textField.autocapitalizationType = .words
+        lastNameField.textField.autocorrectionType = .no
+        lastNameField.textField.spellCheckingType = .no
         lastNameField.textField.returnKeyType = .next
         phoneField.textField.keyboardType = .phonePad
         phoneField.textField.textContentType = .telephoneNumber
@@ -495,7 +509,12 @@ public final class PersonalizationProfileEditScreen: UIView {
         phoneField.iconEnd = phoneVerified && !isChanged(.phone) && !typed(.phone).isEmpty ? PersonalizationIcons.checkRosetteFill : nil
         emailField.iconEnd = showsEmailVerified ? PersonalizationIcons.checkRosetteFill : nil
         let email = typed(.email)
-        confirmEmailButton.isHidden = onConfirmEmail == nil || email.isEmpty || !AuthScreenParts.isEmail(email) || showsEmailVerified
+        let confirmHidden = onConfirmEmail == nil || email.isEmpty || !AuthScreenParts.isEmail(email) || showsEmailVerified
+        if confirmEmailButton.isHidden != confirmHidden {
+            confirmEmailButton.isHidden = confirmHidden
+            // Кнопка под e-mail появилась при клавиатуре — и её в видимую часть.
+            if !confirmHidden { revealFocus(animated: true) }
+        }
         confirmEmailButton.isEnabled = !isSaving
         avatar.initials = PersonalizationAccountScreen.initials(of: typed(.firstName) + " " + typed(.lastName))
     }
@@ -557,7 +576,8 @@ public final class PersonalizationProfileEditScreen: UIView {
         if typed(.firstName).isEmpty {
             found[.firstName] = emptyFirstNameText ?? Self.defaultEmptyFirstNameText
         }
-        let phone = typed(.phone)
+        // Тот телефон, что уйдёт в `save`: неизменённый — каким его дал хост.
+        let phone = isChanged(.phone) ? typed(.phone) : initial.phone
         if !phone.isEmpty, let error = validatePhone?(phone), !error.isEmpty {
             found[.phone] = error
         }
@@ -588,11 +608,21 @@ public final class PersonalizationProfileEditScreen: UIView {
         lastNameField.text = initial.lastName
         phoneField.text = shownInitialPhone
         emailField.text = initial.email
+        if isSaving { savingTexts = currentTexts }
         applyErrors()
         render()
     }
 
+    private var currentTexts: [Field: String] {
+        Dictionary(uniqueKeysWithValues: Field.allCases.map { ($0, view(of: $0).text ?? "") })
+    }
+
     private func edited(_ field: Field) {
+        if isSaving {
+            // Поля выключены; что всё же пришло (автоисправление при уходе с поля) — назад.
+            if let text = savingTexts[field], view(of: field).text != text { view(of: field).text = text }
+            return
+        }
         if errors[field] != nil {
             errors[field] = nil
             applyErrors()
@@ -634,11 +664,19 @@ public final class PersonalizationProfileEditScreen: UIView {
         guard !isSaving, let source, hasChanges else { return }
         errors = validate()
         applyErrors()
-        guard errors.isEmpty else { return }
+        if let first = Field.allCases.first(where: { errors[$0] != nil }) {
+            let field = view(of: first)
+            if !field.textField.isFirstResponder { field.textField.becomeFirstResponder() }
+            reveal(field, animated: true)
+            return
+        }
         let form = enteredForm
-        endEditing(true)
+        savingTexts = currentTexts
         isSaving = true
         hostChangedDuringSave = false
+        endEditing(true)
+        // Что клавиатура вписала, уходя с поля, — не берётся.
+        for (field, text) in savingTexts where view(of: field).text != text { view(of: field).text = text }
         render()
         let current = seq
         _Concurrency.Task { @MainActor [weak self] in
@@ -701,14 +739,24 @@ public final class PersonalizationProfileEditScreen: UIView {
         saveAboveKeyboard?.constant = -(PersonalizationSpacing.xl + overlap)
     }
 
-    /// Активное поле — в видимой части прокрутки, с полем 16.
+    /// Активное поле при клавиатуре — в видимой части прокрутки, с полем 16.
     func revealFocus(animated: Bool) {
         guard isScrollEnabled, keyboardOverlap > 0 else { return }
-        layoutIfNeeded()
         guard let active = Field.allCases.map(view(of:)).first(where: { $0.textField.isFirstResponder }) else { return }
+        reveal(active, animated: animated)
+    }
+
+    /// Поле с ошибкой под ним — в видимой части прокрутки, с полем 16; у e-mail — и «Confirm e-mail» под
+    /// ним, если она видна.
+    private func reveal(_ field: PersonalizationInputField, animated: Bool) {
+        guard isScrollEnabled else { return }
+        layoutIfNeeded()
+        var target = field.convert(field.bounds, to: scroll)
+        if field === emailField, !confirmEmailButton.isHidden {
+            target = target.union(confirmEmailButton.convert(confirmEmailButton.bounds, to: scroll))
+        }
         let gap = PersonalizationSpacing.xl  // 16
-        let target = active.convert(active.bounds, to: scroll).insetBy(dx: 0, dy: -gap)
-        scroll.scrollRectToVisible(target, animated: animated)
+        scroll.scrollRectToVisible(target.insetBy(dx: 0, dy: -gap), animated: animated)
     }
 
     // MARK: - Показ

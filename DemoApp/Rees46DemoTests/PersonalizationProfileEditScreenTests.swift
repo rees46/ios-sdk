@@ -457,6 +457,203 @@ final class PersonalizationProfileEditScreenTests: XCTestCase {
         XCTAssertTrue(spin(until: { self.saved.count == 1 }))
     }
 
+    /// The keyboard writes into the first name when the focus leaves it, as an autocorrection does.
+    private final class Autocorrection: NSObject {
+        let field: UITextField
+        let text: String
+        init(_ field: UITextField, _ text: String) {
+            self.field = field
+            self.text = text
+            super.init()
+            field.addTarget(self, action: #selector(left), for: .editingDidEnd)
+        }
+        @objc private func left() {
+            field.text = text
+            field.sendActions(for: .editingChanged)
+        }
+    }
+
+    private func showKeyed(height: CGFloat = 874) {
+        let root = UIViewController()
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: height)
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        screen.frame = window.bounds
+        screen.profile = user
+        screen.phoneVerified = true
+        screen.attach(sdk)
+        root.view.addSubview(screen)
+        window.layoutIfNeeded()
+    }
+
+    private func postKeyboard(top: CGFloat, height: CGFloat = 336) {
+        NotificationCenter.default.post(
+            name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+            userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: CGRect(x: 0, y: top, width: 402, height: height))]
+        )
+    }
+
+    func testDuringASaveTheFieldsTakeNoEditsNotEvenTheKeyboardsAfterTheTap() {
+        showKeyed()
+        XCTAssertEqual(screen.firstNameField.textField.autocorrectionType, .no, "no autocorrection of a name")
+        XCTAssertEqual(screen.lastNameField.textField.autocorrectionType, .no)
+        XCTAssertTrue(screen.firstNameField.textField.becomeFirstResponder())
+        screen.firstNameField.editForTest("Anna")
+        let autocorrection = Autocorrection(screen.firstNameField.textField, "Annual")
+        tapSave()
+        waitForSave()
+        XCTAssertEqual(source.saves, [PersonalizationProfileForm(firstName: "Anna", lastName: "Name", phone: "71231234568", email: "username@mail.ru")])
+        XCTAssertEqual(screen.firstNameField.text, "Anna", "what the keyboard wrote on leaving is not taken")
+        screen.lastNameField.editForTest("Smith")
+        XCTAssertEqual(screen.lastNameField.text, "Name", "no edit during the save")
+        source.answer(.ok)
+        XCTAssertTrue(spin(until: { !self.screen.isSaving }))
+        XCTAssertFalse(screen.hasChanges, "the fields are what was saved")
+        withExtendedLifetime(autocorrection) {}
+        screen.lastNameField.editForTest("Smith")
+        XCTAssertEqual(screen.lastNameField.text, "Smith", "after the answer the fields take edits again")
+    }
+
+    func testTheHandlersAreTheHostsAtTheAnswer() {
+        open()
+        screen.firstNameField.editForTest("Anna")
+        tapSave()
+        waitForSave()
+        var late: [PersonalizationProfileForm] = []
+        screen.onSaved = { late.append($0) }
+        source.answer(.ok)
+        XCTAssertTrue(spin(until: { !late.isEmpty }))
+        XCTAssertTrue(saved.isEmpty, "not the handler of the tap")
+
+        screen.firstNameField.editForTest("Olga")
+        tapSave()
+        waitForSave(2)
+        var lateErrors: [String?] = []
+        screen.onError = { lateErrors.append($0) }
+        source.answer(.error("no"))
+        XCTAssertTrue(spin(until: { !lateErrors.isEmpty }))
+        XCTAssertTrue(errors.isEmpty)
+    }
+
+    func testSaveWithErrorsFocusesTheFirstOneAndScrollsToIt() {
+        showKeyed(height: 400)
+        screen.lastNameField.editForTest("Smith")
+        screen.emailField.editForTest("anna@")
+        screen.scroll.setContentOffset(CGPoint(x: 0, y: screen.scroll.contentSize.height - screen.scroll.bounds.height + screen.scroll.adjustedContentInset.bottom), animated: false)
+        screen.firstNameField.editForTest("")
+        tapSave()
+        XCTAssertTrue(screen.firstNameField.textField.isFirstResponder, "the first field with an error")
+        XCTAssertFalse(screen.emailField.textField.isFirstResponder)
+        XCTAssertTrue(spin(until: {
+            let field = KitTest.frame(self.screen.firstNameField, in: self.screen.scroll)
+            let visible = self.screen.scroll.bounds.inset(by: self.screen.scroll.adjustedContentInset)
+            return visible.contains(field)
+        }, seconds: 2), "the first name scrolled into sight")
+        XCTAssertTrue(source.saves.isEmpty)
+        screen.firstNameField.textField.resignFirstResponder()
+    }
+
+    func testWithTheKeyboardTheErrorAndConfirmEmailStayOverThePanel() {
+        screen.onConfirmEmail = { _ in }
+        showKeyed(height: 667)
+        let panel = { KitTest.frame(self.screen.panel, in: self.window) }
+        let email = { KitTest.frame(self.screen.emailField, in: self.window) }
+        let confirm = { KitTest.frame(self.screen.confirmEmailButton, in: self.window) }
+
+        XCTAssertTrue(screen.emailField.textField.becomeFirstResponder())
+        screen.emailField.editForTest("anna@")
+        // The simulator's own keyboard notes come first; then the test's keyboard.
+        spin(until: { false }, seconds: 0.5)
+        postKeyboard(top: 667 - 336)
+        XCTAssertTrue(spin(until: { email().maxY <= panel().minY + 0.5 }, seconds: 2))
+        tapSave()
+        XCTAssertTrue(screen.emailField.danger)
+        XCTAssertTrue(
+            spin(until: { email().maxY <= panel().minY + 0.5 }, seconds: 2),
+            "the error under the e-mail over the panel: the field to \(email().maxY), the panel from \(panel().minY)"
+        )
+
+        screen.emailField.editForTest("anna@example.com")
+        XCTAssertTrue(confirmShown)
+        XCTAssertTrue(
+            spin(until: { confirm().maxY <= panel().minY + 0.5 && email().minY >= self.screen.safeAreaInsets.top - 0.5 }, seconds: 2),
+            "Confirm e-mail over the panel: the button to \(confirm().maxY), the panel from \(panel().minY)"
+        )
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        screen.emailField.textField.resignFirstResponder()
+    }
+
+    func testNextToAFieldWithAnErrorShowsTheErrorInFull() {
+        showKeyed(height: 667)
+        let panel = { KitTest.frame(self.screen.panel, in: self.window) }
+        let email = { KitTest.frame(self.screen.emailField, in: self.window) }
+        screen.firstNameField.editForTest("")
+        screen.emailField.editForTest("anna@")
+        tapSave()
+        XCTAssertTrue(screen.firstNameField.textField.isFirstResponder)
+        XCTAssertTrue(screen.emailField.danger)
+        spin(until: { false }, seconds: 0.5)
+        postKeyboard(top: 667 - 336)
+        screen.firstNameField.textField.sendActions(for: .editingDidEndOnExit)
+        screen.lastNameField.textField.sendActions(for: .editingDidEndOnExit)
+        screen.phoneField.textField.sendActions(for: .editingDidEndOnExit)
+        XCTAssertTrue(screen.emailField.textField.isFirstResponder, "Next brought the focus to the e-mail")
+        XCTAssertTrue(
+            spin(until: { email().maxY <= panel().minY + 0.5 }, seconds: 2),
+            "the e-mail with its error over the panel: the field to \(email().maxY), the panel from \(panel().minY)"
+        )
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        screen.emailField.textField.resignFirstResponder()
+    }
+
+    func testATapOnTheRosetteFocusesItsField() throws {
+        showKeyed()
+        let phone = try XCTUnwrap(rosette(screen.phoneField))
+        phone.sendActions(for: .touchUpInside)
+        XCTAssertTrue(screen.phoneField.textField.isFirstResponder)
+        XCTAssertFalse(screen.hasChanges)
+        screen.phoneField.textField.resignFirstResponder()
+    }
+
+    func testAFormatChangedDuringASaveLeavesTheUntouchedPhoneUntouched() throws {
+        open()
+        screen.firstNameField.editForTest("Anna")
+        tapSave()
+        waitForSave()
+        screen.formatPhone = { "+\($0)" }
+        screen.phoneField.textField.sendActions(for: .editingChanged)
+        source.answer(.ok)
+        XCTAssertTrue(spin(until: { !self.screen.isSaving }))
+        XCTAssertEqual(screen.phoneField.text, "+71231234568", "the untouched phone in the new look")
+        XCTAssertFalse(screen.hasChanges)
+        XCTAssertFalse(screen.save.button.isEnabled)
+        XCTAssertNotNil(rosette(screen.phoneField), "the rosette in place")
+        screen.lastNameField.editForTest("Lee")
+        tapSave()
+        waitForSave(2)
+        XCTAssertEqual(source.saves.last?.phone, "71231234568", "the host's raw phone in the next save")
+    }
+
+    func testValidatePhoneGetsThePhoneThatGoesToSave() {
+        var checked: [String] = []
+        screen.validatePhone = { checked.append($0); return nil }
+        open()
+        XCTAssertEqual(screen.phoneField.text, "+7 (123) 123-45-68")
+        screen.firstNameField.editForTest("Anna")
+        tapSave()
+        waitForSave()
+        XCTAssertEqual(checked, ["71231234568"], "the host's phone, not the formatted text")
+        XCTAssertEqual(source.saves.last?.phone, "71231234568")
+        source.answer(.ok)
+        XCTAssertTrue(spin(until: { !self.screen.isSaving }))
+
+        screen.phoneField.editForTest("8 900 111-22-33")
+        tapSave()
+        waitForSave(2)
+        XCTAssertEqual(checked.last, "8 900 111-22-33", "a changed phone as typed")
+        XCTAssertEqual(source.saves.last?.phone, "8 900 111-22-33")
+    }
+
     // MARK: - The avatar
 
     func testTheAvatarHasTheInitialsOfTheFirstAndTheLastNameAsTyped() {

@@ -17,7 +17,7 @@ import UIKit
 ///
 /// В конце поля типа Input может стоять рисунок хоста (`iconEnd`) — например, розетка «подтверждено»
 /// у телефона: размер — как у иконок поля (32 у LG, 24 у MD и SM), цвет `iconEndColor`. Это не
-/// кнопка: нажатий он не берёт.
+/// кнопка: своего действия у него нет, нажатие на него ставит фокус в поле.
 public final class PersonalizationInputField: UIView {
 
     public enum Size {
@@ -365,7 +365,10 @@ public final class PersonalizationInputField: UIView {
             isPasswordVisible.toggle()
             applyContent()
             applyStateStyle()
-        case .select, .input:
+        case .input:
+            // Рисунок хоста — не кнопка, но нажатие на него ставит фокус в поле.
+            textField.becomeFirstResponder()
+        case .select:
             break
         }
     }
@@ -590,9 +593,9 @@ public final class PersonalizationInputField: UIView {
 
         // Select — не поле ввода: текст не редактируется, нажатие ловит контейнер. У остальных
         // типов распознаватель выключен: иначе он отменял бы касания кнопок внутри рамки. Рисунок
-        // хоста в конце Input — тоже не кнопка.
+        // хоста в конце Input — не кнопка: нажатие на него ставит фокус в поле.
         textField.isUserInteractionEnabled = type != .select
-        endControl.isUserInteractionEnabled = type != .select && type != .input
+        endControl.isUserInteractionEnabled = type != .select
         selectTap.isEnabled = type == .select
 
         let vertical = size.paddingVertical

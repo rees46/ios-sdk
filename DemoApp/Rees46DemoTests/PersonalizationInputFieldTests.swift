@@ -417,7 +417,15 @@ final class PersonalizationInputFieldTests: XCTestCase {
         XCTAssertEqual(icon.bounds.size, CGSize(width: 24, height: 24), "the size of the field's icons")
         XCTAssertEqual(box(field).bounds.width - KitTest.frame(icon, in: box(field)).maxX, 12, accuracy: 0.5, "the Input's padding at the end")
         assertColor(icon.tintColor, PersonalizationColor.semanticSuccess)
-        XCTAssertFalse(icon.isUserInteractionEnabled, "a picture, not a button")
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 200))
+        window.addSubview(field.superview ?? field)
+        window.makeKeyAndVisible()
+        XCTAssertFalse(field.textField.isFirstResponder)
+        icon.sendActions(for: .touchUpInside)
+        XCTAssertTrue(field.textField.isFirstResponder, "a tap on the picture focuses the field")
+        XCTAssertEqual(field.text, "+7 900 123-45-67", "and does nothing else")
+        field.textField.resignFirstResponder()
+        window.isHidden = true
         XCTAssertTrue(icon.isAccessibilityElement)
         XCTAssertEqual(icon.accessibilityLabel, "Verified")
         XCTAssertEqual(icon.accessibilityTraits, .image)
@@ -435,7 +443,7 @@ final class PersonalizationInputFieldTests: XCTestCase {
         XCTAssertEqual(icons(search).map(\.icon), [PersonalizationIcons.magnifier, PersonalizationIcons.cross], "another type keeps its own end")
         search.type = .input
         XCTAssertEqual(icons(search).map(\.icon), [PersonalizationIcons.checkRosette], "an Input shows it")
-        XCTAssertFalse(icons(search)[0].isUserInteractionEnabled)
+        XCTAssertTrue(icons(search)[0].isUserInteractionEnabled, "a tap on it focuses the field")
         search.type = .password
         let eye = try XCTUnwrap(icons(search).first)
         XCTAssertEqual(eye.icon, PersonalizationIcons.eyeSlash)
