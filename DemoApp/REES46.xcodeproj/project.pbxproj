@@ -232,6 +232,8 @@
 		FAC0000000000000000000A1 /* ShopAuthBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC0000000000000000000A0 /* ShopAuthBackend.swift */; };
 		FAC0000000000000000000A2 /* ShopAuthBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC0000000000000000000A0 /* ShopAuthBackend.swift */; };
 		FAC0000000000000000000A5 /* ShopAuthBackendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC0000000000000000000A4 /* ShopAuthBackendTests.swift */; };
+		FAD0000000000000000000A1 /* PersonalizationProfileEditScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAD0000000000000000000A0 /* PersonalizationProfileEditScreenTests.swift */; };
+		FAD0000000000000000000A3 /* PersonalizationProfilePublicApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAD0000000000000000000A2 /* PersonalizationProfilePublicApiTests.swift */; };
 		FAC0000000000000000000A7 /* LoyaltyCodesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAC0000000000000000000A6 /* LoyaltyCodesTests.swift */; };
 		FA80000000000000000000A3 /* PersonalizationSubscriptionsScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA80000000000000000000A2 /* PersonalizationSubscriptionsScreenTests.swift */; };
 		FA80000000000000000000A5 /* PersonalizationSubscriptionsPublicApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA80000000000000000000A4 /* PersonalizationSubscriptionsPublicApiTests.swift */; };
@@ -519,6 +521,8 @@
 		FAC0000000000000000000A0 /* ShopAuthBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAuthBackend.swift; sourceTree = "<group>"; };
 		FAC0000000000000000000A3 /* ShopBackend.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShopBackend.xcconfig; sourceTree = "<group>"; };
 		FAC0000000000000000000A4 /* ShopAuthBackendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAuthBackendTests.swift; sourceTree = "<group>"; };
+		FAD0000000000000000000A0 /* PersonalizationProfileEditScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationProfileEditScreenTests.swift; sourceTree = "<group>"; };
+		FAD0000000000000000000A2 /* PersonalizationProfilePublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationProfilePublicApiTests.swift; sourceTree = "<group>"; };
 		FAC0000000000000000000A6 /* LoyaltyCodesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoyaltyCodesTests.swift; sourceTree = "<group>"; };
 		FA80000000000000000000A2 /* PersonalizationSubscriptionsScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationSubscriptionsScreenTests.swift; sourceTree = "<group>"; };
 		FA80000000000000000000A4 /* PersonalizationSubscriptionsPublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationSubscriptionsPublicApiTests.swift; sourceTree = "<group>"; };
@@ -812,6 +816,8 @@
 				FAB0000000000000000000A9 /* PersonalizationRegistrationScreenTests.swift */,
 				FAB0000000000000000000AB /* PersonalizationAuthPublicApiTests.swift */,
 				FAC0000000000000000000A6 /* LoyaltyCodesTests.swift */,
+				FAD0000000000000000000A0 /* PersonalizationProfileEditScreenTests.swift */,
+				FAD0000000000000000000A2 /* PersonalizationProfilePublicApiTests.swift */,
 				C0DE5EED0000000000000475 /* PersonalizationCartAndOrdersTests.swift */,
 				C0DE5EED0000000000000477 /* PersonalizationMessagesTests.swift */,
 				C0DE5EED0000000000000479 /* PersonalizationProductGalleryTests.swift */,
@@ -1348,6 +1354,8 @@
 				FAB0000000000000000000AA /* PersonalizationRegistrationScreenTests.swift in Sources */,
 				FAB0000000000000000000AC /* PersonalizationAuthPublicApiTests.swift in Sources */,
 				FAC0000000000000000000A7 /* LoyaltyCodesTests.swift in Sources */,
+				FAD0000000000000000000A1 /* PersonalizationProfileEditScreenTests.swift in Sources */,
+				FAD0000000000000000000A3 /* PersonalizationProfilePublicApiTests.swift in Sources */,
 				C0DE5EED0000000000000474 /* PersonalizationCartAndOrdersTests.swift in Sources */,
 				C0DE5EED0000000000000476 /* PersonalizationMessagesTests.swift in Sources */,
 				C0DE5EED0000000000000478 /* PersonalizationProductGalleryTests.swift in Sources */,
