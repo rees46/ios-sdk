@@ -520,6 +520,7 @@
 		FAB0000000000000000000AD /* ShopAuthTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAuthTests.swift; sourceTree = "<group>"; };
 		FAC0000000000000000000A0 /* ShopAuthBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAuthBackend.swift; sourceTree = "<group>"; };
 		FAC0000000000000000000A3 /* ShopBackend.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShopBackend.xcconfig; sourceTree = "<group>"; };
+		FAD0000000000000000000B0 /* ShopBackend.debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = ShopBackend.debug.xcconfig; sourceTree = "<group>"; };
 		FAC0000000000000000000A4 /* ShopAuthBackendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopAuthBackendTests.swift; sourceTree = "<group>"; };
 		FAD0000000000000000000A0 /* PersonalizationProfileEditScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationProfileEditScreenTests.swift; sourceTree = "<group>"; };
 		FAD0000000000000000000A2 /* PersonalizationProfilePublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationProfilePublicApiTests.swift; sourceTree = "<group>"; };
@@ -985,6 +986,7 @@
 				FAB0000000000000000000A3 /* ShopAuthScreens.swift */,
 				FAC0000000000000000000A0 /* ShopAuthBackend.swift */,
 				FAC0000000000000000000A3 /* ShopBackend.xcconfig */,
+				FAD0000000000000000000B0 /* ShopBackend.debug.xcconfig */,
 			);
 			path = Shop;
 			sourceTree = "<group>";
@@ -1539,7 +1541,7 @@
 /* Begin XCBuildConfiguration section */
 		607FACED1AFB9204008FA782 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = FAC0000000000000000000A3 /* ShopBackend.xcconfig */;
+			baseConfigurationReference = FAD0000000000000000000B0 /* ShopBackend.debug.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_CXX_LANGUAGE_STANDARD = "gnu++0x";

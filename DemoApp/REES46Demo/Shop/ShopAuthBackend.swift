@@ -5,16 +5,17 @@ import REES46
 /// one-time codes take (`ShopAuthCodes`). They come from a local setting that is not in git, and only
 /// from it.
 ///
-/// `ShopBackend.xcconfig` (next to this file, the project's base configuration) sets `SHOP_BACKEND_ID` and
-/// `SHOP_BACKEND_SECRET` empty and then includes `ShopBackend.local.xcconfig` if there is one; the demo's
-/// `Info.plist` takes both build settings under the same keys. To run the demo on real SMS codes, create
-/// the local file (git ignores it) and rebuild:
+/// `ShopBackend.xcconfig` (next to this file) sets `SHOP_BACKEND_ID` and `SHOP_BACKEND_SECRET` empty: the
+/// base configuration of the project's Shop and Release, so an archive (TestFlight) never has keys. Debug
+/// takes `ShopBackend.debug.xcconfig`, which includes it and then `ShopBackend.local.xcconfig` if there is
+/// one; the demo's `Info.plist` takes both build settings under the same keys. To run a Debug build on real
+/// SMS codes, create the local file (git ignores it) and rebuild:
 ///
 ///     SHOP_BACKEND_ID = <the shop id>
 ///     SHOP_BACKEND_SECRET = <the shop's secret>
 ///
-/// Without the file, or with an empty value, there are no keys: the login and the registration run on the
-/// stub of codes and a clean clone builds as is. A real app with a backend keeps the secret there; the
+/// Without the file, with an empty value, or in Shop and Release there are no keys: the login and the
+/// registration run on the stub of codes and a clean clone builds as is. A real app with a backend keeps the secret there; the
 /// demo has none. The keys never show in a description or a log.
 struct ShopBackendKeys: Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
 
