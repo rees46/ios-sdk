@@ -411,12 +411,11 @@ final class PersonalizationInputFieldTests: XCTestCase {
         field.iconEnd = PersonalizationIcons.checkRosette
         field.iconEndColor = PersonalizationColor.semanticSuccess
         field.iconEndLabel = "Verified"
-        field.layoutIfNeeded()
+        XCTAssertEqual(KitTest.fit(field, width: 320).height, 20 + 8 + 40, "the field keeps its height")
         let icon = try XCTUnwrap(icons(field).first)
         XCTAssertEqual(icon.icon, PersonalizationIcons.checkRosette)
         XCTAssertEqual(icon.bounds.size, CGSize(width: 24, height: 24), "the size of the field's icons")
-        XCTAssertEqual(320 - KitTest.frame(icon, in: box(field)).maxX, 12, accuracy: 0.5, "the Input's padding at the end")
-        XCTAssertEqual(KitTest.fit(field, width: 320).height, 20 + 8 + 40, "the field keeps its height")
+        XCTAssertEqual(box(field).bounds.width - KitTest.frame(icon, in: box(field)).maxX, 12, accuracy: 0.5, "the Input's padding at the end")
         assertColor(icon.tintColor, PersonalizationColor.semanticSuccess)
         XCTAssertFalse(icon.isUserInteractionEnabled, "a picture, not a button")
         XCTAssertTrue(icon.isAccessibilityElement)

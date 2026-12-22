@@ -48,7 +48,7 @@ public protocol PersonalizationProfileSource {
 ///
 /// Данные — от хоста: `profile` (`PersonalizationProfileForm`) и признаки `phoneVerified`,
 /// `emailVerified`. Новый `profile` — явное действие хоста: поля заменяются, правки покупателя и
-/// ошибки сбрасываются, ответ сохранения, что ещё в пути, не берётся. Телефон в поле — после
+/// ошибки сбрасываются. Телефон в поле — после
 /// `formatPhone`. Инициалы аватара — по имени и фамилии в полях тем же правилом, что у карточки главной
 /// (`PersonalizationAccountScreen.initials(of:)`); картинку хост кладёт в `avatar`.
 ///
@@ -66,6 +66,12 @@ public protocol PersonalizationProfileSource {
 /// значения и снимается у изменённого; затем `onSaved(form)`. `error` — тост с сообщением хоста или
 /// `errorText`, поля — как ввёл покупатель, затем `onError`. Ответ, пришедший после ухода с экрана, не
 /// берётся.
+///
+/// Данные хоста во время сохранения (`profile`, `phoneVerified`, `emailVerified`) берутся сразу: поля,
+/// исходное, розетки и ошибки — по ним; загрузка и выключенные поля — до ответа, второго `save` нет.
+/// Ответ не теряется: `ok` — тост `savedText` и `onSaved(отправленная форма)`, но исходным и розетками
+/// остаются новые данные хоста, не отправленная форма (хост обычно обновляет своё хранилище до `ok`);
+/// `error` — тост ошибки и `onError`.
 ///
 /// Клавиша «Next» ведёт First name → Last name → Phone → E-mail, «Done» у e-mail только убирает
 /// клавиатуру (у телефонной клавиатуры iPhone своей клавиши нет — «Next» телефона есть на iPad и у
@@ -130,8 +136,9 @@ public final class PersonalizationProfileEditScreen: UIView {
 
     // MARK: - Данные хоста
 
-    /// Исходные данные. Новые заменяют поля и сбрасывают правки покупателя и ошибки; ответ сохранения, что
-    /// ещё в пути, не берётся. После `ok` — сохранённая форма. Значения хранятся без пробелов по краям.
+    /// Исходные данные. Новые заменяют поля и сбрасывают правки покупателя и ошибки; во время сохранения
+    /// ответ всё равно придёт (тост, `onSaved`/`onError`), но исходными останутся эти данные. После `ok`
+    /// без них — сохранённая форма. Значения хранятся без пробелов по краям.
     public var profile: PersonalizationProfileForm {
         get { initial }
         set { reset(to: newValue) }
@@ -140,13 +147,13 @@ public final class PersonalizationProfileEditScreen: UIView {
     /// Телефон из `profile` подтверждён: розетка — пока он не изменён. После сохранения изменённого
     /// телефона экран снимает признак сам.
     public var phoneVerified = false {
-        didSet { render() }
+        didSet { hostChanged() }
     }
 
     /// E-mail из `profile` подтверждён: розетка — пока он не изменён, «Confirm e-mail» не нужна. После
     /// сохранения изменённого e-mail экран снимает признак сам.
     public var emailVerified = false {
-        didSet { render() }
+        didSet { hostChanged() }
     }
 
     /// Сохранение; `nil` — «Save» выключена.
@@ -304,6 +311,8 @@ public final class PersonalizationProfileEditScreen: UIView {
 
     private var initial = PersonalizationProfileForm()
     private var seq = 0
+    /// Хост дал новые данные, пока шло сохранение: после `ok` исходное — они, не отправленная форма.
+    private var hostChangedDuringSave = false
     private let avatarRow = UIView()
     private var fitsContent: NSLayoutConstraint?
     /// Своя прокрутка: «Save» над безопасной зоной и над клавиатурой, и как можно ниже.
@@ -559,7 +568,13 @@ public final class PersonalizationProfileEditScreen: UIView {
         return found
     }
 
-    /// Новые исходные данные: поля, ошибки и сохранение в пути — заново.
+    /// Признак подтверждения от хоста: розетки заново; во время сохранения — данные хоста главнее ответа.
+    private func hostChanged() {
+        if isSaving { hostChangedDuringSave = true }
+        render()
+    }
+
+    /// Новые исходные данные: поля и ошибки — заново. Сохранение в пути идёт до ответа.
     private func reset(to form: PersonalizationProfileForm) {
         initial = PersonalizationProfileForm(
             firstName: AuthScreenParts.trimmed(form.firstName),
@@ -567,8 +582,7 @@ public final class PersonalizationProfileEditScreen: UIView {
             phone: AuthScreenParts.trimmed(form.phone),
             email: AuthScreenParts.trimmed(form.email)
         )
-        seq += 1
-        isSaving = false
+        if isSaving { hostChangedDuringSave = true }
         errors = [:]
         firstNameField.text = initial.firstName
         lastNameField.text = initial.lastName
@@ -624,6 +638,7 @@ public final class PersonalizationProfileEditScreen: UIView {
         let form = enteredForm
         endEditing(true)
         isSaving = true
+        hostChangedDuringSave = false
         render()
         let current = seq
         _Concurrency.Task { @MainActor [weak self] in
@@ -635,14 +650,18 @@ public final class PersonalizationProfileEditScreen: UIView {
     private func saved(_ result: PersonalizationProfileSaveResult, form: PersonalizationProfileForm, seq current: Int) {
         guard current == seq, isSaving else { return }
         isSaving = false
+        let hostChanged = hostChangedDuringSave
+        hostChangedDuringSave = false
         switch result {
         case .ok:
-            // Признак подтверждения остаётся только у неизменённого значения.
-            let wasPhoneVerified = phoneVerified && form.phone == initial.phone
-            let wasEmailVerified = emailVerified && form.email == initial.email
-            initial = form
-            phoneVerified = wasPhoneVerified
-            emailVerified = wasEmailVerified
+            if !hostChanged {
+                // Признак подтверждения остаётся только у неизменённого значения.
+                let wasPhoneVerified = phoneVerified && form.phone == initial.phone
+                let wasEmailVerified = emailVerified && form.email == initial.email
+                initial = form
+                phoneVerified = wasPhoneVerified
+                emailVerified = wasEmailVerified
+            }
             render()
             showToast(savedText ?? Self.defaultSavedText)
             onSaved?(form)
@@ -701,6 +720,7 @@ public final class PersonalizationProfileEditScreen: UIView {
             seq += 1
             if isSaving {
                 isSaving = false
+                hostChangedDuringSave = false
                 render()
             }
             reporter.left()

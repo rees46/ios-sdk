@@ -35,7 +35,7 @@ final class ScriptedProfileSource: PersonalizationProfileSource, @unchecked Send
 /// phone as the host formats it, "Save" only with a change, the checks under the fields and an edit
 /// that takes its own error away, the rosettes of the verified phone and e-mail while unchanged,
 /// "Confirm e-mail" only with a handler and a valid unconfirmed e-mail, one save at a time with the
-/// fields off, ok and error, the answer after leaving and after new data, the avatar's initials, the
+/// fields off, ok and error, the answer after leaving, new data during a save, the avatar's initials, the
 /// keys Next and Done, the layout of the mock-up, the keyboard and the screen's code for popups v3.
 final class PersonalizationProfileEditScreenTests: XCTestCase {
 
@@ -164,31 +164,70 @@ final class PersonalizationProfileEditScreenTests: XCTestCase {
         XCTAssertTrue(screen.save.button.isEnabled)
     }
 
-    func testANewProfileReplacesTheFieldsAndDropsTheEditsTheErrorsAndTheSaveOnTheWay() {
+    func testANewProfileReplacesTheFieldsAndDropsTheEditsAndTheErrors() {
         open()
         screen.firstNameField.editForTest("")
         tapSave()
         XCTAssertTrue(screen.firstNameField.danger)
-        screen.firstNameField.editForTest("Anna")
         screen.emailField.editForTest("anna@example.com")
-        tapSave()
-        waitForSave()
 
         let next = PersonalizationProfileForm(firstName: "Oleg", lastName: "Petrov", phone: "79001234567", email: "")
         screen.profile = next
-        XCTAssertFalse(screen.isSaving, "new data take the save on the way away")
-        XCTAssertTrue(screen.firstNameField.isEnabled)
+        XCTAssertFalse(screen.firstNameField.danger, "the errors go with the edits")
         XCTAssertEqual(screen.firstNameField.text, "Oleg")
         XCTAssertEqual(screen.lastNameField.text, "Petrov")
         XCTAssertEqual(screen.phoneField.text, "+7 (900) 123-45-67")
         XCTAssertEqual(screen.emailField.text, "")
         XCTAssertFalse(screen.hasChanges)
         XCTAssertFalse(screen.save.button.isEnabled)
-        source.answer(.ok)
-        settle()
-        XCTAssertTrue(toasts.isEmpty, "the answer of the old data is not taken")
-        XCTAssertTrue(saved.isEmpty)
         XCTAssertEqual(screen.profile, next)
+    }
+
+    func testTheHostsDataDuringASaveIsTakenAtOnceAndTheAnswerStillComes() {
+        open(phoneVerified: true, emailVerified: false)
+        screen.firstNameField.editForTest("Anna")
+        screen.emailField.editForTest("anna@example.com")
+        tapSave()
+        waitForSave()
+
+        // The host has already updated its store, before its ok.
+        let stored = PersonalizationProfileForm(firstName: "Anna", lastName: "Name", phone: "79001234567", email: "anna@example.com")
+        screen.profile = stored
+        screen.phoneVerified = false
+        screen.emailVerified = true
+        XCTAssertTrue(screen.isSaving, "the save goes on until its answer")
+        XCTAssertTrue(screen.save.isLoading)
+        XCTAssertFalse(screen.firstNameField.isEnabled, "the fields stay off")
+        XCTAssertEqual(screen.phoneField.text, "+7 (900) 123-45-67", "the host's data at once")
+        XCTAssertEqual(screen.profile, stored)
+        XCTAssertNil(rosette(screen.phoneField), "the rosettes are the host's")
+        XCTAssertNotNil(rosette(screen.emailField))
+        tapSave()
+        settle()
+        XCTAssertEqual(source.saves.count, 1, "no second save")
+
+        source.answer(.ok)
+        XCTAssertTrue(spin(until: { !self.screen.isSaving }))
+        let sent = PersonalizationProfileForm(firstName: "Anna", lastName: "Name", phone: "71231234568", email: "anna@example.com")
+        XCTAssertEqual(toasts, ["Changes saved"], "the answer is not lost")
+        XCTAssertEqual(saved, [sent], "onSaved has the sent form")
+        XCTAssertEqual(screen.profile, stored, "the start stays the host's, not the sent form")
+        XCTAssertFalse(screen.phoneVerified)
+        XCTAssertTrue(screen.emailVerified, "the host's flags, not the sent form's")
+        XCTAssertNil(rosette(screen.phoneField))
+        XCTAssertNotNil(rosette(screen.emailField))
+        XCTAssertFalse(screen.hasChanges)
+        XCTAssertTrue(screen.firstNameField.isEnabled)
+
+        screen.lastNameField.editForTest("Smith")
+        tapSave()
+        waitForSave(2)
+        screen.emailVerified = false
+        source.answer(.error("The server is tired"))
+        XCTAssertTrue(spin(until: { !self.screen.isSaving }))
+        XCTAssertEqual(toasts.last, "The server is tired")
+        XCTAssertEqual(errors, ["The server is tired"])
+        XCTAssertFalse(screen.emailVerified)
     }
 
     func testAFormatSetAfterTheProfileShowsAnUntouchedPhoneAnew() {
@@ -552,7 +591,8 @@ final class PersonalizationProfileEditScreenTests: XCTestCase {
         XCTAssertEqual(874 - screen.safeAreaInsets.bottom - save.maxY, 16, accuracy: 0.5, "above the safe area")
         XCTAssertEqual(panel.maxY, 874, accuracy: 0.5, "the panel's fill goes to the edge")
         XCTAssertEqual(frame(screen.scroll).maxY, panel.minY, accuracy: 0.5, "the content ends over the panel")
-        XCTAssertEqual(screen.scroll.contentSize.height - confirm.maxY, 16, accuracy: 0.5, "16 under the last block")
+        let confirmInContent = KitTest.frame(screen.confirmEmailButton, in: screen.scroll)
+        XCTAssertEqual(screen.scroll.contentSize.height - confirmInContent.maxY, 16, accuracy: 0.5, "16 under the last block")
 
         let phone = try XCTUnwrap(rosette(screen.phoneField))
         XCTAssertEqual(KitTest.frame(phone, in: screen).size, CGSize(width: 24, height: 24))
@@ -562,7 +602,7 @@ final class PersonalizationProfileEditScreenTests: XCTestCase {
     func testWithoutTheConfirmationTheNextBlockMovesUp() {
         open()
         XCTAssertFalse(confirmShown)
-        let email = KitTest.frame(screen.emailField, in: screen)
+        let email = KitTest.frame(screen.emailField, in: screen.scroll)
         XCTAssertEqual(screen.scroll.contentSize.height - email.maxY, 16, accuracy: 0.5)
     }
 
