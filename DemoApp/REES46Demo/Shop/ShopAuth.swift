@@ -172,7 +172,7 @@ final class ShopSignIn {
     @discardableResult
     func signedIn(phone: String) -> ShopCustomer {
         var next = ShopCustomer(phone: phone)
-        if let current = customer, current.phone == phone {
+        if let current = customer, current.isSameCustomer(as: phone) {
             next = current
         }
         save(next)
@@ -192,18 +192,23 @@ final class ShopSignIn {
     /// and `nil`.
     @discardableResult
     func updated(_ form: PersonalizationProfileForm) -> ShopCustomer? {
+        guard let next = customer(with: form) else { return nil }
+        save(next)
+        return next
+    }
+
+    /// The record `updated` would keep for `form`, nothing written; signed out — `nil`.
+    func customer(with form: PersonalizationProfileForm) -> ShopCustomer? {
         guard let current = customer else { return nil }
         let value: (String) -> String? = { $0.isEmpty ? nil : $0 }
         let confirmed = current.confirmedPhone
-        let next = ShopCustomer(
+        return ShopCustomer(
             phone: form.phone,
             firstName: value(form.firstName),
             lastName: value(form.lastName),
             email: value(form.email),
             verifiedPhone: ShopPhone.same(form.phone, confirmed) ? nil : confirmed
         )
-        save(next)
-        return next
     }
 
     func signOut() {
@@ -275,40 +280,73 @@ enum ShopProfileState {
     }
 }
 
-/// The demo's save of the personal info, the stand-in for the shop's server: the record on the device —
-/// the account's card follows it — and then `sendProfile`, the SDK's profile (the screen passes
-/// `ShopAuth.savedPersonalInfo`). Both on the main thread, after the shop's answer. Signed out or
-/// another customer signed in meanwhile: nothing is written, an error with the screen's own text.
+/// The demo's save of the personal info: the SDK's profile first (`sendProfile`, the screen passes
+/// `ShopAuth.savedPersonalInfo`), and only after its answer the record on the device — the account's card
+/// follows it. A failed profile, or no answer within `timeout` (30 s; the SDK may never come up), is an
+/// error with the screen's own text and nothing is written. Signed out or another customer signed in
+/// meanwhile: nothing is written either. The save goes on whether the screen is still open or not.
 final class ShopProfileSaver: PersonalizationProfileSource {
 
     private let store: ShopSignIn
     private let owner: String
-    private let server: (PersonalizationProfileForm) async -> Void
-    private let sendProfile: (ShopCustomer) -> Void
+    private let timeout: TimeInterval
+    private let sendProfile: (ShopCustomer, @escaping (Bool) -> Void) -> Void
 
-    /// `owner` — the confirmed phone of the customer the screen was opened for. `server` — the shop's
-    /// answer to wait for; the demo has no server, so it answers at once.
+    /// `owner` — the confirmed phone of the customer the screen was opened for. `sendProfile` tells the
+    /// SDK the customer and answers whether it took it, on the main thread.
     init(
         store: ShopSignIn = .shared,
         owner: String,
-        server: @escaping (PersonalizationProfileForm) async -> Void = { _ in },
-        sendProfile: @escaping (ShopCustomer) -> Void
+        timeout: TimeInterval = 30,
+        sendProfile: @escaping (ShopCustomer, @escaping (Bool) -> Void) -> Void
     ) {
         self.store = store
         self.owner = owner
-        self.server = server
+        self.timeout = timeout
         self.sendProfile = sendProfile
     }
 
     func save(form: PersonalizationProfileForm) async -> PersonalizationProfileSaveResult {
-        await server(form)
-        return await MainActor.run { [store, owner, sendProfile] in
+        let next: ShopCustomer? = await MainActor.run { [store, owner] in
+            store.customer?.isSameCustomer(as: owner) == true ? store.customer(with: form) : nil
+        }
+        guard let next else { return .error(nil) }
+        let sent = await Self.answer(within: timeout) { [sendProfile] done in sendProfile(next, done) }
+        guard sent else { return .error(nil) }
+        return await MainActor.run { [store, owner] in
             // Signed out or another customer meanwhile: nothing of the first one goes into the record.
-            guard store.customer?.isSameCustomer(as: owner) == true, let customer = store.updated(form) else {
+            guard store.customer?.isSameCustomer(as: owner) == true, store.updated(form) != nil else {
                 return PersonalizationProfileSaveResult.error(nil)
             }
-            sendProfile(customer)
             return .ok
+        }
+    }
+
+    /// The first of the answer and the timeout; a later one is not read.
+    private static func answer(within timeout: TimeInterval, _ start: @escaping (@escaping (Bool) -> Void) -> Void) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let once = Once(continuation)
+            DispatchQueue.main.async {
+                start { once.resume($0) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { once.resume(false) }
+            }
+        }
+    }
+
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Bool, Never>?
+
+        init(_ continuation: CheckedContinuation<Bool, Never>) {
+            self.continuation = continuation
+        }
+
+        func resume(_ value: Bool) {
+            lock.lock()
+            let waiting = continuation
+            continuation = nil
+            lock.unlock()
+            waiting?.resume(returning: value)
         }
     }
 }
@@ -327,11 +365,23 @@ enum ShopProfileSync {
     /// empty string. An emptied e-mail or phone is left out: the server does not erase them without the
     /// shop's secret, and the new core refuses an empty one (`invalidArgument`), which would fail the whole
     /// call. The record on the device drops them. The sign-in and the registration send as `send`.
-    static func sendPersonalInfo(_ customer: ShopCustomer, to sdk: PersonalizationSDK, log: @escaping (String) -> Void = { print($0) }) {
-        send(customer, lastName: customer.lastName ?? "", to: sdk, log: log)
+    /// `answer` — whether the SDK took it, on the main thread.
+    static func sendPersonalInfo(
+        _ customer: ShopCustomer,
+        to sdk: PersonalizationSDK,
+        log: @escaping (String) -> Void = { print($0) },
+        answer: @escaping (Bool) -> Void = { _ in }
+    ) {
+        send(customer, lastName: customer.lastName ?? "", to: sdk, log: log, answer: answer)
     }
 
-    private static func send(_ customer: ShopCustomer, lastName: String?, to sdk: PersonalizationSDK, log: @escaping (String) -> Void) {
+    private static func send(
+        _ customer: ShopCustomer,
+        lastName: String?,
+        to sdk: PersonalizationSDK,
+        log: @escaping (String) -> Void,
+        answer: @escaping (Bool) -> Void = { _ in }
+    ) {
         sdk.setProfileData(
             userEmail: customer.email,
             userPhone: customer.phone.isEmpty ? nil : customer.phone,
@@ -342,6 +392,9 @@ enum ShopProfileSync {
                 // Only the kind: a server's text may hold the phone or the e-mail.
                 log("[demo shop] the profile was not saved: \(kind(of: error))")
             }
+            let ok: Bool
+            if case .success = result { ok = true } else { ok = false }
+            if Thread.isMainThread { answer(ok) } else { DispatchQueue.main.async { answer(ok) } }
         }
     }
 

@@ -306,45 +306,18 @@ final class ShopAuthTests: XCTestCase {
         XCTAssertEqual(screen.profile, PersonalizationProfileForm(firstName: "Anna", phone: "79001234567"), "an old record's name is the first name")
     }
 
-    @MainActor
-    func testASaveKeepsTheRecordAndTellsTheSdk() async {
-        store.signedIn(phone: "79001234567")
-        var sent: [ShopCustomer] = []
-        var changes = 0
-        let observer = NotificationCenter.default.addObserver(forName: ShopSignIn.didChange, object: store, queue: nil) { _ in changes += 1 }
-        defer { NotificationCenter.default.removeObserver(observer) }
-        let saver = ShopProfileSaver(store: store, owner: "79001234567") { sent.append($0) }
-        let form = PersonalizationProfileForm(firstName: "Anna", lastName: "Lee", phone: "+7 900 111-22-33", email: "anna@example.com")
-        let result = await saver.save(form: form)
-        XCTAssertEqual(result, .ok)
-        let customer = ShopCustomer(phone: "+7 900 111-22-33", firstName: "Anna", lastName: "Lee", email: "anna@example.com", verifiedPhone: "79001234567")
-        XCTAssertEqual(store.customer, customer)
-        XCTAssertEqual(sent, [customer], "the SDK's profile with the saved")
-        XCTAssertEqual(changes, 1, "the account's card follows the record")
-
-        let emptied = await saver.save(form: PersonalizationProfileForm(firstName: "Anna"))
-        XCTAssertEqual(emptied, .ok)
-        XCTAssertEqual(store.customer, ShopCustomer(phone: "", firstName: "Anna", verifiedPhone: "79001234567"), "an empty value is none")
-
-        store.signOut()
-        let late = await saver.save(form: form)
-        XCTAssertEqual(late, .error(nil), "signed out meanwhile: nothing to save to")
-        XCTAssertNil(store.customer)
-        XCTAssertEqual(sent.count, 2)
-    }
-
-    /// The shop's answer the test holds: the save waits for it.
-    private final class HeldServer: @unchecked Sendable {
-        private var waiting: [CheckedContinuation<Void, Never>] = []
-        var isWaiting: Bool { !waiting.isEmpty }
-        func answer(_ form: PersonalizationProfileForm) async {
-            await withCheckedContinuation { continuation in
-                DispatchQueue.main.async { self.waiting.append(continuation) }
-            }
+    /// The SDK's answers to the profile the test holds: the save waits for them.
+    private final class HeldSdk {
+        private(set) var sent: [ShopCustomer] = []
+        private var answers: [(Bool) -> Void] = []
+        var isWaiting: Bool { !answers.isEmpty }
+        func send(_ customer: ShopCustomer, _ answer: @escaping (Bool) -> Void) {
+            sent.append(customer)
+            answers.append(answer)
         }
-        func release() {
-            waiting.forEach { $0.resume() }
-            waiting = []
+        func answer(_ ok: Bool) {
+            answers.forEach { $0(ok) }
+            answers = []
         }
     }
 
@@ -354,50 +327,136 @@ final class ShopAuthTests: XCTestCase {
         for _ in 0..<200 where !condition() {
             try? await _Concurrency.Task.sleep(nanoseconds: 10_000_000)
         }
-        XCTAssertTrue(condition(), "the save does not wait for the shop", file: file, line: line)
+        XCTAssertTrue(condition(), "the save does not wait for the SDK", file: file, line: line)
+    }
+
+    @MainActor
+    func testASaveWaitsForTheSdkThenKeepsTheRecord() async {
+        store.signedIn(phone: "79001234567")
+        var changes = 0
+        let observer = NotificationCenter.default.addObserver(forName: ShopSignIn.didChange, object: store, queue: nil) { _ in changes += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let sdk = HeldSdk()
+        let saver = ShopProfileSaver(store: store, owner: "79001234567", sendProfile: sdk.send)
+        let form = PersonalizationProfileForm(firstName: "Anna", lastName: "Lee", phone: "+7 900 111-22-33", email: "anna@example.com")
+        let customer = ShopCustomer(phone: "+7 900 111-22-33", firstName: "Anna", lastName: "Lee", email: "anna@example.com", verifiedPhone: "79001234567")
+
+        let saving = _Concurrency.Task { await saver.save(form: form) }
+        await waitUntil { sdk.isWaiting }
+        XCTAssertEqual(sdk.sent, [customer], "the SDK's profile with the saved")
+        XCTAssertEqual(store.customer, ShopCustomer(phone: "79001234567"), "nothing written before the SDK's answer")
+        XCTAssertEqual(changes, 0)
+        sdk.answer(true)
+        let result = await saving.value
+        XCTAssertEqual(result, .ok)
+        XCTAssertEqual(store.customer, customer)
+        XCTAssertEqual(changes, 1, "the account's card follows the record")
+
+        let emptied = _Concurrency.Task { await saver.save(form: PersonalizationProfileForm(firstName: "Anna")) }
+        await waitUntil { sdk.isWaiting }
+        sdk.answer(true)
+        let emptiedResult = await emptied.value
+        XCTAssertEqual(emptiedResult, .ok)
+        XCTAssertEqual(store.customer, ShopCustomer(phone: "", firstName: "Anna", verifiedPhone: "79001234567"), "an empty value is none")
+    }
+
+    @MainActor
+    func testAFailedOrSilentSdkIsAnErrorAndWritesNothing() async {
+        store.signedIn(phone: "79001234567")
+        let sdk = HeldSdk()
+        let form = PersonalizationProfileForm(firstName: "Anna", phone: "79001234567")
+        let failing = ShopProfileSaver(store: store, owner: "79001234567", sendProfile: sdk.send)
+        let failed = _Concurrency.Task { await failing.save(form: form) }
+        await waitUntil { sdk.isWaiting }
+        sdk.answer(false)
+        let failedResult = await failed.value
+        XCTAssertEqual(failedResult, .error(nil), "the SDK did not take it")
+        XCTAssertEqual(store.customer, ShopCustomer(phone: "79001234567"), "the record as it was")
+
+        let silent = ShopProfileSaver(store: store, owner: "79001234567", timeout: 0.3) { _, _ in }
+        let silentResult = await silent.save(form: form)
+        XCTAssertEqual(silentResult, .error(nil), "no answer within the time")
+        XCTAssertEqual(store.customer, ShopCustomer(phone: "79001234567"))
+
+        let late = ShopProfileSaver(store: store, owner: "79001234567", timeout: 0.3, sendProfile: sdk.send)
+        let lateResult = await late.save(form: form)
+        XCTAssertEqual(lateResult, .error(nil))
+        sdk.answer(true)
+        try? await _Concurrency.Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(store.customer, ShopCustomer(phone: "79001234567"), "an answer after the time writes nothing")
     }
 
     @MainActor
     func testASaveAnsweredAfterASignOutOrAnotherCustomerWritesNothing() async {
         store.signedIn(phone: "79001234567")
-        var sent: [ShopCustomer] = []
-        let server = HeldServer()
-        let saver = ShopProfileSaver(store: store, owner: "79001234567", server: server.answer) { sent.append($0) }
+        let sdk = HeldSdk()
+        let saver = ShopProfileSaver(store: store, owner: "79001234567", sendProfile: sdk.send)
         let form = PersonalizationProfileForm(firstName: "Anna", phone: "79001234567")
 
         let signedOut = _Concurrency.Task { await saver.save(form: form) }
-        await waitUntil { server.isWaiting }
+        await waitUntil { sdk.isWaiting }
         store.signOut()
-        server.release()
+        sdk.answer(true)
         let first = await signedOut.value
         XCTAssertEqual(first, .error(nil), "signed out during the save")
         XCTAssertNil(store.customer, "the old record is not written back")
 
         store.signedIn(phone: "79001234567")
         let another = _Concurrency.Task { await saver.save(form: form) }
-        await waitUntil { server.isWaiting }
+        await waitUntil { sdk.isWaiting }
         store.signOut()
         store.signedIn(phone: "79007654321")
-        server.release()
+        sdk.answer(true)
         let second = await another.value
         XCTAssertEqual(second, .error(nil), "another customer during the save")
         XCTAssertEqual(store.customer, ShopCustomer(phone: "79007654321"), "the other customer's record stays theirs")
-        XCTAssertTrue(sent.isEmpty, "the SDK learns nothing of the first one")
 
         store.signOut()
+        let none = await saver.save(form: form)
+        XCTAssertEqual(none, .error(nil), "signed out before the save: the SDK is not asked")
+        XCTAssertEqual(sdk.sent.count, 2)
+
         store.signedIn(phone: "+7 (900) 123-45-67")
         let same = _Concurrency.Task { await saver.save(form: form) }
-        await waitUntil { server.isWaiting }
-        server.release()
+        await waitUntil { sdk.isWaiting }
+        sdk.answer(true)
         let third = await same.value
         XCTAssertEqual(third, .ok, "the same customer, the phone in another look")
         XCTAssertEqual(store.customer?.firstName, "Anna")
     }
 
     @MainActor
+    func testASaveGoesOnAfterTheScreenIsLeft() async {
+        store.signedIn(phone: "79001234567")
+        let sdk = HeldSdk()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        let screen = PersonalizationProfileEditScreen()
+        screen.source = ShopProfileSaver(store: store, owner: "79001234567", sendProfile: sdk.send)
+        screen.profile = PersonalizationProfileForm(phone: "79001234567")
+        window.addSubview(screen)
+        screen.firstNameField.editForTest("Anna")
+        let save = KitTest.views(PersonalizationButton.self, in: screen).first { $0.text == "Save" }
+        XCTAssertNotNil(save)
+        save?.sendActions(for: .touchUpInside)
+        await waitUntil { sdk.isWaiting }
+        screen.removeFromSuperview()
+        XCTAssertFalse(screen.isSaving, "the screen dropped its save")
+        sdk.answer(true)
+        await waitUntil { self.store.customer?.firstName == "Anna" }
+        XCTAssertEqual(store.customer?.firstName, "Anna", "the record is written without the screen")
+    }
+
+    func testASignInOfTheConfirmedPhoneKeepsTheRecord() {
+        defaults.set(#"{"phone":"+7 900 111-22-33","firstName":"Anna","verifiedPhone":"79001234567"}"#, forKey: ShopSignIn.key)
+        let kept = store.signedIn(phone: "79001234567")
+        XCTAssertEqual(kept.firstName, "Anna", "the same customer by the confirmed phone")
+        XCTAssertEqual(kept.verifiedPhone, "79001234567")
+    }
+
+    @MainActor
     func testThePhoneIsVerifiedOnlyWhileItIsTheConfirmedOne() async {
         store.signedIn(phone: "79001234567")
-        let saver = ShopProfileSaver(store: store, owner: "79001234567") { _ in }
+        let saver = ShopProfileSaver(store: store, owner: "79001234567") { _, answer in answer(true) }
         let screen = PersonalizationProfileEditScreen()
 
         _ = await saver.save(form: PersonalizationProfileForm(firstName: "Anna", phone: "+7 900 111-22-33"))
@@ -463,7 +522,8 @@ final class ShopAuthTests: XCTestCase {
     func testAnEmptiedEmailAndPhoneStillSaveAndTheRecordDropsThem() async {
         store.signedIn(phone: "79001234567")
         let sdk = FakeSDK(shopId: "shop-auth-tests")
-        let saver = ShopProfileSaver(store: store, owner: "79001234567") { ShopProfileSync.sendPersonalInfo($0, to: sdk) }
+        sdk.profileResult = .success(())
+        let saver = ShopProfileSaver(store: store, owner: "79001234567") { ShopProfileSync.sendPersonalInfo($0, to: sdk, answer: $1) }
         let result = await saver.save(form: PersonalizationProfileForm(firstName: "Anna"))
         XCTAssertEqual(result, .ok)
         XCTAssertNil(store.customer?.email)

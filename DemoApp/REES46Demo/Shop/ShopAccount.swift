@@ -116,7 +116,7 @@ final class ShopProfileEditViewController: UIViewController {
         observer = NotificationCenter.default.addObserver(forName: ShopSignIn.didChange, object: nil, queue: .main) { [weak self] _ in
             self?.follow(owner: owner)
         }
-        screen.source = ShopProfileSaver(store: .shared, owner: owner) { ShopAuth.savedPersonalInfo($0) }
+        screen.source = ShopProfileSaver(store: .shared, owner: owner) { ShopAuth.savedPersonalInfo($0, answer: $1) }
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         // Only that it failed; the text is on the screen.
         screen.onError = { _ in print("[demo shop] the personal info was not saved") }
