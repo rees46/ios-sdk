@@ -88,6 +88,16 @@ enum AuthScreenParts {
         return error
     }
 
+    /// Сколько клавиатура (`end` — её рамка из уведомления, в координатах экрана) закрывает `view` снизу.
+    /// Пустая рамка (UIKit шлёт её, например, для плавающей панели сокращений) и плавающая клавиатура
+    /// iPad, что кончается выше низа экрана, — не закрывают ничего.
+    static func keyboardOverlap(_ end: CGRect, over view: UIView, in window: UIWindow) -> CGFloat {
+        let keyboard = window.convert(end, from: nil)
+        let frame = view.convert(view.bounds, to: window)
+        guard !keyboard.isEmpty, keyboard.maxY >= frame.maxY else { return 0 }
+        return max(0, frame.maxY - keyboard.minY)
+    }
+
     /// Простой e-mail: `x@y.z` без пробелов.
     static func isEmail(_ text: String) -> Bool {
         text.range(of: #"^[^\s@]+@[^\s@]+\.[^\s@]+$"#, options: .regularExpression) != nil
@@ -436,9 +446,7 @@ final class AuthScreenBody: UIView {
         let hiding = note.name == UIResponder.keyboardWillHideNotification
         var overlap: CGFloat = 0
         if !hiding, let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
-            let keyboard = window.convert(end, from: nil)
-            let frame = convert(bounds, to: window)
-            overlap = max(0, frame.maxY - keyboard.minY)
+            overlap = AuthScreenParts.keyboardOverlap(end, over: self, in: window)
         }
         setKeyboardOverlap(overlap)
         revealFocus(animated: true)

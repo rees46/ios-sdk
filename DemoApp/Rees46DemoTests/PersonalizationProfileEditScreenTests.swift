@@ -915,6 +915,100 @@ final class PersonalizationProfileEditScreenTests: XCTestCase {
         screen.emailField.textField.resignFirstResponder()
     }
 
+    func testAFloatingOrEmptyKeyboardMovesNothing() {
+        showKeyed()
+        let save = { KitTest.frame(self.screen.save, in: self.window) }
+        let bottom = save().maxY
+        XCTAssertTrue(screen.emailField.textField.becomeFirstResponder())
+        spin(until: { false }, seconds: 0.5)
+        for frame in [CGRect.zero, CGRect(x: 100, y: 300, width: 200, height: 300)] {
+            NotificationCenter.default.post(
+                name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: frame)]
+            )
+            window.layoutIfNeeded()
+            XCTAssertEqual(screen.keyboardOverlap, 0, "\(frame) covers nothing")
+            XCTAssertEqual(save().maxY, bottom, accuracy: 0.5, "Save stays at the bottom with \(frame)")
+            XCTAssertTrue(screen.isPanelPinned)
+        }
+        postKeyboard(top: 874 - 336)
+        window.layoutIfNeeded()
+        XCTAssertEqual(save().maxY, 874 - 336 - 16, accuracy: 0.5, "a docked keyboard still lifts Save")
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        screen.emailField.textField.resignFirstResponder()
+    }
+
+    func testWithLittleRoomTheFocusedEmailFallsBackToItsTextBox() {
+        screen.onConfirmEmail = { _ in }
+        showKeyed()
+        screen.emailField.editForTest("anna@example.com")
+        XCTAssertTrue(confirmShown)
+        XCTAssertTrue(screen.emailField.textField.becomeFirstResponder())
+        spin(until: { false }, seconds: 0.5)
+        // The scroll keeps 89 over the panel: the e-mail with Confirm or with its label does not fit.
+        let top = screen.safeAreaInsets.top
+        let keyboard = 874 - top - 80 - 89
+        postKeyboard(top: 874 - keyboard, height: keyboard)
+        window.layoutIfNeeded()
+        XCTAssertTrue(screen.isPanelPinned, "room for the panel and a field")
+        let box = { KitTest.frame(self.screen.emailField.textField, in: self.window) }
+        let panel = { KitTest.frame(self.screen.panel, in: self.window) }
+        // Where the scroll comes to rest, not on its way there.
+        spin(until: { false }, seconds: 1)
+        XCTAssertTrue(
+            box().minY >= top - 0.5 && box().maxY <= panel().minY + 0.5,
+            "the e-mail's text box in sight: \(box()), the sight from \(top) to \(panel().minY)"
+        )
+
+        // Back to the first name: with its label it does not fit either, its text box is in sight.
+        screen.firstNameField.textField.becomeFirstResponder()
+        spin(until: { false }, seconds: 1)
+        let name = KitTest.frame(screen.firstNameField.textField, in: window)
+        XCTAssertTrue(name.minY >= top - 0.5 && name.maxY <= panel().minY + 0.5, "the first name's text box: \(name)")
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        screen.firstNameField.textField.resignFirstResponder()
+    }
+
+    func testWithoutRoomForThePanelAndAFieldThePanelScrollsWithTheFields() {
+        showKeyed()
+        XCTAssertTrue(screen.isPanelPinned)
+        XCTAssertFalse(screen.panel.isDescendant(of: screen.scroll))
+        XCTAssertTrue(screen.emailField.textField.becomeFirstResponder())
+        spin(until: { false }, seconds: 0.5)
+
+        // A docked keyboard of 336 leaves room: the panel stays pinned.
+        postKeyboard(top: 874 - 336)
+        window.layoutIfNeeded()
+        XCTAssertTrue(screen.isPanelPinned)
+        XCTAssertFalse(screen.panel.isDescendant(of: screen.scroll))
+
+        // 100 over the keyboard: less than the panel and a field.
+        let top = screen.safeAreaInsets.top
+        let keyboard = 874 - top - 100
+        postKeyboard(top: 874 - keyboard, height: keyboard)
+        window.layoutIfNeeded()
+        XCTAssertFalse(screen.isPanelPinned)
+        XCTAssertTrue(screen.panel.isDescendant(of: screen.scroll), "the panel goes into the scroll")
+        for field in [screen.firstNameField, screen.lastNameField, screen.phoneField, screen.emailField] {
+            XCTAssertEqual(field.bounds.height, 68, accuracy: 0.5, "the fields keep their height")
+        }
+        XCTAssertEqual(screen.save.bounds.height, 48, accuracy: 0.5, "Save keeps its height")
+        let scroll = screen.scroll
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height + scroll.adjustedContentInset.bottom - scroll.bounds.height), animated: false)
+        window.layoutIfNeeded()
+        let save = KitTest.frame(screen.save, in: window)
+        XCTAssertGreaterThanOrEqual(save.minY, top - 0.5, "Save is reachable: \(save)")
+        XCTAssertLessThanOrEqual(save.maxY, 874 - keyboard + 0.5, "over the keyboard: \(save)")
+
+        // The keyboard goes: the panel is pinned again.
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+        window.layoutIfNeeded()
+        XCTAssertTrue(screen.isPanelPinned)
+        XCTAssertFalse(screen.panel.isDescendant(of: screen.scroll))
+        XCTAssertEqual(KitTest.frame(screen.save, in: window).maxY, 874 - screen.safeAreaInsets.bottom - 16, accuracy: 0.5)
+        screen.emailField.textField.resignFirstResponder()
+    }
+
     // MARK: - Popups v3
 
     func testTheScreenNameIsProfileOnEveryShow() {

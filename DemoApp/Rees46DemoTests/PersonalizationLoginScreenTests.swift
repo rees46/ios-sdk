@@ -965,6 +965,21 @@ final class PersonalizationLoginScreenTests: XCTestCase {
         NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
     }
 
+    func testAFloatingOrEmptyKeyboardCoversNothing() {
+        open()
+        for frame in [CGRect.zero, CGRect(x: 95, y: 300, width: 200, height: 260)] {
+            NotificationCenter.default.post(
+                name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: frame)]
+            )
+            XCTAssertEqual(screen.body.keyboardOverlap, 0, "\(frame) covers nothing")
+            XCTAssertEqual(screen.body.scroll.contentInset.bottom, 0, "\(frame)")
+        }
+        keyboard(height: 336)
+        XCTAssertEqual(screen.body.keyboardOverlap, 336, accuracy: 0.5, "a docked keyboard still does")
+        NotificationCenter.default.post(name: UIResponder.keyboardWillHideNotification, object: nil)
+    }
+
     func testAScreenOffTheWindowIgnoresTheKeyboard() {
         keyboard(height: 336)
         XCTAssertEqual(screen.body.scroll.contentInset.bottom, 0)

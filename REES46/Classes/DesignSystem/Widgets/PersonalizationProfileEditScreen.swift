@@ -83,8 +83,11 @@ public protocol PersonalizationProfileSource {
 /// клавиатуру (у телефонной клавиатуры iPhone своей клавиши нет — «Next» телефона есть на iPad и у
 /// внешней клавиатуры). Клавиатура не закрывает ни активное поле, ни «Save»: панель встаёт над ней,
 /// прокрутка доводит поле до видимой части — и когда оно растёт (ошибка под ним) или под e-mail
-/// появляется «Confirm e-mail». У имени и фамилии автоисправление выключено. Обработчики хоста —
-/// те, что заданы к ответу, не к нажатию. Тосты — у верхнего края.
+/// появляется «Confirm e-mail»; не помещаются — поле с ошибкой, иначе только строка ввода. Плавающая
+/// клавиатура (iPad) и пустая рамка клавиатуры экран не сдвигают. Если над клавиатурой не остаётся
+/// места на панель и одно поле, панель с «Save» прокручивается вместе с полями. У имени и фамилии
+/// автоисправление выключено. Обработчики хоста — те, что заданы к ответу, не к нажатию. Тосты — у
+/// верхнего края.
 ///
 /// «Назад» — стрелка заголовка, только с `onBack`; о несохранённых правках экран не спрашивает (есть ли
 /// они — `hasChanges`). Попапы v3: на каждый показ — `sdk.popups.screenOpened(screenName)`, по
@@ -335,6 +338,12 @@ public final class PersonalizationProfileEditScreen: UIView {
     /// откатываются к ним.
     private var savingTexts: [Field: String] = [:]
     private let avatarRow = UIView()
+    /// Заголовок и содержимое; без места над клавиатурой — и панель последней.
+    private let page = UIStackView()
+    /// Панель закреплена внизу: прокрутка кончается над ней.
+    private var pinnedPanel: [NSLayoutConstraint] = []
+    /// Панель в прокрутке: прокрутка до низа экрана.
+    private var scrollToBottom: NSLayoutConstraint?
     private var fitsContent: NSLayoutConstraint?
     /// Своя прокрутка: «Save» над безопасной зоной и над клавиатурой, и как можно ниже.
     private var ownScrolling: [NSLayoutConstraint] = []
@@ -406,7 +415,8 @@ public final class PersonalizationProfileEditScreen: UIView {
         let titleRow = UIView()
         title.translatesAutoresizingMaskIntoConstraints = false
         titleRow.addSubview(title)
-        let page = UIStackView(arrangedSubviews: [titleRow, content])
+        page.addArrangedSubview(titleRow)
+        page.addArrangedSubview(content)
         page.axis = .vertical
         page.alignment = .fill
         page.translatesAutoresizingMaskIntoConstraints = false
@@ -436,11 +446,18 @@ public final class PersonalizationProfileEditScreen: UIView {
             saveDown
         ]
         saveToBottom = save.bottomAnchor.constraint(equalTo: panel.bottomAnchor, constant: -padding)
+        pinnedPanel = [
+            scroll.bottomAnchor.constraint(equalTo: panel.topAnchor),
+            panel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            panel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            panel.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ]
+        scrollToBottom = scroll.bottomAnchor.constraint(equalTo: bottomAnchor)
+        NSLayoutConstraint.activate(pinnedPanel)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: topAnchor),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.bottomAnchor.constraint(equalTo: panel.topAnchor),
             page.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
             page.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
             page.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
@@ -456,9 +473,6 @@ public final class PersonalizationProfileEditScreen: UIView {
             avatar.centerXAnchor.constraint(equalTo: avatarRow.centerXAnchor),
 
             panel.topAnchor.constraint(equalTo: save.topAnchor, constant: -padding),
-            panel.leadingAnchor.constraint(equalTo: leadingAnchor),
-            panel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            panel.bottomAnchor.constraint(equalTo: bottomAnchor),
             save.leadingAnchor.constraint(equalTo: panel.leadingAnchor, constant: padding),
             save.trailingAnchor.constraint(equalTo: panel.trailingAnchor, constant: -padding),
 
@@ -484,13 +498,15 @@ public final class PersonalizationProfileEditScreen: UIView {
         // Во вложенном экране безопасную зону обслуживает внешняя прокрутка.
         scroll.contentInsetAdjustmentBehavior = isScrollEnabled ? .automatic : .never
         fitsContent?.isActive = !isScrollEnabled
+        if !isScrollEnabled { setKeyboardOverlap(0) }
+        // Панель в прокрутке держится своими связями (`applyPanelPlacement`).
+        guard isPanelPinned else { return }
         saveToBottom?.isActive = false
         NSLayoutConstraint.deactivate(ownScrolling)
         if isScrollEnabled {
             NSLayoutConstraint.activate(ownScrolling)
         } else {
             saveToBottom?.isActive = true
-            setKeyboardOverlap(0)
         }
     }
 
@@ -729,9 +745,7 @@ public final class PersonalizationProfileEditScreen: UIView {
         let hiding = note.name == UIResponder.keyboardWillHideNotification
         var overlap: CGFloat = 0
         if !hiding, let end = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue {
-            let keyboard = window.convert(end, from: nil)
-            let frame = convert(bounds, to: window)
-            overlap = max(0, frame.maxY - keyboard.minY)
+            overlap = AuthScreenParts.keyboardOverlap(end, over: self, in: window)
         }
         setKeyboardOverlap(overlap)
         let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0
@@ -744,10 +758,56 @@ public final class PersonalizationProfileEditScreen: UIView {
         revealFocus(animated: true)
     }
 
-    /// Панель с «Save» встаёт над клавиатурой; прокрутка кончается над панелью.
+    /// Панель с «Save» встаёт над клавиатурой; прокрутка кончается над панелью. Панель в прокрутке —
+    /// клавиатура лишь добавляет прокрутке отступ снизу.
     private func setKeyboardOverlap(_ overlap: CGFloat) {
         keyboardOverlap = overlap
         saveAboveKeyboard?.constant = -(PersonalizationSpacing.xl + overlap)
+        applyPanelPlacement()
+        let extra = isPanelPinned ? 0 : max(0, overlap - safeAreaInsets.bottom)
+        scroll.contentInset.bottom = extra
+        scroll.verticalScrollIndicatorInsets.bottom = extra
+    }
+
+    /// Панель и одно поле: меньше над клавиатурой и безопасными зонами — панель прокручивается с полями.
+    static let minimumPinnedHeight: CGFloat = 80 + 68
+
+    /// Закреплена ли панель с «Save» внизу; `false` — она последняя в прокрутке.
+    private(set) var isPanelPinned = true
+
+    public override func layoutSubviews() {
+        applyPanelPlacement()
+        super.layoutSubviews()
+    }
+
+    public override func safeAreaInsetsDidChange() {
+        super.safeAreaInsetsDidChange()
+        setNeedsLayout()
+    }
+
+    private func applyPanelPlacement() {
+        let room = bounds.height - safeAreaInsets.top - max(keyboardOverlap, safeAreaInsets.bottom)
+        // Вложенный экран и ещё не размеченный — с закреплённой панелью, как раньше.
+        let pinned = !isScrollEnabled || bounds.height == 0 || room >= Self.minimumPinnedHeight
+        guard pinned != isPanelPinned else { return }
+        isPanelPinned = pinned
+        NSLayoutConstraint.deactivate(pinnedPanel + ownScrolling + [scrollToBottom].compactMap { $0 })
+        saveToBottom?.isActive = false
+        panel.removeFromSuperview()
+        if pinned {
+            insertSubview(panel, belowSubview: toastHost)
+            NSLayoutConstraint.activate(pinnedPanel)
+            if isScrollEnabled { NSLayoutConstraint.activate(ownScrolling) } else { saveToBottom?.isActive = true }
+            scroll.contentInset.bottom = 0
+            scroll.verticalScrollIndicatorInsets.bottom = 0
+        } else {
+            page.addArrangedSubview(panel)
+            saveToBottom?.isActive = true
+            scrollToBottom?.isActive = true
+            let extra = max(0, keyboardOverlap - safeAreaInsets.bottom)
+            scroll.contentInset.bottom = extra
+            scroll.verticalScrollIndicatorInsets.bottom = extra
+        }
     }
 
     /// Активное поле при клавиатуре — в видимой части прокрутки, с полем 16.
@@ -757,17 +817,30 @@ public final class PersonalizationProfileEditScreen: UIView {
         reveal(active, animated: animated)
     }
 
-    /// Поле с ошибкой под ним — в видимой части прокрутки, с полем 16; у e-mail — и «Confirm e-mail» под
-    /// ним, если она видна.
+    /// Поле в видимой части прокрутки, с полем 16, по правилу экрана входа: у e-mail — с «Confirm e-mail»
+    /// под ним, если она видна; не помещается — поле с подписью и ошибкой; и это не помещается — только
+    /// строка ввода.
     private func reveal(_ field: PersonalizationInputField, animated: Bool) {
         guard isScrollEnabled else { return }
         layoutIfNeeded()
-        var target = field.convert(field.bounds, to: scroll)
+        let whole = field.convert(field.bounds, to: scroll)
+        var targets = [whole]
         if field === emailField, !confirmEmailButton.isHidden {
-            target = target.union(confirmEmailButton.convert(confirmEmailButton.bounds, to: scroll))
+            targets.insert(whole.union(confirmEmailButton.convert(confirmEmailButton.bounds, to: scroll)), at: 0)
         }
+        let input = field.textField.convert(field.textField.bounds, to: scroll)
+        let insetTop = scroll.adjustedContentInset.top
+        let insetBottom = scroll.adjustedContentInset.bottom
+        let visible = scroll.bounds.height - insetTop - insetBottom
         let gap = PersonalizationSpacing.xl  // 16
-        scroll.scrollRectToVisible(target.insetBy(dx: 0, dy: -gap), animated: animated)
+        let target = targets.first { $0.height + 2 * gap <= visible } ?? input
+        var offset = scroll.contentOffset.y
+        if target.maxY + gap > offset + insetTop + visible { offset = target.maxY + gap - insetTop - visible }
+        if target.minY - gap < offset + insetTop { offset = target.minY - gap - insetTop }
+        let lowest = max(-insetTop, scroll.contentSize.height + insetBottom - scroll.bounds.height)
+        offset = min(max(offset, -insetTop), lowest)
+        guard offset != scroll.contentOffset.y else { return }
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: offset), animated: animated)
     }
 
     // MARK: - Показ
