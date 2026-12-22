@@ -65,17 +65,19 @@ public protocol PersonalizationProfileSource {
 /// `source.save(form:)`: пока идёт, кнопка в загрузке, поля и «Confirm e-mail» выключены и правок не
 /// берут — и того, что клавиатура вписала, уходя с поля после нажатия (автоисправление), — второго
 /// вызова нет. Тот же телефон в другом виде (после нормализации хоста равный исходному) — изменение:
-/// проверяется и уходит как введён; сравнивает ли хост номера, решает хост. `ok` — тост `savedText` («Changes saved»), сохранённое становится
-/// исходным (`profile`): «Save» снова выключена, признак подтверждения остаётся у неизменённого
-/// значения и снимается у изменённого; затем `onSaved(form)`. `error` — тост с сообщением хоста или
-/// `errorText`, поля — как ввёл покупатель, затем `onError`. Ответ, пришедший после ухода с экрана, не
-/// берётся.
+/// проверяется и уходит как введён; сравнивает ли хост номера, решает хост. `ok` — тост `savedText`
+/// («Changes saved»), сохранённое становится исходным (`profile`): «Save» снова выключена, признак
+/// подтверждения остаётся у неизменённого значения и снимается у изменённого; затем `onSaved(form)`.
+/// `error` — тост с сообщением хоста или `errorText`, поля — как ввёл покупатель, затем `onError`.
+/// Ответ, пришедший после ухода с экрана, не берётся.
 ///
-/// Данные хоста во время сохранения (`profile`, `phoneVerified`, `emailVerified`) берутся сразу: поля,
-/// исходное, розетки и ошибки — по ним; загрузка и выключенные поля — до ответа, второго `save` нет.
-/// Ответ не теряется: `ok` — тост `savedText` и `onSaved(отправленная форма)`, но исходным и розетками
-/// остаются новые данные хоста, не отправленная форма (хост обычно обновляет своё хранилище до `ok`);
-/// `error` — тост ошибки и `onError`.
+/// `phoneVerified` и `emailVerified` — только признаки: их смена меняет розетку и «Confirm e-mail», но
+/// не поля, не правки покупателя, не ошибки и не исходное. Новый `profile` во время сохранения берётся
+/// сразу: поля, исходное, розетки и ошибки — по нему; загрузка и выключенные поля — до ответа, второго
+/// `save` нет. Ответ не теряется: `ok` — тост `savedText` и `onSaved(отправленная форма)`; исходным
+/// становится отправленная форма, а если во время сохранения пришёл новый `profile` — он (хост обычно
+/// обновляет своё хранилище до `ok`); признак, который хост задал во время сохранения, остаётся его:
+/// экран его после `ok` не правит. `error` — тост ошибки и `onError`.
 ///
 /// Клавиша «Next» ведёт First name → Last name → Phone → E-mail, «Done» у e-mail только убирает
 /// клавиатуру (у телефонной клавиатуры iPhone своей клавиши нет — «Next» телефона есть на iPad и у
@@ -153,13 +155,19 @@ public final class PersonalizationProfileEditScreen: UIView {
     /// Телефон из `profile` подтверждён: розетка — пока он не изменён. После сохранения изменённого
     /// телефона экран снимает признак сам.
     public var phoneVerified = false {
-        didSet { hostChanged() }
+        didSet {
+            if isSaving { phoneFlagSetDuringSave = true }
+            render()
+        }
     }
 
     /// E-mail из `profile` подтверждён: розетка — пока он не изменён, «Confirm e-mail» не нужна. После
     /// сохранения изменённого e-mail экран снимает признак сам.
     public var emailVerified = false {
-        didSet { hostChanged() }
+        didSet {
+            if isSaving { emailFlagSetDuringSave = true }
+            render()
+        }
     }
 
     /// Сохранение; `nil` — «Save» выключена.
@@ -318,8 +326,11 @@ public final class PersonalizationProfileEditScreen: UIView {
 
     private var initial = PersonalizationProfileForm()
     private var seq = 0
-    /// Хост дал новые данные, пока шло сохранение: после `ok` исходное — они, не отправленная форма.
-    private var hostChangedDuringSave = false
+    /// Хост дал новый `profile`, пока шло сохранение: после `ok` исходное — он, не отправленная форма.
+    private var profileChangedDuringSave = false
+    /// Хост задал признак подтверждения, пока шло сохранение: после `ok` он остаётся как есть.
+    private var phoneFlagSetDuringSave = false
+    private var emailFlagSetDuringSave = false
     /// Тексты полей, пока идёт сохранение: правки в это время (и автоисправление при уходе с поля)
     /// откатываются к ним.
     private var savingTexts: [Field: String] = [:]
@@ -588,12 +599,6 @@ public final class PersonalizationProfileEditScreen: UIView {
         return found
     }
 
-    /// Признак подтверждения от хоста: розетки заново; во время сохранения — данные хоста главнее ответа.
-    private func hostChanged() {
-        if isSaving { hostChangedDuringSave = true }
-        render()
-    }
-
     /// Новые исходные данные: поля и ошибки — заново. Сохранение в пути идёт до ответа.
     private func reset(to form: PersonalizationProfileForm) {
         initial = PersonalizationProfileForm(
@@ -602,7 +607,7 @@ public final class PersonalizationProfileEditScreen: UIView {
             phone: AuthScreenParts.trimmed(form.phone),
             email: AuthScreenParts.trimmed(form.email)
         )
-        if isSaving { hostChangedDuringSave = true }
+        if isSaving { profileChangedDuringSave = true }
         errors = [:]
         firstNameField.text = initial.firstName
         lastNameField.text = initial.lastName
@@ -673,7 +678,9 @@ public final class PersonalizationProfileEditScreen: UIView {
         let form = enteredForm
         savingTexts = currentTexts
         isSaving = true
-        hostChangedDuringSave = false
+        profileChangedDuringSave = false
+        phoneFlagSetDuringSave = false
+        emailFlagSetDuringSave = false
         endEditing(true)
         // Что клавиатура вписала, уходя с поля, — не берётся.
         for (field, text) in savingTexts where view(of: field).text != text { view(of: field).text = text }
@@ -688,17 +695,21 @@ public final class PersonalizationProfileEditScreen: UIView {
     private func saved(_ result: PersonalizationProfileSaveResult, form: PersonalizationProfileForm, seq current: Int) {
         guard current == seq, isSaving else { return }
         isSaving = false
-        let hostChanged = hostChangedDuringSave
-        hostChangedDuringSave = false
+        let profileChanged = profileChangedDuringSave
+        let phoneFlagSet = phoneFlagSetDuringSave
+        let emailFlagSet = emailFlagSetDuringSave
+        profileChangedDuringSave = false
+        phoneFlagSetDuringSave = false
+        emailFlagSetDuringSave = false
         switch result {
         case .ok:
-            if !hostChanged {
-                // Признак подтверждения остаётся только у неизменённого значения.
+            if !profileChanged {
+                // Признак остаётся только у неизменённого значения — если хост не задал его сам.
                 let wasPhoneVerified = phoneVerified && form.phone == initial.phone
                 let wasEmailVerified = emailVerified && form.email == initial.email
                 initial = form
-                phoneVerified = wasPhoneVerified
-                emailVerified = wasEmailVerified
+                if !phoneFlagSet { phoneVerified = wasPhoneVerified }
+                if !emailFlagSet { emailVerified = wasEmailVerified }
             }
             render()
             showToast(savedText ?? Self.defaultSavedText)
@@ -768,7 +779,9 @@ public final class PersonalizationProfileEditScreen: UIView {
             seq += 1
             if isSaving {
                 isSaving = false
-                hostChangedDuringSave = false
+                profileChangedDuringSave = false
+                phoneFlagSetDuringSave = false
+                emailFlagSetDuringSave = false
                 render()
             }
             reporter.left()

@@ -230,6 +230,75 @@ final class PersonalizationProfileEditScreenTests: XCTestCase {
         XCTAssertFalse(screen.emailVerified)
     }
 
+    func testAMarkTheHostSetsDuringASaveLeavesTheSavedFormAsTheStart() {
+        // The review's case: the phone changed, the host marks it during the save.
+        open(phoneVerified: true)
+        screen.phoneField.editForTest("79990001122")
+        tapSave()
+        waitForSave()
+        screen.phoneVerified = false
+        source.answer(.ok)
+        XCTAssertTrue(spin(until: { !self.screen.isSaving }))
+        XCTAssertEqual(toasts, ["Changes saved"])
+        XCTAssertEqual(screen.profile, source.saves.first, "the saved form is the start")
+        XCTAssertFalse(screen.hasChanges)
+        XCTAssertFalse(screen.save.isActive, "Save is off after Changes saved")
+        XCTAssertFalse(screen.phoneVerified, "the host's mark")
+        settle()
+        XCTAssertEqual(source.saves.count, 1)
+
+        // The same value set again counts: the host confirmed the new phone, the screen keeps its mark.
+        screen.phoneField.editForTest("79990003344")
+        screen.phoneVerified = true
+        tapSave()
+        waitForSave(2)
+        screen.phoneVerified = true
+        source.answer(.ok)
+        XCTAssertTrue(spin(until: { !self.screen.isSaving }))
+        XCTAssertEqual(screen.profile, source.saves.last)
+        XCTAssertFalse(screen.hasChanges)
+        XCTAssertFalse(screen.save.isActive)
+        XCTAssertTrue(screen.phoneVerified, "the host's mark wins over the screen's own")
+        XCTAssertNotNil(rosette(screen.phoneField), "the new phone is verified")
+
+        // The e-mail's mark during a save: the same.
+        screen.emailField.editForTest("anna@example.com")
+        tapSave()
+        waitForSave(3)
+        screen.emailVerified = true
+        source.answer(.ok)
+        XCTAssertTrue(spin(until: { !self.screen.isSaving }))
+        XCTAssertEqual(screen.profile.email, "anna@example.com")
+        XCTAssertFalse(screen.hasChanges)
+        XCTAssertTrue(screen.emailVerified)
+        XCTAssertNotNil(rosette(screen.emailField))
+    }
+
+    func testAMarkIsOnlyAMarkTheEditsAndTheErrorsStay() {
+        screen.validatePhone = { $0.filter(\.isNumber).count < 10 ? "Enter a valid phone number" : nil }
+        open(phoneVerified: true, emailVerified: false)
+        screen.firstNameField.editForTest("")
+        tapSave()
+        XCTAssertEqual(screen.firstNameField.message, "Enter your name")
+        screen.lastNameField.editForTest("Smith")
+
+        screen.emailVerified = true
+        XCTAssertEqual(screen.lastNameField.text, "Smith", "the edit stays")
+        XCTAssertEqual(screen.firstNameField.text, "")
+        XCTAssertTrue(screen.hasChanges)
+        XCTAssertTrue(screen.save.isActive, "Save is on")
+        XCTAssertNotNil(rosette(screen.emailField), "the e-mail has the rosette")
+        XCTAssertEqual(screen.firstNameField.message, "Enter your name", "the error shown stays")
+        XCTAssertTrue(screen.firstNameField.danger)
+        XCTAssertEqual(screen.profile, user, "the start stays")
+
+        screen.phoneVerified = false
+        XCTAssertNil(rosette(screen.phoneField))
+        XCTAssertEqual(screen.lastNameField.text, "Smith")
+        XCTAssertEqual(screen.firstNameField.message, "Enter your name")
+        XCTAssertTrue(screen.save.isActive)
+    }
+
     func testAFormatSetAfterTheProfileShowsAnUntouchedPhoneAnew() {
         screen.formatPhone = nil
         open()
