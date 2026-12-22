@@ -419,14 +419,40 @@ enum KitOrderExhibits {
 }
 
 /// The login and the registration of the kit with the demo shop's stub of codes: no SMS goes out, any
-/// code but 000000 signs in; the note under the steps says so. The ends of the flows show a toast.
+/// code but 000000 signs in; the note under the steps says so. The ends of the flows show a toast. Then
+/// the personal info with the layout's customer: the phone verified, the e-mail not, "Confirm e-mail" with
+/// a toast, and "Save" on a stub that answers ok in half a second.
 enum KitAuthExhibits {
 
     static func all() -> [ShowcaseViewController.Exhibit] {
         [
             ("Login screen — phone, then the code; the demo's stub: 000000 is a wrong code", { Exhibits.fullWidth(loginScreen()) }),
-            ("Registration screen — the form, the code, the success; the same stub", { Exhibits.fullWidth(registrationScreen()) })
+            ("Registration screen — the form, the code, the success; the same stub", { Exhibits.fullWidth(registrationScreen()) }),
+            ("Personal info — the layout's customer; Save is a stub: half a second, then saved", { Exhibits.fullWidth(profileScreen()) })
         ]
+    }
+
+    /// The showcase's save: nothing is kept, the answer is ok in half a second.
+    private final class ProfileSaveStub: PersonalizationProfileSource {
+        func save(form: PersonalizationProfileForm) async -> PersonalizationProfileSaveResult {
+            try? await _Concurrency.Task.sleep(nanoseconds: 500_000_000)
+            return .ok
+        }
+    }
+
+    private static func profileScreen() -> PersonalizationProfileEditScreen {
+        let screen = PersonalizationProfileEditScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.source = ProfileSaveStub()
+        screen.validatePhone = ShopPhone.validate
+        screen.formatPhone = ShopPhone.format
+        screen.profile = PersonalizationProfileForm(firstName: "User", lastName: "Name", phone: "+7 (123) 123-45-68", email: "username@mail.ru")
+        screen.phoneVerified = true
+        screen.emailVerified = false
+        screen.onBack = { toast("Back") }
+        screen.onConfirmEmail = { email in toast("Confirm \(email)") }
+        return screen
     }
 
     private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }

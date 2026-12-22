@@ -3,8 +3,9 @@ import REES46
 
 /// The demo shop's sign-in (`ShopAuth.swift`, compiled into this target as well): the stub source
 /// that sends nothing and takes any code but `000000`, the phone's format and check, the customer kept
-/// on the device and forgotten on "Log out", the account's card and "Log out" by the sign-in, and the
-/// profile the SDK learns. Fakes only: no server.
+/// on the device and forgotten on "Log out", an old record with one name, the account's card with its
+/// pencil and "Log out" by the sign-in, the personal info from the record and its save, and the profile
+/// the SDK learns. Fakes only: no server.
 final class ShopAuthTests: XCTestCase {
 
     private let suite = "ShopAuthTests"
@@ -90,12 +91,24 @@ final class ShopAuthTests: XCTestCase {
 
     func testARegistrationKeepsTheNameAndTheEmailForTheNextSignInOfThatPhone() {
         store.registered(PersonalizationRegistrationForm(name: "Anna", phone: "+7 900 123-45-67", email: "anna@example.com", newsletter: true))
-        XCTAssertEqual(store.customer, ShopCustomer(phone: "+7 900 123-45-67", name: "Anna", email: "anna@example.com"))
+        XCTAssertEqual(store.customer, ShopCustomer(phone: "+7 900 123-45-67", firstName: "Anna", email: "anna@example.com"), "the registration's name is the first name")
         store.signedIn(phone: "+7 900 123-45-67")
         XCTAssertEqual(store.customer?.name, "Anna", "the same customer")
         XCTAssertEqual(store.customer?.email, "anna@example.com")
         store.signedIn(phone: "+7 900 000-00-00")
         XCTAssertEqual(store.customer, ShopCustomer(phone: "+7 900 000-00-00"), "another phone is another customer")
+    }
+
+    func testAnOldRecordWithOneNameIsReadAsTheFirstName() throws {
+        defaults.set(#"{"phone":"+7 900 123-45-67","name":"Anna","email":"anna@example.com"}"#, forKey: ShopSignIn.key)
+        XCTAssertEqual(store.customer, ShopCustomer(phone: "+7 900 123-45-67", firstName: "Anna", email: "anna@example.com"))
+        XCTAssertNil(store.customer?.lastName)
+
+        store.updated(PersonalizationProfileForm(firstName: "Anna", lastName: "Lee", phone: "+7 900 123-45-67", email: "anna@example.com"))
+        let text = try XCTUnwrap(defaults.string(forKey: ShopSignIn.key))
+        let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: String])
+        XCTAssertEqual(saved, ["phone": "+7 900 123-45-67", "firstName": "Anna", "lastName": "Lee", "email": "anna@example.com"], "the names apart from now on")
+        XCTAssertEqual(ShopSignIn(defaults: defaults).customer?.name, "Anna Lee")
     }
 
     func testABrokenValueIsSignedOut() {
@@ -245,7 +258,7 @@ final class ShopAuthTests: XCTestCase {
         XCTAssertNil(screen.profile)
         XCTAssertNil(screen.onLogout)
 
-        ShopAccountState.apply(ShopCustomer(phone: "79001234567", name: "Anna", email: nil), to: screen) { loggedOut += 1 }
+        ShopAccountState.apply(ShopCustomer(phone: "79001234567", firstName: "Anna"), to: screen) { loggedOut += 1 }
         XCTAssertEqual(screen.profile?.name, "Anna")
         XCTAssertEqual(screen.profile?.details, "+7 (900) 123-45-67")
         let logout = try XCTUnwrap(screen.onLogout)
@@ -258,8 +271,66 @@ final class ShopAuthTests: XCTestCase {
         XCTAssertEqual(screen.profileCard.avatar.initials, "", "a phone has no initials")
         XCTAssertFalse(KitTest.texts(in: screen.profileCard).contains("Customer"))
 
-        ShopAccountState.apply(ShopCustomer(phone: "79001234567", name: "", email: nil), to: screen) {}
+        ShopAccountState.apply(ShopCustomer(phone: "79001234567", firstName: "", lastName: " "), to: screen) {}
         XCTAssertEqual(screen.profile?.name, "+7 (900) 123-45-67", "an empty name is none")
+    }
+
+    func testTheCardShowsTheFirstAndTheLastNameAndItsPencilOpensThePersonalInfo() throws {
+        let screen = PersonalizationAccountScreen()
+        var edits = 0
+        ShopAccountState.apply(ShopCustomer(phone: "79001234567", firstName: "Anna", lastName: "Lee"), to: screen, onEdit: { edits += 1 }) {}
+        XCTAssertEqual(screen.profile?.name, "Anna Lee")
+        XCTAssertEqual(screen.profileCard.avatar.initials, "AL")
+        try XCTUnwrap(screen.profile?.onEdit)()
+        XCTAssertEqual(edits, 1)
+        ShopAccountState.apply(ShopCustomer(phone: "79001234567", lastName: "Lee"), to: screen, onEdit: {}) {}
+        XCTAssertEqual(screen.profile?.name, "Lee", "a last name alone")
+
+        ShopAccountState.apply(nil, to: screen, onEdit: { edits += 1 }) {}
+        XCTAssertNil(screen.profile, "signed out: no card, no way to the personal info")
+    }
+
+    // MARK: - The personal info
+
+    func testThePersonalInfoStartsFromTheRecordWithThePhoneVerified() {
+        let screen = PersonalizationProfileEditScreen()
+        ShopProfileState.apply(ShopCustomer(phone: "79001234567", firstName: "Anna", lastName: "Lee", email: "anna@example.com"), to: screen)
+        XCTAssertEqual(screen.profile, PersonalizationProfileForm(firstName: "Anna", lastName: "Lee", phone: "79001234567", email: "anna@example.com"))
+        XCTAssertTrue(screen.phoneVerified, "the sign-in took its code")
+        XCTAssertFalse(screen.emailVerified, "the demo cannot confirm an e-mail")
+        XCTAssertNil(screen.onConfirmEmail)
+
+        defaults.set(#"{"phone":"79001234567","name":"Anna"}"#, forKey: ShopSignIn.key)
+        XCTAssertNotNil(store.customer)
+        ShopProfileState.apply(store.customer ?? ShopCustomer(phone: ""), to: screen)
+        XCTAssertEqual(screen.profile, PersonalizationProfileForm(firstName: "Anna", phone: "79001234567"), "an old record's name is the first name")
+    }
+
+    @MainActor
+    func testASaveKeepsTheRecordAndTellsTheSdk() async {
+        store.signedIn(phone: "79001234567")
+        var sent: [ShopCustomer] = []
+        var changes = 0
+        let observer = NotificationCenter.default.addObserver(forName: ShopSignIn.didChange, object: store, queue: nil) { _ in changes += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let saver = ShopProfileSaver(store: store) { sent.append($0) }
+        let form = PersonalizationProfileForm(firstName: "Anna", lastName: "Lee", phone: "+7 900 111-22-33", email: "anna@example.com")
+        let result = await saver.save(form: form)
+        XCTAssertEqual(result, .ok)
+        let customer = ShopCustomer(phone: "+7 900 111-22-33", firstName: "Anna", lastName: "Lee", email: "anna@example.com")
+        XCTAssertEqual(store.customer, customer)
+        XCTAssertEqual(sent, [customer], "the SDK's profile with the saved")
+        XCTAssertEqual(changes, 1, "the account's card follows the record")
+
+        let emptied = await saver.save(form: PersonalizationProfileForm(firstName: "Anna"))
+        XCTAssertEqual(emptied, .ok)
+        XCTAssertEqual(store.customer, ShopCustomer(phone: "", firstName: "Anna"), "an empty value is none")
+
+        store.signOut()
+        let late = await saver.save(form: form)
+        XCTAssertEqual(late, .error(nil), "signed out meanwhile: nothing to save to")
+        XCTAssertNil(store.customer)
+        XCTAssertEqual(sent.count, 2)
     }
 
     // MARK: - The SDK's profile
@@ -267,13 +338,17 @@ final class ShopAuthTests: XCTestCase {
     func testTheSdkLearnsWhatTheCustomerHas() {
         let sdk = FakeSDK(shopId: "shop-auth-tests")
         ShopProfileSync.send(ShopCustomer(phone: "+7 900 123-45-67"), to: sdk)
-        ShopProfileSync.send(ShopCustomer(phone: "+7 900 123-45-67", name: "Anna", email: "anna@example.com"), to: sdk)
-        XCTAssertEqual(sdk.profileCalls.count, 2)
+        ShopProfileSync.send(ShopCustomer(phone: "+7 900 123-45-67", firstName: "Anna", lastName: "Lee", email: "anna@example.com"), to: sdk)
+        ShopProfileSync.send(ShopCustomer(phone: "", firstName: "Anna"), to: sdk)
+        XCTAssertEqual(sdk.profileCalls.count, 3)
         XCTAssertEqual(sdk.profileCalls[0].phone, "+7 900 123-45-67")
         XCTAssertNil(sdk.profileCalls[0].email)
         XCTAssertNil(sdk.profileCalls[0].firstName)
+        XCTAssertNil(sdk.profileCalls[0].lastName)
         XCTAssertEqual(sdk.profileCalls[1].email, "anna@example.com")
         XCTAssertEqual(sdk.profileCalls[1].firstName, "Anna")
+        XCTAssertEqual(sdk.profileCalls[1].lastName, "Lee")
+        XCTAssertNil(sdk.profileCalls[2].phone, "no phone is not an empty phone")
     }
 
     func testAFailedProfileIsOnlyLogged() {

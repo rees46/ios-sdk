@@ -123,12 +123,12 @@ final class FakeSDK: PersonalizationSDK {
     func configureURLSession(configuration: URLSessionConfiguration) {}
     func generateString(array: [String]) -> String { "" }
     /// The profiles `setProfileData` was given, in order: the e-mail, the phone and the first name.
-    private(set) var profileCalls: [(email: String?, phone: String?, firstName: String?)] = []
+    private(set) var profileCalls: [(email: String?, phone: String?, firstName: String?, lastName: String?)] = []
     /// What `setProfileData` answers, synchronously; `nil` — it never answers.
     var profileResult: Result<Void, SdkError>?
 
     func setProfileData(userEmail: String?, userPhone: String?, userLoyaltyId: String?, birthday: Date?, age: Int?, firstName: String?, lastName: String?, location: String?, gender: Gender?, advertisingId: String?, fbID: String?, vkID: String?, telegramId: String?, loyaltyCardLocation: String?, loyaltyStatus: String?, loyaltyBonuses: Int?, loyaltyBonusesToNextLevel: Int?, boughtSomething: Bool?, userId: String?, customProperties: [String: Any?]?, completion: @escaping (Result<Void, SdkError>) -> Void) {
-        profileCalls.append((userEmail, userPhone, firstName))
+        profileCalls.append((userEmail, userPhone, firstName, lastName))
         profileResult.map(completion)
     }
     func track(event: Event, recommendedBy: RecomendedBy?, completion: @escaping (Result<Void, SdkError>) -> Void) {}

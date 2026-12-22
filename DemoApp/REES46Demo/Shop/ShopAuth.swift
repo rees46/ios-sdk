@@ -66,12 +66,51 @@ enum ShopPhone {
     }
 }
 
-/// The customer the demo signed in, kept on the device: the phone, and after a registration the name
-/// and the e-mail. The kit keeps nothing of a sign-in — keeping it is the app's.
+/// The customer the demo signed in, kept on the device: the phone, and after a registration or an edit of
+/// the personal info the first and the last name and the e-mail. The kit keeps nothing of a sign-in —
+/// keeping it is the app's.
+///
+/// A record of before the personal info had one `name`, the registration's: it is read as the first name.
 struct ShopCustomer: Codable, Equatable {
     var phone: String
-    var name: String?
+    var firstName: String?
+    var lastName: String?
     var email: String?
+
+    init(phone: String, firstName: String? = nil, lastName: String? = nil, email: String? = nil) {
+        self.phone = phone
+        self.firstName = firstName
+        self.lastName = lastName
+        self.email = email
+    }
+
+    /// The name on the account's card: the first and the last name; neither — `nil`.
+    var name: String? {
+        let words = [firstName, lastName].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return words.isEmpty ? nil : words.joined(separator: " ")
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case phone, firstName, lastName, email
+        /// The one name of an old record.
+        case name
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        phone = try values.decode(String.self, forKey: .phone)
+        firstName = try values.decodeIfPresent(String.self, forKey: .firstName) ?? values.decodeIfPresent(String.self, forKey: .name)
+        lastName = try values.decodeIfPresent(String.self, forKey: .lastName)
+        email = try values.decodeIfPresent(String.self, forKey: .email)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(phone, forKey: .phone)
+        try values.encodeIfPresent(firstName, forKey: .firstName)
+        try values.encodeIfPresent(lastName, forKey: .lastName)
+        try values.encodeIfPresent(email, forKey: .email)
+    }
 }
 
 /// The demo's sign-in, kept in `UserDefaults` as a JSON string. "Log out" forgets it and nothing else:
@@ -111,9 +150,21 @@ final class ShopSignIn {
         return next
     }
 
+    /// The registration's one name is the first name.
     @discardableResult
     func registered(_ form: PersonalizationRegistrationForm) -> ShopCustomer {
-        let next = ShopCustomer(phone: form.phone, name: form.name.isEmpty ? nil : form.name, email: form.email)
+        let next = ShopCustomer(phone: form.phone, firstName: form.name.isEmpty ? nil : form.name, email: form.email)
+        save(next)
+        return next
+    }
+
+    /// The personal info the customer saved; an empty value is none. Signed out meanwhile — nothing is kept
+    /// and `nil`.
+    @discardableResult
+    func updated(_ form: PersonalizationProfileForm) -> ShopCustomer? {
+        guard customer != nil else { return nil }
+        let value: (String) -> String? = { $0.isEmpty ? nil : $0 }
+        let next = ShopCustomer(phone: form.phone, firstName: value(form.firstName), lastName: value(form.lastName), email: value(form.email))
         save(next)
         return next
     }
@@ -133,35 +184,87 @@ final class ShopSignIn {
 /// The account's main screen for the customer.
 enum ShopAccountState {
 
-    /// The profile card: the name and the phone under it; without a name — the phone in the name's
-    /// place and nothing under it. The kit takes the avatar's initials only from words with letters, so
-    /// a phone gives an empty avatar.
-    static func profile(of customer: ShopCustomer?) -> PersonalizationAccountProfile? {
+    /// The profile card: the first and the last name and the phone under it; without a name — the phone in
+    /// the name's place and nothing under it. The kit takes the avatar's initials only from words with
+    /// letters, so a phone gives an empty avatar. The pencil opens the personal info (`onEdit`).
+    static func profile(of customer: ShopCustomer?, onEdit: (() -> Void)? = nil) -> PersonalizationAccountProfile? {
         guard let customer else { return nil }
         let phone = ShopPhone.format(customer.phone)
-        guard let name = customer.name, !name.isEmpty else {
-            return PersonalizationAccountProfile(name: phone)
+        guard let name = customer.name else {
+            return PersonalizationAccountProfile(name: phone, onEdit: onEdit)
         }
-        return PersonalizationAccountProfile(name: name, details: phone)
+        return PersonalizationAccountProfile(name: name, details: phone, onEdit: onEdit)
     }
 
-    /// Signed in — the card and "Log out"; signed out — neither: the demo shows "Log in" over the screen.
-    static func apply(_ customer: ShopCustomer?, to screen: PersonalizationAccountScreen, onLogout: @escaping () -> Void) {
-        screen.profile = profile(of: customer)
+    /// Signed in — the card with its pencil and "Log out"; signed out — neither: the demo shows "Log in"
+    /// over the screen, and there is no personal info to open.
+    static func apply(
+        _ customer: ShopCustomer?,
+        to screen: PersonalizationAccountScreen,
+        onEdit: (() -> Void)? = nil,
+        onLogout: @escaping () -> Void
+    ) {
+        screen.profile = profile(of: customer, onEdit: onEdit)
         screen.onLogout = customer == nil ? nil : onLogout
     }
 }
 
+/// The personal info (`PersonalizationProfileEditScreen`) of the signed-in customer: their record, the
+/// phone verified — the sign-in took its code (the stub's or a real one) — and the e-mail not: the demo
+/// has no way to confirm an e-mail, so it gives no `onConfirmEmail` and the screen shows no button.
+enum ShopProfileState {
+
+    static func form(of customer: ShopCustomer) -> PersonalizationProfileForm {
+        PersonalizationProfileForm(
+            firstName: customer.firstName ?? "",
+            lastName: customer.lastName ?? "",
+            phone: customer.phone,
+            email: customer.email ?? ""
+        )
+    }
+
+    static func apply(_ customer: ShopCustomer, to screen: PersonalizationProfileEditScreen) {
+        screen.profile = form(of: customer)
+        screen.phoneVerified = true
+        screen.emailVerified = false
+    }
+}
+
+/// The demo's save of the personal info, the stand-in for the shop's server: the record on the device —
+/// the account's card follows it — and then `sendProfile`, the SDK's profile as after a sign-in (the
+/// screen passes `ShopAuth.signedIn`). Both on the main thread. A customer signed out meanwhile has
+/// nothing to save to: an error with the screen's own text.
+final class ShopProfileSaver: PersonalizationProfileSource {
+
+    private let store: ShopSignIn
+    private let sendProfile: (ShopCustomer) -> Void
+
+    init(store: ShopSignIn = .shared, sendProfile: @escaping (ShopCustomer) -> Void) {
+        self.store = store
+        self.sendProfile = sendProfile
+    }
+
+    func save(form: PersonalizationProfileForm) async -> PersonalizationProfileSaveResult {
+        await MainActor.run { [store, sendProfile] in
+            guard let customer = store.updated(form) else { return PersonalizationProfileSaveResult.error(nil) }
+            sendProfile(customer)
+            return .ok
+        }
+    }
+}
+
 /// The SDK learns the signed-in customer the way the loyalty app tells it: the profile with what the
-/// customer has — the phone, and after a registration the name and the e-mail. The demo runs the old
-/// core, where this is `setProfileData`; a failure is only logged.
+/// customer has — the phone, and after a registration or an edit of the personal info the first and the
+/// last name and the e-mail. The demo runs the old core, where this is `setProfileData`; a failure is
+/// only logged.
 enum ShopProfileSync {
 
     static func send(_ customer: ShopCustomer, to sdk: PersonalizationSDK, log: @escaping (String) -> Void = { print($0) }) {
         sdk.setProfileData(
             userEmail: customer.email,
-            userPhone: customer.phone,
-            firstName: customer.name
+            userPhone: customer.phone.isEmpty ? nil : customer.phone,
+            firstName: customer.firstName,
+            lastName: customer.lastName
         ) { result in
             if case .failure(let error) = result {
                 log("[demo shop] the profile was not saved: \(error)")

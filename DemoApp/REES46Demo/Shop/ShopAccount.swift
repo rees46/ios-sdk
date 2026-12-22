@@ -9,8 +9,9 @@ import REES46
 ///
 /// Signed out, a "Log in" button stands over the menu instead of the profile card; it opens the kit's
 /// login screen, and that one the registration. Signed in (`ShopSignIn`), the screen shows the card —
-/// the name and the phone, or only the phone without a name — and "Log out", which forgets the sign-in
-/// and nothing else: the favorites and the orders stay, and the SDK's customer is not reset.
+/// the first and the last name and the phone, or only the phone without a name — and "Log out", which
+/// forgets the sign-in and nothing else: the favorites and the orders stay, and the SDK's customer is not
+/// reset. The card's pencil opens the personal info (`ShopProfileEditViewController`).
 ///
 /// The kit's screen has no title of its own, as in the layout; the demo puts the kit's page title with
 /// "back" over it, as on the other account screens.
@@ -72,11 +73,43 @@ final class ShopAccountViewController: UIViewController {
     private func applySignIn() {
         let customer = ShopSignIn.shared.customer
         loginRow.isHidden = customer != nil
-        ShopAccountState.apply(customer, to: screen) { ShopSignIn.shared.signOut() }
+        ShopAccountState.apply(customer, to: screen, onEdit: { [weak self] in self?.openShopProfile() }) {
+            ShopSignIn.shared.signOut()
+        }
     }
 
     @objc private func loginTapped() {
         openShopLogin()
+    }
+}
+
+/// Personal info (the layout's PersonalAccount / Profile edit): the kit's `PersonalizationProfileEditScreen`
+/// under the shop's header, opened by the pencil of the account's card — only for a signed-in customer.
+/// It starts from the customer's record on the device with the phone verified by the sign-in and the
+/// e-mail not (`ShopProfileState`); the phone is shown and checked as on the login. "Save" keeps the
+/// record and tells the SDK the profile (`ShopProfileSaver`); the account's card follows the record. No
+/// "Confirm e-mail": REES46 has no API to confirm one. The screen reports itself to popups v3 as `profile`
+/// on its own.
+final class ShopProfileEditViewController: UIViewController {
+
+    private let screen = PersonalizationProfileEditScreen(shopId: AppEnvironments.shopId)
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = PersonalizationColor.backgroundGeneric
+
+        screen.validatePhone = ShopPhone.validate
+        screen.formatPhone = ShopPhone.format
+        screen.phoneField.placeholder = "+7 (900) 000-00-00"
+        if let customer = ShopSignIn.shared.customer {
+            ShopProfileState.apply(customer, to: screen)
+        }
+        screen.source = ShopProfileSaver(store: .shared) { ShopAuth.signedIn($0) }
+        screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
+        // Only that it failed; the text is on the screen.
+        screen.onError = { _ in print("[demo shop] the personal info was not saved") }
+        let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensAccount: false)
+        screen.shopPinScreen(to: view, under: header)
     }
 }
 
@@ -122,6 +155,11 @@ extension UIViewController {
     /// The account on the shop's stack.
     func openShopAccount() {
         navigationController?.pushViewController(ShopAccountViewController(), animated: true)
+    }
+
+    /// The personal info on the shop's stack.
+    func openShopProfile() {
+        navigationController?.pushViewController(ShopProfileEditViewController(), animated: true)
     }
 
     /// The subscriptions on the shop's stack.
