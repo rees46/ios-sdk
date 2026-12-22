@@ -85,14 +85,20 @@ final class ShopAccountViewController: UIViewController {
 
 /// Personal info (the layout's PersonalAccount / Profile edit): the kit's `PersonalizationProfileEditScreen`
 /// under the shop's header, opened by the pencil of the account's card — only for a signed-in customer.
-/// It starts from the customer's record on the device with the phone verified by the sign-in and the
-/// e-mail not (`ShopProfileState`); the phone is shown and checked as on the login. "Save" keeps the
-/// record and tells the SDK the profile (`ShopProfileSaver`); the account's card follows the record. No
-/// "Confirm e-mail": REES46 has no API to confirm one. The screen reports itself to popups v3 as `profile`
-/// on its own.
+/// It starts from the customer's record on the device, the phone verified while it is the one the sign-in
+/// confirmed by a code, the e-mail not (`ShopProfileState`); the phone is shown and checked as on the
+/// login. "Save" keeps the record and tells the SDK the profile (`ShopProfileSaver`); the account's card
+/// follows the record. It belongs to the customer it was opened for: signed out or another customer — it
+/// closes; the same customer's newer record replaces the fields. No "Confirm e-mail": REES46 has no API
+/// to confirm one. The screen reports itself to popups v3 as `profile` on its own.
 final class ShopProfileEditViewController: UIViewController {
 
     private let screen = PersonalizationProfileEditScreen(shopId: AppEnvironments.shopId)
+    private var observer: NSObjectProtocol?
+
+    deinit {
+        observer.map(NotificationCenter.default.removeObserver)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -101,15 +107,37 @@ final class ShopProfileEditViewController: UIViewController {
         screen.validatePhone = ShopPhone.validate
         screen.formatPhone = ShopPhone.format
         screen.phoneField.placeholder = "+7 (900) 000-00-00"
-        if let customer = ShopSignIn.shared.customer {
+        // The screen belongs to the customer it was opened for: signed out or another customer — it
+        // closes; the same customer's newer record replaces the fields.
+        let owner = ShopSignIn.shared.customer?.confirmedPhone ?? ""
+        if let customer = ShopProfileState.follow(ShopSignIn.shared.customer, owner: owner) {
             ShopProfileState.apply(customer, to: screen)
         }
-        screen.source = ShopProfileSaver(store: .shared) { ShopAuth.signedIn($0) }
+        observer = NotificationCenter.default.addObserver(forName: ShopSignIn.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.follow(owner: owner)
+        }
+        screen.source = ShopProfileSaver(store: .shared, owner: owner) { ShopAuth.savedPersonalInfo($0) }
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         // Only that it failed; the text is on the screen.
         screen.onError = { _ in print("[demo shop] the personal info was not saved") }
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensAccount: false)
         screen.shopPinScreen(to: view, under: header)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if ShopSignIn.shared.customer == nil { close() }
+    }
+
+    private func follow(owner: String) {
+        guard let customer = ShopProfileState.follow(ShopSignIn.shared.customer, owner: owner) else { return close() }
+        ShopProfileState.apply(customer, to: screen)
+    }
+
+    /// Off the stack, wherever it is in it.
+    private func close() {
+        guard let stack = navigationController else { return }
+        stack.setViewControllers(stack.viewControllers.filter { $0 !== self }, animated: stack.topViewController === self)
     }
 }
 

@@ -81,6 +81,11 @@ enum ShopAuth {
     static func signedIn(_ customer: ShopCustomer) {
         Shop.withSDK { sdk in ShopProfileSync.send(customer, to: sdk) }
     }
+
+    /// The SDK learns the personal info the customer saved (`ShopProfileSync.sendPersonalInfo`).
+    static func savedPersonalInfo(_ customer: ShopCustomer) {
+        Shop.withSDK { sdk in ShopProfileSync.sendPersonalInfo(customer, to: sdk) }
+    }
 }
 
 extension UIViewController {

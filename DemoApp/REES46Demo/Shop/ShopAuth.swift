@@ -64,6 +64,15 @@ enum ShopPhone {
     static func validate(_ phone: String) -> String? {
         (10...15).contains(phone.filter(\.isASCII).filter(\.isNumber).count) ? nil : invalidText
     }
+
+    /// The same number in any look: `+7 (900) 123-45-67`, `89001234567` and `79001234567` are one phone.
+    static func same(_ one: String, _ other: String) -> Bool {
+        key(one) == key(other)
+    }
+
+    private static func key(_ phone: String) -> String {
+        format(phone).filter(\.isASCII).filter(\.isNumber)
+    }
 }
 
 /// The customer the demo signed in, kept on the device: the phone, and after a registration or an edit of
@@ -71,17 +80,35 @@ enum ShopPhone {
 /// keeping it is the app's.
 ///
 /// A record of before the personal info had one `name`, the registration's: it is read as the first name.
+///
+/// `verifiedPhone` is the phone the sign-in confirmed by a code, kept once the personal info changed the
+/// record's phone to another; `nil` — the record's phone is the confirmed one, as in every record of before.
+/// It is also who the customer is (`confirmedPhone`): a personal info opened for one customer never saves
+/// into another's record.
 struct ShopCustomer: Codable, Equatable {
     var phone: String
     var firstName: String?
     var lastName: String?
     var email: String?
+    var verifiedPhone: String?
 
-    init(phone: String, firstName: String? = nil, lastName: String? = nil, email: String? = nil) {
+    init(phone: String, firstName: String? = nil, lastName: String? = nil, email: String? = nil, verifiedPhone: String? = nil) {
         self.phone = phone
         self.firstName = firstName
         self.lastName = lastName
         self.email = email
+        self.verifiedPhone = verifiedPhone
+    }
+
+    /// The phone the sign-in confirmed by a code.
+    var confirmedPhone: String { verifiedPhone ?? phone }
+
+    /// The record's phone is the confirmed one, in any look.
+    var isPhoneVerified: Bool { !phone.isEmpty && ShopPhone.same(phone, confirmedPhone) }
+
+    /// The same customer: the same confirmed phone.
+    func isSameCustomer(as owner: String) -> Bool {
+        ShopPhone.same(confirmedPhone, owner)
     }
 
     /// The name on the account's card: the first and the last name; neither — `nil`.
@@ -91,7 +118,7 @@ struct ShopCustomer: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case phone, firstName, lastName, email
+        case phone, firstName, lastName, email, verifiedPhone
         /// The one name of an old record.
         case name
     }
@@ -102,6 +129,7 @@ struct ShopCustomer: Codable, Equatable {
         firstName = try values.decodeIfPresent(String.self, forKey: .firstName) ?? values.decodeIfPresent(String.self, forKey: .name)
         lastName = try values.decodeIfPresent(String.self, forKey: .lastName)
         email = try values.decodeIfPresent(String.self, forKey: .email)
+        verifiedPhone = try values.decodeIfPresent(String.self, forKey: .verifiedPhone)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -110,6 +138,7 @@ struct ShopCustomer: Codable, Equatable {
         try values.encodeIfPresent(firstName, forKey: .firstName)
         try values.encodeIfPresent(lastName, forKey: .lastName)
         try values.encodeIfPresent(email, forKey: .email)
+        try values.encodeIfPresent(verifiedPhone, forKey: .verifiedPhone)
     }
 }
 
@@ -158,13 +187,21 @@ final class ShopSignIn {
         return next
     }
 
-    /// The personal info the customer saved; an empty value is none. Signed out meanwhile — nothing is kept
+    /// The personal info the customer saved; an empty value is none. The confirmed phone stays: a phone
+    /// changed to another is not verified, changed back it is again. Signed out meanwhile — nothing is kept
     /// and `nil`.
     @discardableResult
     func updated(_ form: PersonalizationProfileForm) -> ShopCustomer? {
-        guard customer != nil else { return nil }
+        guard let current = customer else { return nil }
         let value: (String) -> String? = { $0.isEmpty ? nil : $0 }
-        let next = ShopCustomer(phone: form.phone, firstName: value(form.firstName), lastName: value(form.lastName), email: value(form.email))
+        let confirmed = current.confirmedPhone
+        let next = ShopCustomer(
+            phone: form.phone,
+            firstName: value(form.firstName),
+            lastName: value(form.lastName),
+            email: value(form.email),
+            verifiedPhone: ShopPhone.same(form.phone, confirmed) ? nil : confirmed
+        )
         save(next)
         return next
     }
@@ -210,7 +247,8 @@ enum ShopAccountState {
 }
 
 /// The personal info (`PersonalizationProfileEditScreen`) of the signed-in customer: their record, the
-/// phone verified — the sign-in took its code (the stub's or a real one) — and the e-mail not: the demo
+/// phone verified only while it is the one the sign-in confirmed by a code (the stub's or a real one) —
+/// changed and saved it is not, changed back it is again — and the e-mail not: the demo
 /// has no way to confirm an e-mail, so it gives no `onConfirmEmail` and the screen shows no button.
 enum ShopProfileState {
 
@@ -225,28 +263,50 @@ enum ShopProfileState {
 
     static func apply(_ customer: ShopCustomer, to screen: PersonalizationProfileEditScreen) {
         screen.profile = form(of: customer)
-        screen.phoneVerified = true
+        screen.phoneVerified = customer.isPhoneVerified
         screen.emailVerified = false
+    }
+
+    /// What an open personal info does when the record changes: the same customer's newer data —
+    /// them; signed out or another customer — `nil`, the screen closes.
+    static func follow(_ customer: ShopCustomer?, owner: String) -> ShopCustomer? {
+        guard let customer, customer.isSameCustomer(as: owner) else { return nil }
+        return customer
     }
 }
 
 /// The demo's save of the personal info, the stand-in for the shop's server: the record on the device —
-/// the account's card follows it — and then `sendProfile`, the SDK's profile as after a sign-in (the
-/// screen passes `ShopAuth.signedIn`). Both on the main thread. A customer signed out meanwhile has
-/// nothing to save to: an error with the screen's own text.
+/// the account's card follows it — and then `sendProfile`, the SDK's profile (the screen passes
+/// `ShopAuth.savedPersonalInfo`). Both on the main thread, after the shop's answer. Signed out or
+/// another customer signed in meanwhile: nothing is written, an error with the screen's own text.
 final class ShopProfileSaver: PersonalizationProfileSource {
 
     private let store: ShopSignIn
+    private let owner: String
+    private let server: (PersonalizationProfileForm) async -> Void
     private let sendProfile: (ShopCustomer) -> Void
 
-    init(store: ShopSignIn = .shared, sendProfile: @escaping (ShopCustomer) -> Void) {
+    /// `owner` — the confirmed phone of the customer the screen was opened for. `server` — the shop's
+    /// answer to wait for; the demo has no server, so it answers at once.
+    init(
+        store: ShopSignIn = .shared,
+        owner: String,
+        server: @escaping (PersonalizationProfileForm) async -> Void = { _ in },
+        sendProfile: @escaping (ShopCustomer) -> Void
+    ) {
         self.store = store
+        self.owner = owner
+        self.server = server
         self.sendProfile = sendProfile
     }
 
     func save(form: PersonalizationProfileForm) async -> PersonalizationProfileSaveResult {
-        await MainActor.run { [store, sendProfile] in
-            guard let customer = store.updated(form) else { return PersonalizationProfileSaveResult.error(nil) }
+        await server(form)
+        return await MainActor.run { [store, owner, sendProfile] in
+            // Signed out or another customer meanwhile: nothing of the first one goes into the record.
+            guard store.customer?.isSameCustomer(as: owner) == true, let customer = store.updated(form) else {
+                return PersonalizationProfileSaveResult.error(nil)
+            }
             sendProfile(customer)
             return .ok
         }
@@ -260,16 +320,35 @@ final class ShopProfileSaver: PersonalizationProfileSource {
 enum ShopProfileSync {
 
     static func send(_ customer: ShopCustomer, to sdk: PersonalizationSDK, log: @escaping (String) -> Void = { print($0) }) {
+        send(customer, lastName: customer.lastName, to: sdk, log: log)
+    }
+
+    /// The personal info's save: the last name always goes, an emptied one as "" — the server writes the
+    /// empty string. An emptied e-mail or phone is left out: the server does not erase them without the
+    /// shop's secret, and the new core refuses an empty one (`invalidArgument`), which would fail the whole
+    /// call. The record on the device drops them. The sign-in and the registration send as `send`.
+    static func sendPersonalInfo(_ customer: ShopCustomer, to sdk: PersonalizationSDK, log: @escaping (String) -> Void = { print($0) }) {
+        send(customer, lastName: customer.lastName ?? "", to: sdk, log: log)
+    }
+
+    private static func send(_ customer: ShopCustomer, lastName: String?, to sdk: PersonalizationSDK, log: @escaping (String) -> Void) {
         sdk.setProfileData(
             userEmail: customer.email,
             userPhone: customer.phone.isEmpty ? nil : customer.phone,
             firstName: customer.firstName,
-            lastName: customer.lastName
+            lastName: lastName
         ) { result in
             if case .failure(let error) = result {
-                log("[demo shop] the profile was not saved: \(error)")
+                // Only the kind: a server's text may hold the phone or the e-mail.
+                log("[demo shop] the profile was not saved: \(kind(of: error))")
             }
         }
+    }
+
+    /// The case of the error without its text.
+    static func kind(of error: SdkError) -> String {
+        if let label = Mirror(reflecting: error).children.first?.label { return label }
+        return String(describing: error)
     }
 }
 
