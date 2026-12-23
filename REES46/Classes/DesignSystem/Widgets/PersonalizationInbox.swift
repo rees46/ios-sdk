@@ -151,14 +151,18 @@ enum InboxFeed {
     /// Первая страница, загруженная заново, поверх ленты. Для своего отрезка она и есть правда — состав и
     /// порядок; за ней — загруженные раньше, что старше последнего общего сообщения. `nil` — ленту надо
     /// начинать заново: общих нет, между лентой и страницей пропуск; или у общего другая подпись дня —
-    /// прошла полночь, и подписи старых страниц тоже устарели.
-    static func merge(_ page: [PersonalizationInboxMessage], into feed: [PersonalizationInboxMessage]) -> [PersonalizationInboxMessage]? {
+    /// прошла полночь, и подписи старых страниц тоже устарели. `removed` — из отрезка что-то пропало.
+    static func merge(
+        _ page: [PersonalizationInboxMessage],
+        into feed: [PersonalizationInboxMessage]
+    ) -> (messages: [PersonalizationInboxMessage], removed: Bool)? {
         let fresh = unique(page)
         let dates = Dictionary(uniqueKeysWithValues: fresh.map { ($0.id, $0.date) })
         guard let last = feed.lastIndex(where: { dates[$0.id] != nil }) else { return nil }
         let sameDays = feed.allSatisfy { dates[$0.id] == nil || dates[$0.id] == $0.date }
         guard sameDays else { return nil }
-        return fresh + feed[(last + 1)...]
+        let removed = feed[...last].contains { dates[$0.id] == nil }
+        return (fresh + feed[(last + 1)...], removed)
     }
 
     /// Строки экрана; `older` — верхняя строка: есть ли страницы старше и не упала ли последняя.

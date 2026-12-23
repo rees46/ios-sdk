@@ -19,9 +19,10 @@ import UIKit
 /// - первая страница — на каждый показ. Ничего не загружено — лоадер по центру, ошибка — состояние с
 ///   «Retry» и `onError`. Повторная заменяет свой отрезок ленты: новые встают вниз, известные обновляются,
 ///   пропавшие уходят, старше неё — загруженные раньше. Нет ни одного общего `id` или у известного другая
-///   `date` (прошла полночь) — лента и страницы начинаются с неё заново. Сбой повторной ленту не прячет:
-///   только `onError`. Был покупатель у самого низа — он там и остаётся и видит новое, иначе то, что он
-///   видит, не двигается;
+///   `date` (прошла полночь) — лента и страницы начинаются с неё заново. Что-то пропало, а загружено
+///   больше страницы — последняя загруженная запрашивается ещё раз: страницы хоста сдвинулись. Сбой
+///   повторной ленту не прячет: только `onError`. Был покупатель у самого низа — он там и остаётся и видит
+///   новое, иначе то, что он видит, не двигается;
 /// - страницы старше — у верхнего края ленты и пока всё помещается на экране, до `hasMore = false` или
 ///   пустой страницы; сверху — лоадер. Старые встают сверху, видимое остаётся на месте. Повторы по `id`
 ///   убираются; пять страниц подряд из одних повторов — тоже конец. Ошибка — «Retry» вместо лоадера и
@@ -325,40 +326,20 @@ public final class PersonalizationMessageGroupScreen: UIView {
     // MARK: - Лента и прокрутка
 
     /// Строки по сообщениям; видимое остаётся на месте, а у самого низа лента там и остаётся.
+    ///
+    /// Ограничение: `reloadData` раздаёт ячейки заново, и VoiceOver, когда сверху встала страница старше,
+    /// может потерять своё сообщение. Вставка строк (`performBatchUpdates`) ячейки сохраняет, но прокрутка
+    /// после неё не остаётся там, куда её ставит `place`: лента прыгает.
     private func applyRows() {
         let older: InboxFeed.Row.Kind? = hasMore ? .older(failed: pageFailed) : nil
         let next = InboxFeed.rows(messages ?? [], older: older)
         guard next != rows else { return }
         let anchors = pinned ? [] : currentAnchors()
         adjusting {
-            replaceRows(with: next)
-            table.layoutIfNeeded()
-            place(anchors)
-        }
-    }
-
-    /// Меняются только строки между общим началом и общим концом: у остальных ячейки прежние, и фокус
-    /// VoiceOver остаётся на своём сообщении, когда сверху встала страница старше.
-    private func replaceRows(with next: [InboxFeed.Row]) {
-        let old = rows
-        let shorter = min(old.count, next.count)
-        var head = 0
-        while head < shorter, old[head] == next[head] { head += 1 }
-        var tail = 0
-        while tail < shorter - head, old[old.count - 1 - tail] == next[next.count - 1 - tail] { tail += 1 }
-        guard head + tail > 0, table.window != nil, table.numberOfRows(inSection: 0) == old.count else {
             rows = next
             table.reloadData()
-            return
-        }
-        let gone = (head..<(old.count - tail)).map { IndexPath(row: $0, section: 0) }
-        let come = (head..<(next.count - tail)).map { IndexPath(row: $0, section: 0) }
-        UIView.performWithoutAnimation {
-            table.performBatchUpdates {
-                rows = next
-                table.deleteRows(at: gone, with: .none)
-                table.insertRows(at: come, with: .none)
-            }
+            table.layoutIfNeeded()
+            place(anchors)
         }
     }
 
@@ -456,6 +437,19 @@ public final class PersonalizationMessageGroupScreen: UIView {
         repeatedPages = 0
     }
 
+    /// Из ленты хоста что-то удалено, и его страницы сдвинулись к новым: следующая началась бы с пропуском.
+    /// Последняя загруженная — ещё раз, её повторы уберутся по `id`; идущая страница старше могла
+    /// пропустить то же самое и не нужна.
+    private func repeatLastPage() {
+        guard nextPage > 2 else { return }
+        pageTask?.cancel()
+        pageTask = nil
+        pageSeq += 1
+        isLoadingMore = false
+        nextPage -= 1
+        repeatedPages = 0
+    }
+
     /// Первая страница: без ленты — лоадер, с лентой — лента остаётся. Ответ прошлой загрузки,
     /// пришедший после начала новой, не нужен. Загрузчик берётся, когда загрузка началась, — уже новый,
     /// если хост задал его сразу после группы.
@@ -502,7 +496,8 @@ public final class PersonalizationMessageGroupScreen: UIView {
         switch result {
         case .success(let page):
             if let feed = messages, let merged = InboxFeed.merge(page.messages, into: feed) {
-                messages = merged
+                messages = merged.messages
+                if merged.removed { repeatLastPage() }
             } else {
                 dropPages()
                 messages = InboxFeed.unique(page.messages)

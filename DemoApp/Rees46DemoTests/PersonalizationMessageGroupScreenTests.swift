@@ -135,11 +135,6 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
             .flatMap { screen.rows[$0.row].messageId }
     }
 
-    private func cell(_ id: String) -> InboxMessageCell? {
-        table.layoutIfNeeded()
-        return table.visibleCells.compactMap { $0 as? InboxMessageCell }.first { $0.message.title == "Title \(id)" }
-    }
-
     private func bubble(_ message: PersonalizationMessage) -> CGRect {
         KitTest.views(PersonalizationMessage.Bubble.self, in: message).first.map { KitTest.frame($0, in: screen) } ?? .zero
     }
@@ -414,17 +409,6 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         XCTAssertEqual(rows.prefix(2), ["d:Day", "m:9"])
     }
 
-    /// VoiceOver keeps its place by the cell.
-    func testAnOlderPageLeavesTheCellsInSight() throws {
-        open()
-        answer(messages(60, 41), hasMore: true)
-        scroll(to: 100)
-        waitForALoad()
-        let before = try XCTUnwrap(cell("43"))
-        answer(messages(40, 21), hasMore: true)
-        XCTAssertTrue(cell("43") === before)
-    }
-
     // MARK: - The next show
 
     func testTheNextShowMergesTheFirstPageAndStaysAtTheEnd() {
@@ -477,6 +461,52 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         answer(messages(40, 19).filter { $0.id != "35" && $0.id != "27" }, hasMore: true)
         XCTAssertEqual(try XCTUnwrap(place("28")), before, accuracy: 0.5)
         XCTAssertNil(place("27"))
+    }
+
+    func testAfterADeletionTheNextOlderPageMissesNothing() throws {
+        try deleteOneOfThreePages(olderInFlight: false)
+    }
+
+    func testAfterADeletionAnOlderPageOnItsWayIsAskedAgain() throws {
+        try deleteOneOfThreePages(olderInFlight: true)
+    }
+
+    /// A message of the first page is deleted while three are loaded: the host's pages moved by one, and its
+    /// page 4 now begins after a message no loaded page had.
+    private func deleteOneOfThreePages(olderInFlight: Bool) throws {
+        open()
+        answer(messages(100, 81), hasMore: true)
+        for oldest in [61, 41] {
+            scroll(to: 0)
+            waitForALoad()
+            answer(messages(oldest + 19, oldest), hasMore: true)
+        }
+        XCTAssertEqual(asked, [1, 2, 3])
+        if olderInFlight {
+            scroll(to: 0)
+            waitForALoad()
+        }
+        showAgain()
+        waitForALoad(olderInFlight ? 2 : 1)
+        let first = try XCTUnwrap(pending.firstIndex { $0.page == 1 })
+        pending.remove(at: first).continuation.resume(
+            returning: PersonalizationInboxPage(messages: messages(100, 80).filter { $0.id != "90" }, hasMore: true)
+        )
+        pause()
+        scroll(to: 0)
+        XCTAssertTrue(spin(until: { self.asked.last == 3 }, seconds: 2), "the last page once more")
+        if olderInFlight {
+            // The page asked for before the deletion was seen: it misses 40.
+            XCTAssertEqual(pending.first?.page, 4)
+            answer(messages(39, 20), hasMore: true)
+        }
+        XCTAssertEqual(pending.map(\.page), [3])
+        answer(messages(59, 40), hasMore: true)
+        scroll(to: 0)
+        waitForALoad()
+        XCTAssertEqual(asked.last, 4)
+        answer(messages(39, 20))
+        XCTAssertEqual(screen.messages?.map(\.id), (20...100).reversed().filter { $0 != 90 }.map(String.init))
     }
 
     /// Two pages of "Today" and "Yesterday", and the first of them after midnight.
@@ -556,7 +586,9 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
 
     func testAMergeIsThePageAndWhatIsOlderThanIt() {
         let feed = messages(5, 1)
-        XCTAssertEqual(InboxFeed.merge([message(6), message(5), message(9), message(3), message(6)], into: feed)?.map(\.id), ["6", "5", "9", "3", "2", "1"])
+        XCTAssertEqual(InboxFeed.merge([message(6), message(5), message(9), message(3), message(6)], into: feed)?.messages.map(\.id), ["6", "5", "9", "3", "2", "1"])
+        XCTAssertEqual(InboxFeed.merge([message(5), message(3)], into: feed)?.removed, true, "4 is gone")
+        XCTAssertEqual(InboxFeed.merge([message(6), message(5), message(4)], into: feed)?.removed, false, "3 is only older")
         XCTAssertNil(InboxFeed.merge([message(6), message(5, date: "Yesterday")], into: feed), "another day")
         XCTAssertNil(InboxFeed.merge([message(8)], into: feed))
         XCTAssertNil(InboxFeed.merge([], into: feed))
