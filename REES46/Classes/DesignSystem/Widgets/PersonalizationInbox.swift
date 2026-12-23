@@ -54,6 +54,7 @@ public struct PersonalizationInboxMessage: Equatable {
     public var time: String?
     /// Подпись дня — «20 December 2026», «Today»: подряд идущие сообщения с одной подписью стоят под ней
     /// одной секцией. Пусто — без подписи.
+    /// Экран строку не разбирает: после полуночи загруженные раньше останутся под прежней до следующего показа.
     public var date: String
     public var unread: Bool
     /// Нажимается ли сообщение, когда у экрана есть `onMessageClick`: `false` — обычный текст и с ним.
