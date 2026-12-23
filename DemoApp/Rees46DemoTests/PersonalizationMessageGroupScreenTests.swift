@@ -507,6 +507,37 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         XCTAssertEqual(asked.last, 4)
         answer(messages(39, 20))
         XCTAssertEqual(screen.messages?.map(\.id), (20...100).reversed().filter { $0 != 90 }.map(String.init))
+        XCTAssertFalse(screen.isLoadingMore)
+        XCTAssertEqual(rows.first, "d:Day", "no loader is left")
+    }
+
+    /// The host answered page 2 before the deletion: after it page 3 would begin past 60.
+    func testAfterADeletionPageTwoOnItsWayIsAskedAgain() throws {
+        open()
+        answer(messages(100, 81), hasMore: true)
+        scroll(to: 0)
+        waitForALoad()
+        showAgain()
+        waitForALoad(2)
+        XCTAssertEqual(pending.map(\.page), [2, 1])
+        pending.remove(at: 1).continuation.resume(
+            returning: PersonalizationInboxPage(messages: messages(100, 80).filter { $0.id != "90" }, hasMore: true)
+        )
+        pause()
+        scroll(to: 0)
+        waitForALoad(2)
+        XCTAssertEqual(pending.map(\.page), [2, 2])
+        answer(messages(80, 61), hasMore: true)
+        XCTAssertEqual(screen.messages?.last?.id, "80", "the first answer is dropped")
+        XCTAssertTrue(screen.isLoadingMore)
+        answer(messages(79, 60), hasMore: true)
+        scroll(to: 0)
+        waitForALoad()
+        XCTAssertEqual(asked, [1, 2, 1, 2, 3])
+        answer(messages(59, 40))
+        XCTAssertEqual(screen.messages?.map(\.id), (40...100).reversed().filter { $0 != 90 }.map(String.init))
+        XCTAssertFalse(screen.isLoadingMore)
+        XCTAssertEqual(rows.first, "d:Day", "no loader is left")
     }
 
     /// Two pages of "Today" and "Yesterday", and the first of them after midnight.

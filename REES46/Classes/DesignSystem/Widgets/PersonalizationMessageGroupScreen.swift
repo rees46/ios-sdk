@@ -438,15 +438,14 @@ public final class PersonalizationMessageGroupScreen: UIView {
     }
 
     /// Из ленты хоста что-то удалено, и его страницы сдвинулись к новым: следующая началась бы с пропуском.
-    /// Последняя загруженная — ещё раз, её повторы уберутся по `id`; идущая страница старше могла
-    /// пропустить то же самое и не нужна.
+    /// Последняя загруженная — ещё раз, её повторы уберутся по `id`; первая только что пришла. Ответ идущей
+    /// страницы старше — до сдвига или после, неизвестно: он не нужен, даже когда загружена одна первая.
     private func repeatLastPage() {
-        guard nextPage > 2 else { return }
         pageTask?.cancel()
         pageTask = nil
         pageSeq += 1
         isLoadingMore = false
-        nextPage -= 1
+        if nextPage > 2 { nextPage -= 1 }
         repeatedPages = 0
     }
 
