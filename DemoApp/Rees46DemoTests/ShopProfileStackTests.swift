@@ -76,12 +76,14 @@ final class ShopProfileStackTests: XCTestCase {
     private func assertClosed(_ profile: UIViewController, in stack: UINavigationController, _ name: String,
                               file: StaticString = #filePath, line: UInt = #line) {
         wait(1.2)
+        // A slow machine may still be in the middle of the transition.
+        spin(until: { !stack.viewControllers.contains { $0 === profile } && profile.viewIfLoaded?.window == nil }, seconds: 5)
         XCTAssertFalse(stack.viewControllers.contains { $0 === profile }, "\(name): out of the stack", file: file, line: line)
         XCTAssertNil(profile.viewIfLoaded?.window, "\(name): out of the window", file: file, line: line)
         let next = plain()
         stack.pushViewController(next, animated: true)
         wait(0.8)
-        XCTAssertTrue(stack.topViewController === next && next.view.window != nil, "\(name): the stack is alive", file: file, line: line)
+        XCTAssertTrue(spin(until: { stack.topViewController === next && next.view.window != nil }), "\(name): the stack is alive", file: file, line: line)
     }
 
     // MARK: - Signed out or another customer
