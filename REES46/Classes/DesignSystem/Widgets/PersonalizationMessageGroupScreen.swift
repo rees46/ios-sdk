@@ -12,7 +12,7 @@ import UIKit
 /// Лента: старые сверху, новые снизу; подряд идущие сообщения с одной `date` — одна секция под этой
 /// датой. Открывается прокрученной к самому новому; сообщений мало — начинается сверху. Строки
 /// переиспользуются (`UITableView`), высоты известны заранее, поэтому прокрутка не прыгает. Заголовок
-/// закреплён: лента открывается с конца, и «назад» иначе не было бы видно.
+/// закреплён под верхней безопасной зоной: лента открывается с конца, и «назад» иначе не было бы видно.
 ///
 /// Данные — только от хоста: `group` (та, что пришла в списке) и страницы `loader(page)` с 1 — новые
 /// первыми:
@@ -264,7 +264,7 @@ public final class PersonalizationMessageGroupScreen: UIView {
         titleHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
             titleHeight,
-            title.topAnchor.constraint(equalTo: topAnchor),
+            title.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor),
             title.leadingAnchor.constraint(equalTo: leadingAnchor, constant: padding),
             title.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -padding),
             table.topAnchor.constraint(equalTo: title.bottomAnchor),

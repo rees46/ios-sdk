@@ -136,6 +136,9 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
     // MARK: - The feed
 
     func testTheSectionsOfDaysOldAtTheTopByTheLayout() throws {
+        // The whole feed fits under the title.
+        window.frame.size.height = 800
+        screen.frame = window.bounds
         open()
         XCTAssertFalse(screen.loaderRow.isHidden)
         XCTAssertTrue(table.isHidden)
@@ -181,9 +184,35 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         XCTAssertEqual(screen.title.details, "Details")
         XCTAssertEqual(screen.title.avatar?.initials, "O")
         XCTAssertEqual(screen.title.avatar?.view, .info)
-        XCTAssertEqual(KitTest.frame(screen.title, in: screen), CGRect(x: 16, y: 0, width: 370, height: 40), "over the feed, not in it")
+        XCTAssertEqual(KitTest.frame(screen.title, in: screen), CGRect(x: 16, y: screen.safeAreaInsets.top, width: 370, height: 40), "over the feed, not in it")
         KitTest.visible(PersonalizationButton.self, in: screen.title).first?.sendActions(for: .touchUpInside)
         XCTAssertEqual(backs, 1)
+    }
+
+    func testTheTitleStandsUnderTheSafeAreaAndTheFeedRightUnderTheTitle() throws {
+        // A host that gives the screen all of its height, under the status bar too.
+        let host = UIViewController()
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: 50, left: 0, bottom: 0, right: 0)
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        host.view.frame = window.bounds
+        screen.attach(FakeSDK(shopId: "message-group-tests"))
+        host.view.addSubview(screen)
+        window.layoutIfNeeded()
+        waitForALoad()
+        let inset = screen.safeAreaInsets.top
+        XCTAssertGreaterThanOrEqual(inset, 50, "the inset reaches the screen")
+        XCTAssertEqual(screen.title.frame.minY, inset, accuracy: 0.5, "under the status bar, not behind it")
+        XCTAssertEqual(screen.title.frame.height, 40, accuracy: 0.5)
+        XCTAssertEqual(screen.stateArea.frame.minY, inset + 40, accuracy: 0.5)
+
+        answer([message(1)])
+        XCTAssertEqual(table.frame.minY, inset + 40, accuracy: 0.5)
+        XCTAssertEqual(table.adjustedContentInset.top, 0, accuracy: 0.5, "the inset is not counted twice")
+        XCTAssertEqual(table.contentOffset.y, 0, accuracy: 0.5)
+        let date = try XCTUnwrap(table.visibleCells.compactMap { $0 as? InboxDateCell }.first)
+        XCTAssertEqual(KitTest.frame(date.date, in: screen).minY, inset + 40 + 16, accuracy: 0.5)
     }
 
     func testALongFeedOpensAtItsEnd() {
@@ -206,7 +235,7 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         open()
         answer(messages(40, 1))
         scroll(to: 600)
-        let first = try XCTUnwrap((1...40).first { (place("\($0)") ?? -1) > 40 })
+        let first = try XCTUnwrap((1...40).first { (place("\($0)") ?? -1) > screen.title.frame.maxY })
         let before = try XCTUnwrap(place("\(first)"))
         screen.frame.size.width = 300
         window.layoutIfNeeded()
@@ -364,7 +393,7 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         open()
         answer(messages(40, 1))
         scroll(to: 900)
-        let seen = try XCTUnwrap((1...40).first { (place("\($0)") ?? 0) > 60 })
+        let seen = try XCTUnwrap((1...40).first { (place("\($0)") ?? 0) > screen.title.frame.maxY + 20 })
         let before = try XCTUnwrap(place("\(seen)"))
         showAgain()
         answer(messages(45, 26))
@@ -508,14 +537,32 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         XCTAssertEqual(reported.count, 2)
     }
 
+    /// The load is not answered until the end: a load that held the screen would keep it alive.
     func testTheScreenIsReleasedWithALoadUnderWay() {
-        weak var released: PersonalizationMessageGroupScreen?
-        open()
-        released = screen
-        screen.removeFromSuperview()
-        screen = nil
-        pending.forEach { $0.continuation.resume(throwing: CancellationError()) }
-        pending = []
-        XCTAssertTrue(spin(until: { released == nil }, seconds: 2))
+        for older in [false, true] {
+            weak var released: PersonalizationMessageGroupScreen?
+            // UIKit autoreleases a view it lays out or removes: without a pool of its own it lives to the
+            // end of the test.
+            autoreleasepool {
+                let own = PersonalizationMessageGroupScreen(group: PersonalizationInboxGroup(id: "orders", title: "Orders"))
+                released = own
+                own.screenName = nil
+                own.loader = scripted()
+                own.frame = window.bounds
+                window.addSubview(own)
+                window.layoutIfNeeded()
+                waitForALoad()
+                if older {
+                    answer(messages(3, 1), hasMore: true)
+                    waitForALoad()
+                    XCTAssertTrue(own.isLoadingMore)
+                }
+                own.removeFromSuperview()
+            }
+            XCTAssertTrue(spin(until: { released == nil }, seconds: 2), older ? "with an older page" : "with the first page")
+            XCTAssertEqual(pending.map(\.page), [older ? 2 : 1], "the load is still under way")
+            pending.forEach { $0.continuation.resume(throwing: CancellationError()) }
+            pending = []
+        }
     }
 }
