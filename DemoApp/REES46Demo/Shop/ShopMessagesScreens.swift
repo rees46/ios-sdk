@@ -74,7 +74,7 @@ final class ShopMessagesViewController: ShopCustomerViewController {
         if let owner {
             let inbox = ShopInbox.of(owner)
             screen.loader = { try await inbox.groups() }
-            screen.onReadAll = { await inbox.markAllRead() }
+            screen.onReadAll = { inbox.markAllRead() }
             screen.onGroupClick = { [weak self] group in
                 self?.navigationController?.pushViewController(ShopMessageGroupViewController(group: group, owner: owner), animated: true)
             }
