@@ -189,6 +189,9 @@ final class ShopMessagesServer: ShopMessagesSource {
     private let now: () -> Date
     private let calendar: Calendar
     private let openings: ShopOpenings
+    /// By the group: how many of the server's pages its feed has skipped, so the feed's page N is the server's
+    /// N and this. The first page starts it again.
+    @MainActor private var ahead: [String: Int] = [:]
 
     init(
         keys: ShopBackendKeys,
@@ -238,18 +241,20 @@ final class ShopMessagesServer: ShopMessagesSource {
         return groups.indices.sorted { newest[$0] == newest[$1] ? $0 < $1 : newest[$0] > newest[$1] }.map { groups[$0] }
     }
 
+    @MainActor
     func page(_ page: Int, of group: String) async throws -> ShopMessagesPage {
         let channel = Self.channels.first { $0.id == group } ?? Self.everything
+        let start = page + (page == 1 ? 0 : ahead[group] ?? 0)
         var skipped = 0
         while true {
-            let answer = try await load(channel, page: page + skipped, limit: Self.pageLimit)
+            let answer = try await load(channel, page: start + skipped, limit: Self.pageLimit)
             let hasMore = answer.count >= Self.pageLimit
-            // An empty page would end the feed: a full one with nothing to show is skipped. The feed asks the
-            // same page again as its next one and drops what it has.
+            // An empty page would end the feed: a full one with nothing to show is skipped.
             if answer.entries.isEmpty, hasMore, skipped < Self.skippedLimit {
                 skipped += 1
                 continue
             }
+            ahead[group] = start + skipped - page
             return ShopMessagesPage(messages: answer.entries.map(\.message), hasMore: hasMore)
         }
     }

@@ -178,14 +178,23 @@ final class ShopMessagesTests: XCTestCase {
         StubURLProtocol.handler = { [body, item] request in
             StubReply(json: body(request.query["page"] == "4" ? item("old", "max", "2026-12-20T10:00:00.000Z", false, "S", "T") : empty))
         }
-        let page = try await server().page(2, of: "max")
+        let server = server()
+        let page = try await server.page(2, of: "max")
         XCTAssertEqual(page.messages.map(\.id), ["old"])
         XCTAssertFalse(page.hasMore)
         XCTAssertEqual(requests("/notifications").compactMap { $0.query["page"] }, ["2", "3", "4"])
 
-        let none = try await server().page(5, of: "max")
+        // The feed's next page goes on after the last one read.
+        let none = try await server.page(3, of: "max")
         XCTAssertEqual(none, ShopMessagesPage(messages: [], hasMore: true))
         XCTAssertEqual(requests("/notifications").dropFirst(3).compactMap { $0.query["page"] }, ["5", "6", "7", "8"])
+
+        // Another group has its own count, and the first page starts it again.
+        answers(body(item("a", channel: "max")))
+        _ = try await server.page(2, of: "sms")
+        _ = try await server.page(1, of: "max")
+        _ = try await server.page(2, of: "max")
+        XCTAssertEqual(requests("/notifications").dropFirst(7).compactMap { $0.query["page"] }, ["2", "1", "2"])
     }
 
     func testAMessageIsItsSubjectAndTextAndAnHTMLBodyIsNot() async throws {
