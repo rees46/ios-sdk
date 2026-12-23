@@ -450,7 +450,7 @@ enum KitMessageExhibits {
         screen.onBack = { toast("Back") }
         screen.onGroupClick = { group in toast(group.title) }
         screen.loader = { try await inbox.groups() }
-        screen.onReadAll = { await inbox.markAllRead() }
+        screen.onReadAll = { inbox.markAllRead() }
         return screen
     }
 
