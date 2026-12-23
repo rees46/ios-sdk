@@ -60,7 +60,8 @@ final class ShopMessagesTests: XCTestCase {
         return #"{\#(channel)"type":"bulk","campaign_id":7,"code":"\#(code)","date":"2026-12-22","sent_at":"\#(sent)","subject":"\#(subject)","body":"\#(text)","url":"","statistics":{"opened":\#(opened)}}"#
     }
 
-    private func requests(_ path: String) -> [StubRequest] { StubURLProtocol.requests(to: path) }
+    /// Of this test's shop: an SDK an earlier test left may still send its own.
+    private func requests(_ path: String) -> [StubRequest] { StubURLProtocol.requests(to: path, shop: "keys-shop") }
 
     /// A source the test fills.
     private final class Source: ShopMessagesSource {
@@ -104,7 +105,8 @@ final class ShopMessagesTests: XCTestCase {
         let customer = store.signedIn(phone: phone)
         let stub = try await ShopInbox.of(customer, keys: nil, store: store, defaults: defaults).groups()
         XCTAssertEqual(stub.count, 3)
-        XCTAssertTrue(StubURLProtocol.requests.isEmpty, "the stub asks no server")
+        // Without the keys there is no shop to tell this test's requests by: by the customer.
+        XCTAssertFalse(StubURLProtocol.requests.contains { $0.query["phone"] == "79001234567" }, "the stub asks no server")
         answers(body(item("a", channel: "sms")))
         let server = try await ShopInbox.of(customer, keys: keys, store: store, defaults: defaults).groups()
         XCTAssertEqual(server.map(\.id), ["sms"])
