@@ -203,6 +203,17 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         XCTAssertEqual(backs, 1)
     }
 
+    func testTheLetterOfTheAvatarInTheTitleIsNotRead() throws {
+        open()
+        answer(messages(1, 1))
+        let avatar = try XCTUnwrap(screen.title.avatar)
+        let letter = try XCTUnwrap(KitTest.visible(UILabel.self, in: avatar).first { $0.text == "O" })
+        var view: UIView? = letter
+        while let current = view, current !== screen.title, !current.accessibilityElementsHidden { view = current.superview }
+        XCTAssertFalse(view === screen.title, "nothing hides the letter, and the name is next to it")
+        XCTAssertFalse(screen.title.accessibilityElementsHidden, "only the avatar is hidden")
+    }
+
     func testTheTitleStandsUnderTheSafeAreaAndTheFeedRightUnderTheTitle() throws {
         // A host that gives the screen all of its height, under the status bar too.
         let host = UIViewController()

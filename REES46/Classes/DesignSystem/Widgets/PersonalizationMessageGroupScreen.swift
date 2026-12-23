@@ -307,7 +307,7 @@ public final class PersonalizationMessageGroupScreen: UIView {
         let avatar = kept ?? PersonalizationAvatar(size: .sm)
         InboxParts.apply(group, previous: kept == nil ? nil : previous, to: avatar, imageLoader: imageLoader)
         // Название рядом: инициалы отдельным элементом VoiceOver не нужны.
-        avatar.isAccessibilityElement = false
+        avatar.accessibilityElementsHidden = true
         if kept == nil { title.avatar = avatar }
     }
 
