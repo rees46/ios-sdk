@@ -166,6 +166,28 @@ final class ShopMessagesTests: XCTestCase {
         XCTAssertEqual(requests("/notifications").last?.query["channel"], "mobile_push,web_push,email,sms,telegram,whatsapp,max,wallet")
     }
 
+    func testOneMessageWithoutAChannelMakesOneGroupOfAll() async throws {
+        answers(body(item("a", channel: "sms") + "," + item("b") + "," + item("c", channel: "email")))
+        let groups = try await server().groups()
+        XCTAssertEqual(groups.map(\.id), ["all"])
+        XCTAssertEqual(groups.first?.messages.map(\.id), ["a", "b", "c"])
+    }
+
+    func testFullPagesWithNothingToShowAreSkippedNotMoreThanThree() async throws {
+        let empty = Array(repeating: #"{"code":"x","type":"bulk","channel":"max"}"#, count: 20).joined(separator: ",")
+        StubURLProtocol.handler = { [body, item] request in
+            StubReply(json: body(request.query["page"] == "4" ? item("old", "max", "2026-12-20T10:00:00.000Z", false, "S", "T") : empty))
+        }
+        let page = try await server().page(2, of: "max")
+        XCTAssertEqual(page.messages.map(\.id), ["old"])
+        XCTAssertFalse(page.hasMore)
+        XCTAssertEqual(requests("/notifications").compactMap { $0.query["page"] }, ["2", "3", "4"])
+
+        let none = try await server().page(5, of: "max")
+        XCTAssertEqual(none, ShopMessagesPage(messages: [], hasMore: true))
+        XCTAssertEqual(requests("/notifications").dropFirst(3).compactMap { $0.query["page"] }, ["5", "6", "7", "8"])
+    }
+
     func testAMessageIsItsSubjectAndTextAndAnHTMLBodyIsNot() async throws {
         answers(body([
             item("full", text: "5 < 6, <3"),
@@ -235,6 +257,16 @@ final class ShopMessagesTests: XCTestCase {
 
         let groups = try await self.inbox(server()).groups()
         XCTAssertEqual(groups.map(\.unreadCount), [0], "the server's failure changes nothing")
+    }
+
+    func testATriggersOpeningIsOfTheChain() async throws {
+        answers(body(#"{"code":"t","type":"trigger","channel":"sms","sent_at":"2026-12-22T11:00:00.000Z","body":"Hi"}"#))
+        let inbox = inbox(server())
+        _ = try await inbox.page(1, of: "sms")
+        inbox.markRead(["t"])
+        let told = await eventually { !self.requests("/track/opened").isEmpty }
+        XCTAssertTrue(told)
+        XCTAssertEqual(requests("/track/opened").first?.body["type"] as? String, "chain")
     }
 
     func testMarkAllReadClearsEveryGroup() async throws {
@@ -394,6 +426,37 @@ final class ShopMessagesTests: XCTestCase {
         XCTAssertTrue(spin(until: { waiting.count == 5 }))
         waiting[4].resume(returning: 1)
         XCTAssertTrue(spin(until: { shown.count == 5 }))
+    }
+
+    func testTheBadgesNextQuestionCancelsTheOneBefore() {
+        let badge = ShopMessagesBadge()
+        var cancelled: [Int] = []
+        var shown: [Int?] = []
+        var asked = 0
+        let ask: (ShopCustomer?) -> Void = { customer in
+            badge.refresh(for: customer, count: { @MainActor _ in
+                asked += 1
+                let number = asked
+                do {
+                    try await _Concurrency.Task.sleep(nanoseconds: number == 2 ? 50_000_000 : 20_000_000_000)
+                } catch {
+                    cancelled.append(number)
+                    throw error
+                }
+                return number
+            }, show: { shown.append($0) })
+        }
+        let anna = ShopCustomer(phone: phone)
+        ask(anna)
+        XCTAssertTrue(spin(until: { asked == 1 }))
+        ask(anna)
+        XCTAssertTrue(spin(until: { cancelled == [1] }))
+        XCTAssertTrue(spin(until: { shown == [nil, 2] }))
+        ask(anna)
+        XCTAssertTrue(spin(until: { asked == 3 }))
+        ask(nil)
+        XCTAssertTrue(spin(until: { cancelled == [1, 3] }), "signed out")
+        XCTAssertEqual(shown, [nil, 2, nil])
     }
 
     // MARK: - The dates

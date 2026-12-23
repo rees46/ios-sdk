@@ -62,7 +62,10 @@ final class ShopAccountViewController: UIViewController {
         screen.onSubscriptions = { [weak self] in self?.openShopSubscriptions() }
         screen.shopPinScreen(to: view, under: top)
         observer = NotificationCenter.default.addObserver(forName: ShopSignIn.didChange, object: nil, queue: .main) { [weak self] _ in
-            self?.applySignIn()
+            guard let self else { return }
+            applySignIn()
+            // Under another screen the badge waits for the next show; signed out, it goes at once.
+            if viewIfLoaded?.window != nil || ShopSignIn.shared.customer == nil { askBadge() }
         }
         applySignIn()
     }
@@ -70,6 +73,7 @@ final class ShopAccountViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         applySignIn()
+        askBadge()
     }
 
     /// The card and "Log out" for a signed-in customer, "Log in" for none.
@@ -83,7 +87,11 @@ final class ShopAccountViewController: UIViewController {
             onMessages: { [weak self] in self?.openShopMessages() },
             onLogout: { ShopSignIn.shared.signOut() }
         )
-        badge.refresh(for: customer, count: { try await ShopInbox.of($0).unreadCount() }, show: { [weak self] unread in
+    }
+
+    /// One question on every show: the request is heavy for the server.
+    private func askBadge() {
+        badge.refresh(for: ShopSignIn.shared.customer, count: { try await ShopInbox.of($0).unreadCount() }, show: { [weak self] unread in
             self?.screen.messagesBadge = unread
         })
     }

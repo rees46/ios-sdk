@@ -147,8 +147,9 @@ struct ShopMessagesStub: ShopMessagesSource {
 
 /// REES46's history of the customer's messages (`GET /notifications`) with the shop's secret, and
 /// `POST /track/opened` for a read one. The groups are the channels: one request of all of them, laid out by
-/// each message's `channel`; a group's pages are requests of its channel. The customer is the phone the
-/// sign-in confirmed. The secret goes in the request only; an error has neither it nor the phone.
+/// each message's `channel`; one without it — all are one group. A group's pages are requests of its channel.
+/// The customer is the phone the sign-in confirmed. An error of this class has neither the secret nor the
+/// phone; the system's own log may have both, see `address`.
 final class ShopMessagesServer: ShopMessagesSource {
 
     /// The channels of a group; both pushes are one group.
@@ -174,6 +175,8 @@ final class ShopMessagesServer: ShopMessagesSource {
     static let types = "bulk,chain,transactional"
     static let groupsLimit = 50
     static let pageLimit = 20
+    /// Full pages in a row with nothing to show that one answer skips.
+    static let skippedLimit = 3
     /// The server wants a date; more than two weeks it answers too long.
     static let days = 14
     static let timeout: TimeInterval = 10
@@ -218,10 +221,12 @@ final class ShopMessagesServer: ShopMessagesSource {
 
     func groups() async throws -> [ShopMessageGroup] {
         let entries = try await load(Self.everything, page: 1, limit: Self.groupsLimit).entries
-        // By the channel; what the server did not name goes into one group of its own.
+        // By the channel; the server did not name even one — they cannot be laid out, all are one group.
+        let undivided = entries.contains { $0.channel == nil }
         var groups: [ShopMessageGroup] = []
         for entry in entries {
-            let channel = Self.channels.first { $0.channels.contains(entry.channel ?? "") } ?? Self.everything
+            let named = undivided ? nil : Self.channels.first { $0.channels.contains(entry.channel ?? "") }
+            let channel = named ?? Self.everything
             if let index = groups.firstIndex(where: { $0.id == channel.id }) {
                 groups[index].messages.append(entry.message)
             } else {
@@ -235,8 +240,18 @@ final class ShopMessagesServer: ShopMessagesSource {
 
     func page(_ page: Int, of group: String) async throws -> ShopMessagesPage {
         let channel = Self.channels.first { $0.id == group } ?? Self.everything
-        let answer = try await load(channel, page: page, limit: Self.pageLimit)
-        return ShopMessagesPage(messages: answer.entries.map(\.message), hasMore: answer.count >= Self.pageLimit)
+        var skipped = 0
+        while true {
+            let answer = try await load(channel, page: page + skipped, limit: Self.pageLimit)
+            let hasMore = answer.count >= Self.pageLimit
+            // An empty page would end the feed: a full one with nothing to show is skipped. The feed asks the
+            // same page again as its next one and drops what it has.
+            if answer.entries.isEmpty, hasMore, skipped < Self.skippedLimit {
+                skipped += 1
+                continue
+            }
+            return ShopMessagesPage(messages: answer.entries.map(\.message), hasMore: hasMore)
+        }
     }
 
     func opened(_ messages: [ShopMessage]) {
@@ -259,6 +274,9 @@ final class ShopMessagesServer: ShopMessagesSource {
         return answer
     }
 
+    /// A known limit: the server takes the secret in the address only, and when a request fails (no network,
+    /// the timeout) CFNetwork itself writes the address, with the secret and the phone, to the device's log.
+    /// Only a Debug build with the local keys can: a Release build has no secret.
     private func address(_ channel: Channel, page: Int, limit: Int) -> URL? {
         var components = URLComponents(string: Self.host + "/notifications")
         let from = calendar.date(byAdding: .day, value: -Self.days, to: now()) ?? now()
@@ -630,25 +648,28 @@ final class ShopInbox {
 }
 
 /// The account's badge: the sum of the unread, asked on every show of the account. Only the last question
-/// counts; a failed one leaves the badge as it is, another customer or none starts without one.
+/// counts, the one before it is cancelled; a failed one leaves the badge as it is, another customer or none starts without one.
 @MainActor
 final class ShopMessagesBadge {
 
     private var owner: String?
     private var question = 0
+    private var asking: _Concurrency.Task<Void, Never>?
 
     func refresh(
         for customer: ShopCustomer?,
         count: @escaping (ShopCustomer) async throws -> Int,
         show: @escaping (Int?) -> Void
     ) {
+        asking?.cancel()
+        asking = nil
         question += 1
         let current = question
         let phone = customer?.confirmedPhone
         if phone == nil || owner.map({ customer?.isSameCustomer(as: $0) == true }) != true { show(nil) }
         owner = phone
         guard let customer else { return }
-        _Concurrency.Task { @MainActor [weak self] in
+        asking = _Concurrency.Task { @MainActor [weak self] in
             guard let unread = try? await count(customer), let self, current == self.question else { return }
             show(unread)
         }
