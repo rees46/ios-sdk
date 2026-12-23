@@ -4,7 +4,9 @@ import REES46
 /// Account (the layout's PersonalAccount / Main): the kit's `PersonalizationAccountScreen` under the
 /// shop's header, opened by the header's account button. The menu has the account screens the kit
 /// has — "Orders" opens the kit's orders screen, "Favorites" the kit's favorites screen,
-/// "Subscriptions" the kit's subscriptions screen. No messages or reviews yet, and no loyalty card.
+/// "Subscriptions" the kit's subscriptions screen, and for a signed-in customer "Messages" the kit's
+/// messages screen, with the number of the unread on it, asked on every show. No reviews yet, and no
+/// loyalty card.
 /// It reports itself to popups v3 as `account` on its own.
 ///
 /// Signed out, a "Log in" button stands over the menu instead of the profile card; it opens the kit's
@@ -20,6 +22,7 @@ final class ShopAccountViewController: UIViewController {
     private let screen = PersonalizationAccountScreen(shopId: AppEnvironments.shopId)
     private let loginButton = PersonalizationButton(text: "Log in", size: .lg, view: .primary)
     private let loginRow = UIView()
+    private let badge = ShopMessagesBadge()
     private var observer: NSObjectProtocol?
 
     deinit {
@@ -73,9 +76,16 @@ final class ShopAccountViewController: UIViewController {
     private func applySignIn() {
         let customer = ShopSignIn.shared.customer
         loginRow.isHidden = customer != nil
-        ShopAccountState.apply(customer, to: screen, onEdit: { [weak self] in self?.openShopProfile() }) {
-            ShopSignIn.shared.signOut()
-        }
+        ShopAccountState.apply(
+            customer,
+            to: screen,
+            onEdit: { [weak self] in self?.openShopProfile() },
+            onMessages: { [weak self] in self?.openShopMessages() },
+            onLogout: { ShopSignIn.shared.signOut() }
+        )
+        badge.refresh(for: customer, count: { try await ShopInbox.of($0).unreadCount() }, show: { [weak self] unread in
+            self?.screen.messagesBadge = unread
+        })
     }
 
     @objc private func loginTapped() {
@@ -126,18 +136,12 @@ final class ShopProfileEditViewController: UIViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if ShopSignIn.shared.customer == nil { close() }
+        if ShopSignIn.shared.customer == nil { shopLeaveStack() }
     }
 
     private func follow(owner: String) {
-        guard let customer = ShopProfileState.follow(ShopSignIn.shared.customer, owner: owner) else { return close() }
+        guard let customer = ShopProfileState.follow(ShopSignIn.shared.customer, owner: owner) else { return shopLeaveStack() }
         ShopProfileState.apply(customer, to: screen)
-    }
-
-    /// Off the stack, wherever it is in it.
-    private func close() {
-        guard let stack = navigationController else { return }
-        stack.setViewControllers(stack.viewControllers.filter { $0 !== self }, animated: stack.topViewController === self)
     }
 }
 

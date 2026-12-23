@@ -8,7 +8,7 @@ import REES46
 /// defines; "Blocks" shows the compositions built from them (product cards, the products block,
 /// the cards of the cart, the orders, the messages, the profile and the reviews, the product gallery,
 /// instant search, the catalogue, the filters screen, in-app popups, the toast, the loyalty card, the
-/// account's main screen and its orders) and the data-bound recommender block of the demo shop
+/// account's main screen, its orders and messages) and the data-bound recommender block of the demo shop
 /// (`RecommenderExhibits`).
 /// "Search" runs the two data-bound search widgets against the demo shop: the instant search
 /// field, and the results screen it opens on submit.
@@ -224,7 +224,7 @@ private final class SearchFlowViewController: UIViewController {
 /// their own state (selected segment, expanded accordion) while the screen is scrolled.
 final class ShowcaseViewController: UIViewController {
 
-    typealias Exhibit = (title: String, build: () -> UIView)
+    typealias Exhibit = (title: String, build: @MainActor () -> UIView)
 
     private let exhibits: [Exhibit]
 
@@ -487,7 +487,7 @@ enum Exhibits {
         ]
         // The data-bound recommender block of the demo shop goes right after its static exhibits;
         // the account's orders screens follow its main screen, then the login and the registration.
-        return products + RecommenderExhibits.all() + KitCardExhibits.all() + others + KitOrderExhibits.all() + KitAuthExhibits.all()
+        return products + RecommenderExhibits.all() + KitCardExhibits.all() + others + KitOrderExhibits.all() + KitMessageExhibits.all() + KitAuthExhibits.all()
     }
 
     /// The loyalty card as a host fills it: the SDK's loyalty status carries no balance, stamps

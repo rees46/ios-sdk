@@ -418,6 +418,57 @@ enum KitOrderExhibits {
     }
 }
 
+/// The account's messages screens with the demo shop's stub (`ShopMessagesStub`): the groups of the layout —
+/// "Mark all as read" clears the badges — and the messages of Orders, 48 of them in pages of 20, in a frame
+/// of its own height: the feed opens at its end and scrolls by itself. What is read here is forgotten with the
+/// page and is not the shop's. They report no screen to popups v3; a tap shows a toast.
+enum KitMessageExhibits {
+
+    /// The height of the feed: a phone's screen under the shop's header.
+    private static let feedHeight: CGFloat = 600
+
+    static func all() -> [ShowcaseViewController.Exhibit] {
+        [
+            ("Messages — the groups of the layout, “Mark all as read”", { Exhibits.fullWidth(messagesScreen()) }),
+            ("Message group — Orders: 48 messages, older pages at the top", { Exhibits.fullWidth(groupScreen()) })
+        ]
+    }
+
+    private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }
+
+    @MainActor
+    private static func inbox() -> ShopInbox {
+        ShopInbox(source: ShopMessagesStub(), read: ShopReadMessages(shop: "showcase", phone: "", defaults: nil))
+    }
+
+    @MainActor
+    private static func messagesScreen() -> PersonalizationMessagesScreen {
+        let screen = PersonalizationMessagesScreen()
+        let inbox = inbox()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.onBack = { toast("Back") }
+        screen.onGroupClick = { group in toast(group.title) }
+        screen.loader = { try await inbox.groups() }
+        screen.onReadAll = { await inbox.markAllRead() }
+        return screen
+    }
+
+    @MainActor
+    private static func groupScreen() -> PersonalizationMessageGroupScreen {
+        let screen = PersonalizationMessageGroupScreen(
+            group: PersonalizationInboxGroup(id: "orders", title: "Orders", details: "Order and return status updates", avatarView: .info)
+        )
+        let inbox = inbox()
+        screen.screenName = nil
+        screen.onBack = { toast("Back") }
+        screen.loader = { page in try await inbox.page(page, of: "orders") }
+        screen.onRead = { messages in inbox.markRead(messages.map(\.id)) }
+        screen.heightAnchor.constraint(equalToConstant: feedHeight).isActive = true
+        return screen
+    }
+}
+
 /// The login and the registration of the kit with the demo shop's stub of codes: no SMS goes out, any
 /// code but 000000 signs in; the note under the steps says so. The ends of the flows show a toast. Then
 /// the personal info with the layout's customer: the phone verified, the e-mail not, "Confirm e-mail" with

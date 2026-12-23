@@ -238,15 +238,17 @@ enum ShopAccountState {
         return PersonalizationAccountProfile(name: name, details: phone, onEdit: onEdit)
     }
 
-    /// Signed in — the card with its pencil and "Log out"; signed out — neither: the demo shows "Log in"
-    /// over the screen, and there is no personal info to open.
+    /// Signed in — the card with its pencil, "Messages" and "Log out"; signed out — none of them: the demo
+    /// shows "Log in" over the screen, and there is no personal info to open and no one's messages.
     static func apply(
         _ customer: ShopCustomer?,
         to screen: PersonalizationAccountScreen,
         onEdit: (() -> Void)? = nil,
+        onMessages: (() -> Void)? = nil,
         onLogout: @escaping () -> Void
     ) {
         screen.profile = profile(of: customer, onEdit: onEdit)
+        screen.onMessages = customer == nil ? nil : onMessages
         screen.onLogout = customer == nil ? nil : onLogout
     }
 }
