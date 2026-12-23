@@ -1,0 +1,521 @@
+import XCTest
+@testable import REES46
+
+/// The feed of a group over a scripted loader of pages: the sections of days, the old ones at the top, the
+/// layout's gaps, the end of the feed on opening and a short feed at the top; the older pages — by the
+/// scroll, by the room, an empty one, a failed one with its retry, the repeated ids — with what is seen
+/// staying where it is; the merge on the next show; another group; `onRead`, the taps and the screen's code.
+/// Nothing reaches a server.
+final class PersonalizationMessageGroupScreenTests: XCTestCase {
+
+    private struct Failed: Error {}
+
+    private var window: UIWindow!
+    private var screen: PersonalizationMessageGroupScreen!
+    private var reported: [String] = []
+    private var errors: [Error] = []
+    private var read: [[String]] = []
+    private var pending: [(page: Int, continuation: CheckedContinuation<PersonalizationInboxPage, Error>)] = []
+    private var asked: [Int] = []
+
+    override func setUp() {
+        super.setUp()
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 640))
+        screen = PersonalizationMessageGroupScreen(group: PersonalizationInboxGroup(id: "orders", title: "Orders", details: "Details", avatarView: .info))
+        screen.frame = window.bounds
+        screen.reportScreen = { [weak self] _, name in self?.reported.append(name) }
+        screen.onError = { [weak self] error in self?.errors.append(error) }
+        screen.onRead = { [weak self] messages in self?.read.append(messages.map(\.id)) }
+        screen.loader = scripted()
+    }
+
+    override func tearDown() {
+        pending.forEach { $0.continuation.resume(throwing: CancellationError()) }
+        pending = []
+        screen = nil
+        window = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private func scripted() -> (Int) async throws -> PersonalizationInboxPage {
+        { @MainActor [weak self] page in
+            try await withCheckedThrowingContinuation { continuation in
+                guard let self else { return continuation.resume(throwing: CancellationError()) }
+                self.asked.append(page)
+                self.pending.append((page, continuation))
+            }
+        }
+    }
+
+    private func open() {
+        screen.attach(FakeSDK(shopId: "message-group-tests"))
+        window.addSubview(screen)
+        window.layoutIfNeeded()
+        waitForALoad()
+    }
+
+    private func waitForALoad(_ count: Int = 1, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(spin(until: { self.pending.count >= count }, seconds: 2), "the loader was not asked", file: file, line: line)
+    }
+
+    private func answer(_ messages: [PersonalizationInboxMessage], hasMore: Bool = false) {
+        guard !pending.isEmpty else { return XCTFail("no load waits") }
+        pending.removeFirst().continuation.resume(returning: PersonalizationInboxPage(messages: messages, hasMore: hasMore))
+        pause()
+    }
+
+    private func fail() {
+        guard !pending.isEmpty else { return XCTFail("no load waits") }
+        pending.removeFirst().continuation.resume(throwing: Failed())
+        pause()
+    }
+
+    private func pause(_ seconds: TimeInterval = 0.05) {
+        spin(until: { false }, seconds: seconds)
+        window.layoutIfNeeded()
+    }
+
+    private func showAgain() {
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        window.layoutIfNeeded()
+        waitForALoad()
+    }
+
+    private func message(_ number: Int, date: String = "Day", unread: Bool = false, text: String? = nil, clickable: Bool = true) -> PersonalizationInboxMessage {
+        PersonalizationInboxMessage(id: "\(number)", text: text ?? "Text \(number)", title: "Title \(number)", time: "9:00", date: date, unread: unread, clickable: clickable)
+    }
+
+    /// Newest first: from `newest` down to `oldest`.
+    private func messages(_ newest: Int, _ oldest: Int) -> [PersonalizationInboxMessage] {
+        stride(from: newest, through: oldest, by: -1).map { message($0) }
+    }
+
+    /// The rows as short words: `d:Day`, `m:3`, `loader`, `retry`.
+    private var rows: [String] {
+        screen.rows.map { row in
+            switch row.kind {
+            case .older(let failed): return failed ? "retry" : "loader"
+            case .date(let date): return "d:\(date)"
+            case .message(let message): return "m:\(message.id)"
+            }
+        }
+    }
+
+    private var table: UITableView { screen.table }
+    private var bottom: CGFloat {
+        table.contentSize.height + table.adjustedContentInset.bottom - table.bounds.height
+    }
+
+    private func scroll(to y: CGFloat) {
+        table.contentOffset = CGPoint(x: 0, y: y)
+        table.layoutIfNeeded()
+    }
+
+    /// Where the message is on the screen, `nil` — not on it.
+    private func place(_ id: String) -> CGFloat? {
+        table.layoutIfNeeded()
+        let cells = table.visibleCells.compactMap { $0 as? InboxMessageCell }
+        return cells.first { $0.message.title == "Title \(id)" }.map { KitTest.frame($0.message, in: screen).minY }
+    }
+
+    private func bubble(_ message: PersonalizationMessage) -> CGRect {
+        KitTest.views(PersonalizationMessage.Bubble.self, in: message).first.map { KitTest.frame($0, in: screen) } ?? .zero
+    }
+
+    private func retryOlder() throws {
+        scroll(to: 0)
+        let cell = try XCTUnwrap(table.visibleCells.compactMap { $0 as? InboxOlderCell }.first)
+        XCTAssertFalse(cell.retry.isHidden)
+        XCTAssertEqual(cell.retry.text, "Retry")
+        cell.retry.sendActions(for: .touchUpInside)
+    }
+
+    // MARK: - The feed
+
+    func testTheSectionsOfDaysOldAtTheTopByTheLayout() throws {
+        open()
+        XCTAssertFalse(screen.loaderRow.isHidden)
+        XCTAssertTrue(table.isHidden)
+        let long = String(repeating: "A long text of the message. ", count: 6)
+        answer([message(5, date: "Today", text: long), message(4, date: "Monday"), message(3, date: "Monday"), message(2, date: "Sunday"), message(1, date: "Sunday")])
+        XCTAssertEqual(rows, ["d:Sunday", "m:1", "m:2", "d:Monday", "m:3", "m:4", "d:Today", "m:5"])
+        XCTAssertFalse(table.isHidden)
+        XCTAssertTrue(screen.stateArea.isHidden)
+
+        XCTAssertEqual(table.contentOffset.y, 0, accuracy: 0.5, "a short feed starts at the top")
+        let shown = table.visibleCells.sorted { $0.frame.minY < $1.frame.minY }
+        let frames: [CGRect] = shown.map { cell in
+            if let cell = cell as? InboxDateCell { return KitTest.frame(cell.date, in: screen) }
+            return (cell as? InboxMessageCell).map { bubble($0.message) } ?? .zero
+        }
+        XCTAssertEqual(frames.count, 8)
+        XCTAssertEqual(frames[0].minY, KitTest.frame(screen.title, in: screen).maxY + 16, accuracy: 0.5)
+        XCTAssertEqual(frames[0].height, 20, accuracy: 0.5)
+        XCTAssertEqual(frames[0].width, 370, accuracy: 0.5)
+        let gaps = zip(frames, frames.dropFirst()).map { $1.minY - $0.maxY }
+        for (gap, expected) in zip(gaps, [8, 8, 16, 8, 8, 16, 8] as [CGFloat]) { XCTAssertEqual(gap, expected, accuracy: 0.5, "\(gaps)") }
+        XCTAssertEqual(frames[1].minX, 16, accuracy: 0.5, "the bubble stands on the margin, the tail goes over it")
+        XCTAssertLessThanOrEqual(frames[7].width, 370 * 0.85 + 0.5)
+        XCTAssertGreaterThan(frames[7].height, 100, "the long text is not cut")
+        let last = try XCTUnwrap(shown.last as? InboxMessageCell)
+        XCTAssertEqual(last.message.bounds.height + 8, last.bounds.height, accuracy: 1, "the row is as high as the message and its gap")
+        XCTAssertEqual(table.contentSize.height + table.contentInset.bottom, last.frame.maxY + 16, accuracy: 0.5)
+    }
+
+    func testAMessageWithoutADayHasNoDateAndIsApartFromTheSectionBefore() {
+        open()
+        answer([message(3, date: ""), message(2, date: ""), message(1, date: "Sunday")])
+        XCTAssertEqual(rows, ["d:Sunday", "m:1", "m:2", "m:3"])
+        XCTAssertEqual(screen.rows.map(\.top), [16, 8, 16, 8])
+    }
+
+    func testTheHeaderIsTheGroupsAndStays() {
+        var backs = 0
+        screen.onBack = { backs += 1 }
+        open()
+        answer(messages(40, 1))
+        XCTAssertEqual(screen.title.text, "Orders")
+        XCTAssertEqual(screen.title.details, "Details")
+        XCTAssertEqual(screen.title.avatar?.initials, "O")
+        XCTAssertEqual(screen.title.avatar?.view, .info)
+        XCTAssertEqual(KitTest.frame(screen.title, in: screen), CGRect(x: 16, y: 0, width: 370, height: 40), "over the feed, not in it")
+        KitTest.visible(PersonalizationButton.self, in: screen.title).first?.sendActions(for: .touchUpInside)
+        XCTAssertEqual(backs, 1)
+    }
+
+    func testALongFeedOpensAtItsEnd() {
+        open()
+        answer(messages(40, 1))
+        XCTAssertGreaterThan(table.contentSize.height, 1000)
+        XCTAssertEqual(table.contentOffset.y, bottom, accuracy: 0.5)
+        XCTAssertNotNil(place("40"))
+        XCTAssertLessThan(table.visibleCells.count, 15, "the rows off the screen are not built")
+        // A new height keeps the end in sight.
+        screen.frame.size.height = 500
+        window.layoutIfNeeded()
+        XCTAssertEqual(table.contentOffset.y, bottom, accuracy: 0.5)
+        screen.frame.size.width = 320
+        window.layoutIfNeeded()
+        XCTAssertEqual(table.contentOffset.y, bottom, accuracy: 0.5)
+    }
+
+    func testAnotherWidthKeepsTheMessageInSight() throws {
+        open()
+        answer(messages(40, 1))
+        scroll(to: 600)
+        let first = try XCTUnwrap((1...40).first { (place("\($0)") ?? -1) > 40 })
+        let before = try XCTUnwrap(place("\(first)"))
+        screen.frame.size.width = 300
+        window.layoutIfNeeded()
+        XCTAssertEqual(try XCTUnwrap(place("\(first)")), before, accuracy: 60)
+        XCTAssertLessThan(table.contentOffset.y, bottom - 100)
+    }
+
+    func testNoMessagesAndAFailedFirstLoad() {
+        open()
+        answer([], hasMore: true)
+        XCTAssertFalse(screen.emptyState.isHidden)
+        XCTAssertEqual(screen.emptyState.message, "No messages here yet.")
+        XCTAssertTrue(table.isHidden)
+        XCTAssertFalse(screen.hasMore)
+        XCTAssertEqual(asked, [1], "an empty page is the end")
+
+        screen.group = PersonalizationInboxGroup(id: "other", title: "Other")
+        waitForALoad()
+        fail()
+        XCTAssertFalse(screen.errorState.isHidden)
+        XCTAssertEqual(screen.errorState.message, "Could not load the messages.")
+        XCTAssertEqual(errors.count, 1)
+        KitTest.visible(PersonalizationButton.self, in: screen.errorState).first?.sendActions(for: .touchUpInside)
+        waitForALoad()
+        XCTAssertFalse(screen.loaderRow.isHidden)
+        answer(messages(2, 1))
+        XCTAssertEqual(rows, ["d:Day", "m:1", "m:2"])
+    }
+
+    // MARK: - Older pages
+
+    func testTheScrollToTheTopLoadsOlderPagesAndWhatIsSeenStays() throws {
+        open()
+        answer(messages(60, 41), hasMore: true)
+        pause()
+        XCTAssertEqual(asked, [1], "at the end nothing older is asked for")
+        XCTAssertEqual(rows.first, "loader")
+
+        scroll(to: 100)
+        waitForALoad()
+        XCTAssertEqual(asked, [1, 2])
+        XCTAssertTrue(screen.isLoadingMore)
+        scroll(to: 90)
+        pause()
+        XCTAssertEqual(asked, [1, 2], "one page at a time")
+        let before = try XCTUnwrap(place("42"))
+        answer(messages(40, 21), hasMore: true)
+        XCTAssertEqual(try XCTUnwrap(place("42")), before, accuracy: 0.5, "the messages in sight did not move")
+        XCTAssertEqual(screen.messages?.count, 40)
+        XCTAssertEqual(rows.prefix(3), ["loader", "d:Day", "m:21"])
+        pause()
+        XCTAssertEqual(asked, [1, 2], "the next one waits for the scroll")
+
+        scroll(to: 0)
+        waitForALoad()
+        let top = try XCTUnwrap(place("21"))
+        answer(messages(20, 1))
+        XCTAssertEqual(try XCTUnwrap(place("21")), top, accuracy: 0.5)
+        XCTAssertEqual(rows.prefix(2), ["d:Day", "m:1"], "no loader at the end")
+        XCTAssertFalse(screen.hasMore)
+        scroll(to: 0)
+        pause()
+        XCTAssertEqual(asked, [1, 2, 3])
+    }
+
+    func testAPageThatFitsLoadsTheNextOnesUntilTheScreenIsFull() {
+        open()
+        answer(messages(60, 59), hasMore: true)
+        waitForALoad()
+        XCTAssertEqual(asked, [1, 2])
+        answer(messages(58, 57), hasMore: true)
+        waitForALoad()
+        answer(messages(56, 37), hasMore: true)
+        pause()
+        XCTAssertEqual(asked, [1, 2, 3])
+        XCTAssertEqual(table.contentOffset.y, bottom, accuracy: 0.5, "the feed is still at its end")
+    }
+
+    func testAnEmptyPageIsTheEndWhateverItSays() {
+        open()
+        answer(messages(3, 1), hasMore: true)
+        waitForALoad()
+        answer([], hasMore: true)
+        pause(0.2)
+        XCTAssertEqual(asked, [1, 2])
+        XCTAssertFalse(screen.hasMore)
+        XCTAssertEqual(rows.first, "d:Day")
+    }
+
+    func testAFailedPageIsRetriedOnlyByItsButton() throws {
+        open()
+        answer(messages(60, 41), hasMore: true)
+        scroll(to: 0)
+        waitForALoad()
+        let before = try XCTUnwrap(place("41"))
+        fail()
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(rows.first, "retry")
+        XCTAssertEqual(try XCTUnwrap(place("41")), before, accuracy: 0.5)
+        scroll(to: 50)
+        scroll(to: 0)
+        pause(0.2)
+        XCTAssertEqual(asked, [1, 2], "it is not repeated by itself")
+
+        try retryOlder()
+        waitForALoad()
+        XCTAssertEqual(asked, [1, 2, 2])
+        XCTAssertEqual(rows.first, "loader")
+        answer(messages(40, 21))
+        XCTAssertEqual(screen.messages?.count, 40)
+        XCTAssertEqual(errors.count, 1)
+    }
+
+    func testRepeatedIdsAreShownOnce() {
+        open()
+        answer(messages(5, 3) + [message(3)], hasMore: true)
+        waitForALoad()
+        answer(messages(4, 1))
+        XCTAssertEqual(rows, ["d:Day", "m:1", "m:2", "m:3", "m:4", "m:5"])
+    }
+
+    func testAHostThatGivesTheSamePageForeverIsStopped() {
+        open()
+        answer(messages(3, 1), hasMore: true)
+        for _ in 0..<3 {
+            waitForALoad()
+            answer(messages(3, 1), hasMore: true)
+        }
+        pause(0.2)
+        XCTAssertEqual(asked, [1, 2, 3, 4])
+        XCTAssertFalse(screen.hasMore)
+    }
+
+    // MARK: - The next show
+
+    func testTheNextShowMergesTheFirstPageAndStaysAtTheEnd() {
+        open()
+        answer(messages(40, 21), hasMore: true)
+        showAgain()
+        XCTAssertEqual(asked, [1, 1])
+        XCTAssertFalse(table.isHidden, "the feed stays while it loads")
+        answer([message(42), message(41), message(40, text: "Changed")] + messages(39, 23), hasMore: true)
+        XCTAssertEqual(screen.messages?.map(\.id), (21...42).reversed().map(String.init))
+        XCTAssertEqual(screen.messages?[2].text, "Changed")
+        XCTAssertTrue(screen.hasMore)
+        XCTAssertEqual(table.contentOffset.y, bottom, accuracy: 0.5, "the customer at the end sees the new ones")
+        XCTAssertNotNil(place("42"))
+
+        scroll(to: 0)
+        waitForALoad()
+        XCTAssertEqual(asked, [1, 1, 2], "the pages go on")
+    }
+
+    func testTheNextShowDoesNotMoveAFeedScrolledUp() throws {
+        open()
+        answer(messages(40, 1))
+        scroll(to: 900)
+        let seen = try XCTUnwrap((1...40).first { (place("\($0)") ?? 0) > 60 })
+        let before = try XCTUnwrap(place("\(seen)"))
+        showAgain()
+        answer(messages(45, 26))
+        XCTAssertEqual(screen.messages?.count, 45)
+        XCTAssertEqual(try XCTUnwrap(place("\(seen)")), before, accuracy: 0.5)
+        XCTAssertNil(place("45"))
+    }
+
+    func testWithNothingInCommonTheFeedStartsAgain() {
+        open()
+        answer(messages(40, 21), hasMore: true)
+        scroll(to: 0)
+        waitForALoad()
+        showAgain()
+        waitForALoad(2)
+        XCTAssertEqual(pending.map(\.page), [2, 1])
+        pending.remove(at: 1).continuation.resume(returning: PersonalizationInboxPage(messages: messages(90, 71), hasMore: true))
+        pause()
+        XCTAssertEqual(screen.messages?.map(\.id), (71...90).reversed().map(String.init))
+        XCTAssertEqual(table.contentOffset.y, bottom, accuracy: 0.5)
+        // The page asked for the old feed is not its page.
+        answer(messages(20, 1))
+        XCTAssertEqual(screen.messages?.count, 20)
+        scroll(to: 0)
+        waitForALoad()
+        XCTAssertEqual(asked.last, 2, "the pages start again")
+    }
+
+    func testAFailedReloadOnlyTellsTheHost() {
+        open()
+        answer(messages(3, 1))
+        showAgain()
+        fail()
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(rows, ["d:Day", "m:1", "m:2", "m:3"])
+        XCTAssertTrue(screen.errorState.isHidden)
+    }
+
+    func testAMergeKeepsThePlacesOfThePage() {
+        let feed = messages(5, 1)
+        XCTAssertEqual(InboxFeed.merge([message(6), message(5), message(9), message(3)], into: feed)?.map(\.id), ["6", "5", "9", "4", "3", "2", "1"])
+        XCTAssertNil(InboxFeed.merge([message(8)], into: feed))
+        XCTAssertNil(InboxFeed.merge([], into: feed))
+    }
+
+    // MARK: - Another group
+
+    func testAnotherGroupStartsAgainAndDropsTheAnswersOfTheFirst() {
+        open()
+        screen.group = PersonalizationInboxGroup(id: "bonuses", title: "Bonuses")
+        var other: [Int] = []
+        // The new group's loader comes right after the group: it is the one asked.
+        screen.loader = { @MainActor page in
+            other.append(page)
+            return PersonalizationInboxPage(messages: [PersonalizationInboxMessage(id: "b", text: "B", date: "Today", unread: true)])
+        }
+        XCTAssertTrue(spin(until: { self.screen.messages != nil }))
+        XCTAssertEqual(other, [1])
+        XCTAssertEqual(asked, [1])
+        XCTAssertEqual(screen.title.text, "Bonuses")
+        XCTAssertNil(screen.title.details)
+        answer(messages(5, 1))
+        XCTAssertEqual(rows, ["d:Today", "m:b"], "the late answer of the first group is dropped")
+
+        // The same group with new data is only a new title.
+        screen.group = PersonalizationInboxGroup(id: "bonuses", title: "Bonuses 2")
+        pause()
+        XCTAssertEqual(screen.title.text, "Bonuses 2")
+        XCTAssertEqual(rows, ["d:Today", "m:b"])
+        XCTAssertEqual(other, [1])
+    }
+
+    func testAnotherInstanceStartsAgainAndTheFirstOneDoesNot() {
+        open()
+        answer(messages(3, 1))
+        screen.attach(FakeSDK(shopId: "message-group-other"))
+        XCTAssertNil(screen.messages)
+        waitForALoad()
+        XCTAssertEqual(asked, [1, 1])
+    }
+
+    // MARK: - Read, taps, the code
+
+    func testTheUnreadGoToTheHostOnceForEveryPage() {
+        open()
+        answer([message(4, unread: true), message(3), message(2, unread: true)], hasMore: true)
+        waitForALoad()
+        XCTAssertEqual(read, [["4", "2"]])
+        answer([message(2, unread: true), message(1, unread: true)])
+        XCTAssertEqual(read, [["4", "2"], ["1"]])
+        showAgain()
+        answer([message(5, unread: true), message(4, unread: true)])
+        XCTAssertEqual(read, [["4", "2"], ["1"], ["5"]], "the old ones are not told again")
+    }
+
+    func testTheUnreadAreToldOnlyOnTheScreen() {
+        open()
+        screen.removeFromSuperview()
+        answer([message(1, unread: true)])
+        XCTAssertTrue(read.isEmpty, "the answer came off the screen")
+        showAgain()
+        pause()
+        XCTAssertEqual(read, [["1"]])
+    }
+
+    func testAHandlerOfReadSetLaterGetsWhatIsOnTheScreen() {
+        let handler = screen.onRead
+        screen.onRead = nil
+        open()
+        answer([message(1, unread: true)])
+        screen.onRead = handler
+        XCTAssertTrue(read.isEmpty, "not in the middle of the host's call")
+        pause()
+        XCTAssertEqual(read, [["1"]])
+    }
+
+    func testAMessageIsAButtonOnlyWithAHandlerAndClickable() throws {
+        open()
+        answer([message(2, clickable: false), message(1)])
+        let shown = { self.table.visibleCells.compactMap { ($0 as? InboxMessageCell)?.message } }
+        XCTAssertEqual(shown().map(\.accessibilityTraits), [.staticText, .staticText])
+        XCTAssertFalse(shown()[0].accessibilityActivate())
+        var tapped: [String] = []
+        screen.onMessageClick = { tapped.append($0.id) }
+        table.layoutIfNeeded()
+        XCTAssertEqual(shown().map(\.accessibilityTraits), [.button, .staticText])
+        XCTAssertEqual(shown()[0].accessibilityLabel, "Title 1, Text 1, 9:00", "one element")
+        XCTAssertTrue(shown()[0].isAccessibilityElement)
+        XCTAssertTrue(shown()[0].accessibilityActivate())
+        XCTAssertFalse(shown()[1].accessibilityActivate())
+        XCTAssertEqual(tapped, ["1"])
+    }
+
+    func testEveryShowReportsTheCode() {
+        open()
+        XCTAssertEqual(reported, ["message_group"])
+        showAgain()
+        XCTAssertEqual(reported, ["message_group", "message_group"])
+        screen.screenName = ""
+        showAgain()
+        XCTAssertEqual(reported.count, 2)
+    }
+
+    func testTheScreenIsReleasedWithALoadUnderWay() {
+        weak var released: PersonalizationMessageGroupScreen?
+        open()
+        released = screen
+        screen.removeFromSuperview()
+        screen = nil
+        pending.forEach { $0.continuation.resume(throwing: CancellationError()) }
+        pending = []
+        XCTAssertTrue(spin(until: { released == nil }, seconds: 2))
+    }
+}
