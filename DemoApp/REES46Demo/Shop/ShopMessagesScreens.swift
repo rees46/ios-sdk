@@ -13,6 +13,12 @@ class ShopCustomerViewController: UIViewController {
         super.init(nibName: nil, bundle: nil)
     }
 
+    /// Of the customer signed in now: `init()` of `UIViewController` comes here.
+    override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
+        owner = ShopSignIn.shared.customer
+        super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
+    }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     deinit {
@@ -59,12 +65,6 @@ extension UIViewController {
 final class ShopMessagesViewController: ShopCustomerViewController {
 
     private let screen = PersonalizationMessagesScreen(shopId: AppEnvironments.shopId)
-
-    init() {
-        super.init(owner: ShopSignIn.shared.customer)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func viewDidLoad() {
         super.viewDidLoad()

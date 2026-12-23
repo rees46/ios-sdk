@@ -276,26 +276,52 @@ final class ShopMessagesTests: XCTestCase {
         XCTAssertTrue(record().contains("n599"))
     }
 
+    /// Requests that stay under way until the test finishes them.
+    @MainActor
+    private final class HeldRequests {
+        private var held: [CheckedContinuation<Void, Never>] = []
+        private(set) var started = 0
+        private(set) var done = 0
+        var underWay: Int { held.count }
+
+        func run() async {
+            started += 1
+            await withCheckedContinuation { held.append($0) }
+            done += 1
+        }
+
+        func finishOne() {
+            if !held.isEmpty { held.removeFirst().resume() }
+        }
+    }
+
+    /// Lets the main actor go between the checks: the requests run on it, so `spin` would hold them.
+    private func eventually(_ condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(5)
+        while !condition(), Date() < deadline {
+            try? await _Concurrency.Task.sleep(nanoseconds: 5_000_000)
+        }
+        return condition()
+    }
+
     func testNotMoreThanFourOpeningsGoAtOnce() async {
-        final class Counter: @unchecked Sendable {
-            private let lock = NSLock()
-            private var now = 0
-            private(set) var most = 0
-            private(set) var done = 0
-            func begin() { lock.lock(); now += 1; most = max(most, now); lock.unlock() }
-            func end() { lock.lock(); now -= 1; done += 1; lock.unlock() }
-        }
-        let counter = Counter()
+        let requests = HeldRequests()
         let openings = ShopOpenings()
-        let request: () async -> Void = {
-            counter.begin()
-            try? await _Concurrency.Task.sleep(nanoseconds: 20_000_000)
-            counter.end()
-        }
+        let request: () async -> Void = { await requests.run() }
         await openings.add(Array(repeating: request, count: 7))
         await openings.add(Array(repeating: request, count: 5))
-        XCTAssertTrue(spin(until: { counter.done == 12 }))
-        XCTAssertEqual(counter.most, 4)
+        for done in 0..<12 {
+            let expected = min(4, 12 - done)
+            let full = await eventually { requests.done == done && requests.underWay == expected }
+            // The time for one too many to start.
+            try? await _Concurrency.Task.sleep(nanoseconds: 20_000_000)
+            XCTAssertTrue(full, "\(done) are done, \(requests.underWay) under way")
+            XCTAssertEqual(requests.underWay, expected, "\(done) are done")
+            XCTAssertEqual(requests.started, done + expected, "the next one starts only in the place of a finished one")
+            requests.finishOne()
+        }
+        let all = await eventually { requests.done == 12 }
+        XCTAssertTrue(all, "every request went")
     }
 
     // MARK: - The customer
