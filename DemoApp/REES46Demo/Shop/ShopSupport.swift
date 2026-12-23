@@ -19,6 +19,11 @@ enum Shop {
     /// The stories block on Home (API v3): one campaign with a poll of every kind on its slides.
     static let storiesCode = "272dd914ea13824a0abb6ef4e776ddaa"
 
+    /// The banner group on Home: in-app popups v3 with the `inline` layout. The group is made in the shop's
+    /// dashboard, Storefront → Popups → Banner groups («Витрина → Попапы → Группы баннеров»), its banners
+    /// are popups of it.
+    static let bannerGroupCode = "mntest"
+
     static let actionText = "Add to cart"
     static let errorText = "Something went wrong. Check your connection and try again."
     static let retryText = "Retry"
