@@ -147,24 +147,17 @@ enum InboxFeed {
         return messages.filter { seen.insert($0.id).inserted }
     }
 
-    /// Первая страница, загруженная заново, поверх ленты: известные обновлены на своих местах,
-    /// незнакомые встали по порядку страницы. `nil` — ни одного общего сообщения: между лентой и
-    /// страницей пропуск, ленту надо начинать заново.
+    /// Первая страница, загруженная заново, поверх ленты. Для своего отрезка она и есть правда — состав и
+    /// порядок; за ней — загруженные раньше, что старше последнего общего сообщения. `nil` — ленту надо
+    /// начинать заново: общих нет, между лентой и страницей пропуск; или у общего другая подпись дня —
+    /// прошла полночь, и подписи старых страниц тоже устарели.
     static func merge(_ page: [PersonalizationInboxMessage], into feed: [PersonalizationInboxMessage]) -> [PersonalizationInboxMessage]? {
-        let known = Set(feed.map(\.id))
-        guard page.contains(where: { known.contains($0.id) }) else { return nil }
-        var result = feed
-        var place = 0
-        for message in unique(page) {
-            if known.contains(message.id), let index = result.firstIndex(where: { $0.id == message.id }) {
-                result[index] = message
-                place = max(place, index + 1)
-            } else {
-                result.insert(message, at: place)
-                place += 1
-            }
-        }
-        return result
+        let fresh = unique(page)
+        let dates = Dictionary(uniqueKeysWithValues: fresh.map { ($0.id, $0.date) })
+        guard let last = feed.lastIndex(where: { dates[$0.id] != nil }) else { return nil }
+        let sameDays = feed.allSatisfy { dates[$0.id] == nil || dates[$0.id] == $0.date }
+        guard sameDays else { return nil }
+        return fresh + feed[(last + 1)...]
     }
 
     /// Строки экрана; `older` — верхняя строка: есть ли страницы старше и не упала ли последняя.

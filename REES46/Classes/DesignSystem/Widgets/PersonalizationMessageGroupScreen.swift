@@ -17,12 +17,14 @@ import UIKit
 /// Данные — только от хоста: `group` (та, что пришла в списке) и страницы `loader(page)` с 1 — новые
 /// первыми:
 /// - первая страница — на каждый показ. Ничего не загружено — лоадер по центру, ошибка — состояние с
-///   «Retry» и `onError`. Повторная сливается с лентой: новые встают вниз, известные обновляются; нет ни
-///   одного общего `id` — лента и страницы начинаются заново. Сбой повторной ленту не прячет: только
-///   `onError`. Был покупатель у самого низа — он там и остаётся и видит новое, иначе лента не двигается;
+///   «Retry» и `onError`. Повторная заменяет свой отрезок ленты: новые встают вниз, известные обновляются,
+///   пропавшие уходят, старше неё — загруженные раньше. Нет ни одного общего `id` или у известного другая
+///   `date` (прошла полночь) — лента и страницы начинаются с неё заново. Сбой повторной ленту не прячет:
+///   только `onError`. Был покупатель у самого низа — он там и остаётся и видит новое, иначе то, что он
+///   видит, не двигается;
 /// - страницы старше — у верхнего края ленты и пока всё помещается на экране, до `hasMore = false` или
 ///   пустой страницы; сверху — лоадер. Старые встают сверху, видимое остаётся на месте. Повторы по `id`
-///   убираются; три страницы подряд из одних повторов — тоже конец. Ошибка — «Retry» вместо лоадера и
+///   убираются; пять страниц подряд из одних повторов — тоже конец. Ошибка — «Retry» вместо лоадера и
 ///   `onError`; сама страница не повторяется.
 /// Сообщений нет — `emptyText` по центру.
 ///
@@ -202,7 +204,7 @@ public final class PersonalizationMessageGroupScreen: UIView {
 
     /// Страниц подряд из одних повторов, после которых ленту считаем законченной: хост, который не
     /// смотрит на номер страницы, не загружает её без конца.
-    static let repeatedPagesLimit = 3
+    static let repeatedPagesLimit = 5
 
     public init(shopId: String? = nil, group: PersonalizationInboxGroup? = nil) {
         self.shopId = shopId
@@ -326,39 +328,66 @@ public final class PersonalizationMessageGroupScreen: UIView {
         let older: InboxFeed.Row.Kind? = hasMore ? .older(failed: pageFailed) : nil
         let next = InboxFeed.rows(messages ?? [], older: older)
         guard next != rows else { return }
-        let anchor = pinned ? nil : currentAnchor()
-        rows = next
+        let anchors = pinned ? [] : currentAnchors()
         adjusting {
-            table.reloadData()
+            replaceRows(with: next)
             table.layoutIfNeeded()
-            place(anchor)
+            place(anchors)
         }
     }
 
-    /// Сообщение, которое видно первым, и где стоит его верх относительно верха ленты.
+    /// Меняются только строки между общим началом и общим концом: у остальных ячейки прежние, и фокус
+    /// VoiceOver остаётся на своём сообщении, когда сверху встала страница старше.
+    private func replaceRows(with next: [InboxFeed.Row]) {
+        let old = rows
+        let shorter = min(old.count, next.count)
+        var head = 0
+        while head < shorter, old[head] == next[head] { head += 1 }
+        var tail = 0
+        while tail < shorter - head, old[old.count - 1 - tail] == next[next.count - 1 - tail] { tail += 1 }
+        guard head + tail > 0, table.window != nil, table.numberOfRows(inSection: 0) == old.count else {
+            rows = next
+            table.reloadData()
+            return
+        }
+        let gone = (head..<(old.count - tail)).map { IndexPath(row: $0, section: 0) }
+        let come = (head..<(next.count - tail)).map { IndexPath(row: $0, section: 0) }
+        UIView.performWithoutAnimation {
+            table.performBatchUpdates {
+                rows = next
+                table.deleteRows(at: gone, with: .none)
+                table.insertRows(at: come, with: .none)
+            }
+        }
+    }
+
+    /// Сообщение на экране и где стоит его верх относительно верха ленты.
     private struct Anchor {
         let id: String
         let offset: CGFloat
     }
 
-    private func currentAnchor() -> Anchor? {
-        guard table.bounds.width > 0 else { return nil }
+    /// Все видимые сообщения сверху вниз: первого может не быть в новой ленте.
+    private func currentAnchors() -> [Anchor] {
+        guard table.bounds.width > 0 else { return [] }
         let top = table.contentOffset.y
-        for path in (table.indexPathsForVisibleRows ?? []).sorted() where rows.indices.contains(path.row) {
-            guard let id = rows[path.row].messageId else { continue }
+        return (table.indexPathsForVisibleRows ?? []).sorted().compactMap { path in
+            guard rows.indices.contains(path.row), let id = rows[path.row].messageId else { return nil }
             let rect = table.rectForRow(at: path)
-            if rect.maxY > top { return Anchor(id: id, offset: rect.minY + rows[path.row].top - top) }
+            return rect.maxY > top ? Anchor(id: id, offset: rect.minY + rows[path.row].top - top) : nil
         }
-        return nil
     }
 
-    /// Прокрутка к месту: сообщение `anchor` — где стояло; без него — самый низ.
-    private func place(_ anchor: Anchor?) {
+    /// Прокрутка к месту: первое из `anchors`, что осталось в ленте, — где стояло; ни одного — самый низ.
+    private func place(_ anchors: [Anchor]) {
         guard table.bounds.width > 0 else { return }
         var target = bottomOffset
-        if let anchor, let index = rows.firstIndex(where: { $0.messageId == anchor.id }) {
-            let top = table.rectForRow(at: IndexPath(row: index, section: 0)).minY + rows[index].top
-            target = min(max(top - anchor.offset, topOffset), bottomOffset)
+        let kept = anchors.lazy.compactMap { [rows] anchor in
+            rows.firstIndex { $0.messageId == anchor.id }.map { (index: $0, offset: anchor.offset) }
+        }.first
+        if let kept {
+            let top = table.rectForRow(at: IndexPath(row: kept.index, section: 0)).minY + rows[kept.index].top
+            target = min(max(top - kept.offset, topOffset), bottomOffset)
         } else {
             pinned = true
         }
@@ -385,13 +414,13 @@ public final class PersonalizationMessageGroupScreen: UIView {
 
     public override func layoutSubviews() {
         let before = table.bounds.size
-        let anchor = pinned ? nil : currentAnchor()
+        let anchors = pinned ? [] : currentAnchors()
         adjusting {
             super.layoutSubviews()
             guard table.bounds.size != before else { return }
             if table.bounds.width != before.width { table.reloadData() }
             table.layoutIfNeeded()
-            place(anchor)
+            place(anchors)
         }
         loadOlderIfNeeded()
     }
@@ -633,7 +662,7 @@ extension PersonalizationMessageGroupScreen: UITableViewDataSource, UITableViewD
 
     public func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
         guard pinned, !isAdjusting else { return }
-        adjusting { place(nil) }
+        adjusting { place([]) }
     }
 }
 

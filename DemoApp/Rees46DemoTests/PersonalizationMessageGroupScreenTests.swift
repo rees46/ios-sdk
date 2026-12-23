@@ -121,6 +121,25 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         return cells.first { $0.message.title == "Title \(id)" }.map { KitTest.frame($0.message, in: screen).minY }
     }
 
+    /// Scrolls to the message: it is the first one under the title.
+    private func bring(_ id: String) {
+        guard let row = screen.rows.firstIndex(where: { $0.messageId == id }) else { return XCTFail("no message \(id)") }
+        scroll(to: table.rectForRow(at: IndexPath(row: row, section: 0)).minY)
+    }
+
+    /// The first message with anything of it on the screen.
+    private var firstInSight: String? {
+        table.layoutIfNeeded()
+        let paths = (table.indexPathsForVisibleRows ?? []).sorted()
+        return paths.first { screen.rows[$0.row].messageId != nil && table.rectForRow(at: $0).maxY > table.contentOffset.y + 0.5 }
+            .flatMap { screen.rows[$0.row].messageId }
+    }
+
+    private func cell(_ id: String) -> InboxMessageCell? {
+        table.layoutIfNeeded()
+        return table.visibleCells.compactMap { $0 as? InboxMessageCell }.first { $0.message.title == "Title \(id)" }
+    }
+
     private func bubble(_ message: PersonalizationMessage) -> CGRect {
         KitTest.views(PersonalizationMessage.Bubble.self, in: message).first.map { KitTest.frame($0, in: screen) } ?? .zero
     }
@@ -233,13 +252,20 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
 
     func testAnotherWidthKeepsTheMessageInSight() throws {
         open()
-        answer(messages(40, 1))
-        scroll(to: 600)
-        let first = try XCTUnwrap((1...40).first { (place("\($0)") ?? -1) > screen.title.frame.maxY })
-        let before = try XCTUnwrap(place("\(first)"))
-        screen.frame.size.width = 300
-        window.layoutIfNeeded()
-        XCTAssertEqual(try XCTUnwrap(place("\(first)")), before, accuracy: 60)
+        // Texts of several lines: another width is another height of every row.
+        let text = String(repeating: "A long text of the message. ", count: 6)
+        answer((1...40).reversed().map { message($0, text: "\(text)\($0)") })
+        bring("20")
+        let first = try XCTUnwrap(firstInSight)
+        let before = try XCTUnwrap(place(first))
+        let height = table.contentSize.height
+        for width in [CGFloat(300), 402] {
+            screen.frame.size.width = width
+            window.layoutIfNeeded()
+            if width == 300 { XCTAssertGreaterThan(table.contentSize.height, height + 400, "the rows are higher") }
+            XCTAssertEqual(firstInSight, first, "\(width)")
+            XCTAssertEqual(try XCTUnwrap(place(first)), before, accuracy: 1, "\(width)")
+        }
         XCTAssertLessThan(table.contentOffset.y, bottom - 100)
     }
 
@@ -360,13 +386,43 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
     func testAHostThatGivesTheSamePageForeverIsStopped() {
         open()
         answer(messages(3, 1), hasMore: true)
-        for _ in 0..<3 {
+        for _ in 0..<5 {
             waitForALoad()
             answer(messages(3, 1), hasMore: true)
         }
         pause(0.2)
-        XCTAssertEqual(asked, [1, 2, 3, 4])
+        XCTAssertEqual(asked, [1, 2, 3, 4, 5, 6])
         XCTAssertFalse(screen.hasMore)
+    }
+
+    func testFourPagesOfRepeatsDoNotHideTheOnesAfterThem() {
+        open()
+        answer(messages(13, 11), hasMore: true)
+        for _ in 0..<4 {
+            waitForALoad()
+            answer(messages(13, 11), hasMore: true)
+        }
+        waitForALoad()
+        answer(messages(11, 10), hasMore: true)
+        XCTAssertEqual(rows, ["loader", "d:Day", "m:10", "m:11", "m:12", "m:13"])
+        // The count starts again.
+        waitForALoad()
+        answer(messages(13, 11), hasMore: true)
+        waitForALoad()
+        answer(messages(9, 9))
+        XCTAssertEqual(asked, [1, 2, 3, 4, 5, 6, 7, 8])
+        XCTAssertEqual(rows.prefix(2), ["d:Day", "m:9"])
+    }
+
+    /// VoiceOver keeps its place by the cell.
+    func testAnOlderPageLeavesTheCellsInSight() throws {
+        open()
+        answer(messages(60, 41), hasMore: true)
+        scroll(to: 100)
+        waitForALoad()
+        let before = try XCTUnwrap(cell("43"))
+        answer(messages(40, 21), hasMore: true)
+        XCTAssertTrue(cell("43") === before)
     }
 
     // MARK: - The next show
@@ -402,6 +458,72 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         XCTAssertNil(place("45"))
     }
 
+    func testTheNextShowIsTheTruthForItsPart() throws {
+        open()
+        answer(messages(40, 21), hasMore: true)
+        showAgain()
+        // 35 is deleted, so the page reaches one message further.
+        answer(messages(40, 20).filter { $0.id != "35" }, hasMore: true)
+        XCTAssertEqual(screen.messages?.map(\.id), (20...40).reversed().filter { $0 != 35 }.map(String.init))
+        XCTAssertEqual(rows.prefix(4), ["loader", "d:Day", "m:20", "m:21"], "in its place, not at the bottom as a new one")
+        XCTAssertFalse(rows.contains("m:35"))
+        XCTAssertTrue(screen.hasMore)
+
+        // The first message in sight is deleted: the next one stays where it was.
+        bring("27")
+        XCTAssertEqual(firstInSight, "27")
+        let before = try XCTUnwrap(place("28"))
+        showAgain()
+        answer(messages(40, 19).filter { $0.id != "35" && $0.id != "27" }, hasMore: true)
+        XCTAssertEqual(try XCTUnwrap(place("28")), before, accuracy: 0.5)
+        XCTAssertNil(place("27"))
+    }
+
+    /// Two pages of "Today" and "Yesterday", and the first of them after midnight.
+    private func openTwoPages() {
+        open()
+        answer((31...40).reversed().map { message($0, date: "Today") } + (21...30).reversed().map { message($0, date: "Yesterday") }, hasMore: true)
+        scroll(to: 0)
+        waitForALoad()
+        answer((1...20).reversed().map { message($0, date: "Yesterday") })
+        XCTAssertEqual(screen.messages?.count, 40)
+    }
+
+    private var afterMidnight: [PersonalizationInboxMessage] {
+        (31...40).reversed().map { message($0, date: "Yesterday") } + (21...30).reversed().map { message($0, date: "21 December 2026") }
+    }
+
+    func testAfterMidnightTheFeedStartsAgainWithTheNewDays() {
+        openTwoPages()
+        scroll(to: bottom)
+        showAgain()
+        answer(afterMidnight, hasMore: true)
+        XCTAssertEqual(rows.filter { $0.hasPrefix("d:") }, ["d:21 December 2026", "d:Yesterday"])
+        XCTAssertEqual(screen.messages?.map(\.id), (21...40).reversed().map(String.init))
+        XCTAssertEqual(table.contentOffset.y, bottom, accuracy: 0.5, "the end stays the end")
+        scroll(to: 0)
+        waitForALoad()
+        XCTAssertEqual(asked, [1, 2, 1, 2], "the pages start again")
+    }
+
+    func testAfterMidnightTheMessageInSightStaysWhileThePageHasIt() throws {
+        openTwoPages()
+        bring("28")
+        let before = try XCTUnwrap(place("28"))
+        showAgain()
+        answer(afterMidnight, hasMore: true)
+        XCTAssertEqual(try XCTUnwrap(place("28")), before, accuracy: 0.5)
+    }
+
+    func testAfterMidnightAMessageThePageHasNotGivesTheEnd() {
+        openTwoPages()
+        bring("3")
+        showAgain()
+        answer(afterMidnight, hasMore: true)
+        XCTAssertEqual(table.contentOffset.y, bottom, accuracy: 0.5)
+        XCTAssertNotNil(place("40"))
+    }
+
     func testWithNothingInCommonTheFeedStartsAgain() {
         open()
         answer(messages(40, 21), hasMore: true)
@@ -432,9 +554,10 @@ final class PersonalizationMessageGroupScreenTests: XCTestCase {
         XCTAssertTrue(screen.errorState.isHidden)
     }
 
-    func testAMergeKeepsThePlacesOfThePage() {
+    func testAMergeIsThePageAndWhatIsOlderThanIt() {
         let feed = messages(5, 1)
-        XCTAssertEqual(InboxFeed.merge([message(6), message(5), message(9), message(3)], into: feed)?.map(\.id), ["6", "5", "9", "4", "3", "2", "1"])
+        XCTAssertEqual(InboxFeed.merge([message(6), message(5), message(9), message(3), message(6)], into: feed)?.map(\.id), ["6", "5", "9", "3", "2", "1"])
+        XCTAssertNil(InboxFeed.merge([message(6), message(5, date: "Yesterday")], into: feed), "another day")
         XCTAssertNil(InboxFeed.merge([message(8)], into: feed))
         XCTAssertNil(InboxFeed.merge([], into: feed))
     }
