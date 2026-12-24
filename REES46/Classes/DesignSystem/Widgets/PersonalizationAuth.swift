@@ -212,7 +212,7 @@ final class AuthScreenReporter {
 /// Кнопка во всю ширину с лоадером: пока идёт запрос, подписи нет, кнопка выключена и держит высоту.
 final class AuthSubmitButton: UIView {
 
-    let button = PersonalizationButton(size: .lg, view: .primary)
+    let button: PersonalizationButton
     let loader = PersonalizationLoader()
 
     var text: String? {
@@ -228,7 +228,9 @@ final class AuthSubmitButton: UIView {
         didSet { apply() }
     }
 
-    init() {
+    /// Кнопка LG 48 или MD 40.
+    init(size: PersonalizationButton.Size = .lg) {
+        button = PersonalizationButton(size: size, view: .primary)
         super.init(frame: .zero)
         loader.isUserInteractionEnabled = false
         for view in [button, loader] {
@@ -240,8 +242,8 @@ final class AuthSubmitButton: UIView {
             button.bottomAnchor.constraint(equalTo: bottomAnchor),
             button.leadingAnchor.constraint(equalTo: leadingAnchor),
             button.trailingAnchor.constraint(equalTo: trailingAnchor),
-            // Без подписи, пока идёт запрос, кнопка держит высоту LG.
-            button.heightAnchor.constraint(equalToConstant: PersonalizationSpacing.xl5),  // 48
+            // Без подписи, пока идёт запрос, кнопка держит высоту своего размера.
+            button.heightAnchor.constraint(equalToConstant: size == .lg ? 48 : 40),
             loader.centerXAnchor.constraint(equalTo: button.centerXAnchor),
             loader.centerYAnchor.constraint(equalTo: button.centerYAnchor)
         ])
@@ -259,7 +261,7 @@ final class AuthSubmitButton: UIView {
     }
 }
 
-/// Тело экранов входа и регистрации: заголовок страницы — первая строка прокрутки, под ним шаг, под
+/// Тело экранов входа, регистрации и нового отзыва: заголовок страницы — первая строка прокрутки, под ним шаг, под
 /// шагом — подпись хоста (`noteText`). Клавиатура не закрывает активное поле и кнопку шага: прокрутка
 /// отступает на высоту клавиатуры и доводит их до видимой части. Тосты — у верхнего края: внизу
 /// клавиатура.
@@ -371,6 +373,7 @@ final class AuthScreenBody: UIView {
         center.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardChanged(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         center.addObserver(self, selector: #selector(editingBegan(_:)), name: UITextField.textDidBeginEditingNotification, object: nil)
+        center.addObserver(self, selector: #selector(editingBegan(_:)), name: UITextView.textDidBeginEditingNotification, object: nil)
         applyScrolling()
     }
 
