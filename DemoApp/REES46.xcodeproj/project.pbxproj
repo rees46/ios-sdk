@@ -218,13 +218,21 @@
 		FA90000000000000000000A2 /* ShopOrders.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA90000000000000000000A0 /* ShopOrders.swift */; };
 		FA90000000000000000000A4 /* ShopOrdersScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA90000000000000000000A3 /* ShopOrdersScreens.swift */; };
 		FAE0000000000000000000AE /* ShopMessagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0000000000000000000AD /* ShopMessagesTests.swift */; };
+		FAF0000000000000000000A7 /* ShopReviewsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF0000000000000000000A6 /* ShopReviewsTests.swift */; };
 		FAE0000000000000000000AC /* ShopMessagesStackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0000000000000000000AB /* ShopMessagesStackTests.swift */; };
+		FAF0000000000000000000A9 /* ShopReviewsStackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF0000000000000000000A8 /* ShopReviewsStackTests.swift */; };
 		FAE0000000000000000000AA /* PersonalizationMessagesScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0000000000000000000A9 /* PersonalizationMessagesScreenTests.swift */; };
+		FAF0000000000000000000AB /* PersonalizationReviewsScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF0000000000000000000AA /* PersonalizationReviewsScreenTests.swift */; };
 		FAE0000000000000000000A8 /* PersonalizationMessageGroupScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0000000000000000000A7 /* PersonalizationMessageGroupScreenTests.swift */; };
+		FAF0000000000000000000AD /* PersonalizationNewReviewScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF0000000000000000000AC /* PersonalizationNewReviewScreenTests.swift */; };
 		FAE0000000000000000000A6 /* PersonalizationMessagesPublicApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0000000000000000000A5 /* PersonalizationMessagesPublicApiTests.swift */; };
+		FAF0000000000000000000AF /* PersonalizationReviewsPublicApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF0000000000000000000AE /* PersonalizationReviewsPublicApiTests.swift */; };
 		FAE0000000000000000000A4 /* ShopMessages.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0000000000000000000A2 /* ShopMessages.swift */; };
+		FAF0000000000000000000A2 /* ShopReviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF0000000000000000000A1 /* ShopReviews.swift */; };
 		FAE0000000000000000000A3 /* ShopMessages.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0000000000000000000A2 /* ShopMessages.swift */; };
+		FAF0000000000000000000A3 /* ShopReviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF0000000000000000000A1 /* ShopReviews.swift */; };
 		FAE0000000000000000000A1 /* ShopMessagesScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAE0000000000000000000A0 /* ShopMessagesScreens.swift */; };
+		FAF0000000000000000000A5 /* ShopReviewsScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF0000000000000000000A4 /* ShopReviewsScreens.swift */; };
 		FA90000000000000000000A6 /* PersonalizationOrdersScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA90000000000000000000A5 /* PersonalizationOrdersScreenTests.swift */; };
 		FA90000000000000000000A8 /* PersonalizationOrderScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA90000000000000000000A7 /* PersonalizationOrderScreenTests.swift */; };
 		FA90000000000000000000AA /* PersonalizationOrdersPublicApiTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA90000000000000000000A9 /* PersonalizationOrdersPublicApiTests.swift */; };
@@ -518,12 +526,19 @@
 		FA90000000000000000000A0 /* ShopOrders.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopOrders.swift; sourceTree = "<group>"; };
 		FA90000000000000000000A3 /* ShopOrdersScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopOrdersScreens.swift; sourceTree = "<group>"; };
 		FAE0000000000000000000AD /* ShopMessagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopMessagesTests.swift; sourceTree = "<group>"; };
+		FAF0000000000000000000A6 /* ShopReviewsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopReviewsTests.swift; sourceTree = "<group>"; };
 		FAE0000000000000000000AB /* ShopMessagesStackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopMessagesStackTests.swift; sourceTree = "<group>"; };
+		FAF0000000000000000000A8 /* ShopReviewsStackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopReviewsStackTests.swift; sourceTree = "<group>"; };
 		FAE0000000000000000000A9 /* PersonalizationMessagesScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationMessagesScreenTests.swift; sourceTree = "<group>"; };
+		FAF0000000000000000000AA /* PersonalizationReviewsScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationReviewsScreenTests.swift; sourceTree = "<group>"; };
 		FAE0000000000000000000A7 /* PersonalizationMessageGroupScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationMessageGroupScreenTests.swift; sourceTree = "<group>"; };
+		FAF0000000000000000000AC /* PersonalizationNewReviewScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationNewReviewScreenTests.swift; sourceTree = "<group>"; };
 		FAE0000000000000000000A5 /* PersonalizationMessagesPublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationMessagesPublicApiTests.swift; sourceTree = "<group>"; };
+		FAF0000000000000000000AE /* PersonalizationReviewsPublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationReviewsPublicApiTests.swift; sourceTree = "<group>"; };
 		FAE0000000000000000000A2 /* ShopMessages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopMessages.swift; sourceTree = "<group>"; };
+		FAF0000000000000000000A1 /* ShopReviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopReviews.swift; sourceTree = "<group>"; };
 		FAE0000000000000000000A0 /* ShopMessagesScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopMessagesScreens.swift; sourceTree = "<group>"; };
+		FAF0000000000000000000A4 /* ShopReviewsScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopReviewsScreens.swift; sourceTree = "<group>"; };
 		FA90000000000000000000A5 /* PersonalizationOrdersScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationOrdersScreenTests.swift; sourceTree = "<group>"; };
 		FA90000000000000000000A7 /* PersonalizationOrderScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationOrderScreenTests.swift; sourceTree = "<group>"; };
 		FA90000000000000000000A9 /* PersonalizationOrdersPublicApiTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalizationOrdersPublicApiTests.swift; sourceTree = "<group>"; };
@@ -692,7 +707,9 @@
 				CA2700000000000000000009 /* ShopCartStoreTests.swift */,
 				FA90000000000000000000AB /* ShopOrdersTests.swift */,
 				FAE0000000000000000000AD /* ShopMessagesTests.swift */,
+				FAF0000000000000000000A6 /* ShopReviewsTests.swift */,
 				FAE0000000000000000000AB /* ShopMessagesStackTests.swift */,
+				FAF0000000000000000000A8 /* ShopReviewsStackTests.swift */,
 				FAB0000000000000000000AD /* ShopAuthTests.swift */,
 				FAC0000000000000000000A4 /* ShopAuthBackendTests.swift */,
 				DE3061A70000000000000009 /* DemoLinksTests.swift */,
@@ -834,8 +851,11 @@
 				FA90000000000000000000A7 /* PersonalizationOrderScreenTests.swift */,
 				FA90000000000000000000A9 /* PersonalizationOrdersPublicApiTests.swift */,
 				FAE0000000000000000000A9 /* PersonalizationMessagesScreenTests.swift */,
+				FAF0000000000000000000AA /* PersonalizationReviewsScreenTests.swift */,
 				FAE0000000000000000000A7 /* PersonalizationMessageGroupScreenTests.swift */,
+				FAF0000000000000000000AC /* PersonalizationNewReviewScreenTests.swift */,
 				FAE0000000000000000000A5 /* PersonalizationMessagesPublicApiTests.swift */,
+				FAF0000000000000000000AE /* PersonalizationReviewsPublicApiTests.swift */,
 				FAB0000000000000000000A5 /* PersonalizationCodeFieldTests.swift */,
 				FAB0000000000000000000A7 /* PersonalizationLoginScreenTests.swift */,
 				FAB0000000000000000000A9 /* PersonalizationRegistrationScreenTests.swift */,
@@ -1009,7 +1029,9 @@
 				FA90000000000000000000A0 /* ShopOrders.swift */,
 				FA90000000000000000000A3 /* ShopOrdersScreens.swift */,
 				FAE0000000000000000000A2 /* ShopMessages.swift */,
+				FAF0000000000000000000A1 /* ShopReviews.swift */,
 				FAE0000000000000000000A0 /* ShopMessagesScreens.swift */,
+				FAF0000000000000000000A4 /* ShopReviewsScreens.swift */,
 				FAB0000000000000000000A0 /* ShopAuth.swift */,
 				FAB0000000000000000000A3 /* ShopAuthScreens.swift */,
 				FAC0000000000000000000A0 /* ShopAuthBackend.swift */,
@@ -1335,7 +1357,9 @@
 				FA90000000000000000000A1 /* ShopOrders.swift in Sources */,
 				FA90000000000000000000A4 /* ShopOrdersScreens.swift in Sources */,
 				FAE0000000000000000000A3 /* ShopMessages.swift in Sources */,
+				FAF0000000000000000000A3 /* ShopReviews.swift in Sources */,
 				FAE0000000000000000000A1 /* ShopMessagesScreens.swift in Sources */,
+				FAF0000000000000000000A5 /* ShopReviewsScreens.swift in Sources */,
 				FAB0000000000000000000A1 /* ShopAuth.swift in Sources */,
 				FAB0000000000000000000A4 /* ShopAuthScreens.swift in Sources */,
 				FAC0000000000000000000A1 /* ShopAuthBackend.swift in Sources */,
@@ -1498,11 +1522,17 @@
 				FA90000000000000000000A2 /* ShopOrders.swift in Sources */,
 				FA90000000000000000000AC /* ShopOrdersTests.swift in Sources */,
 				FAE0000000000000000000AE /* ShopMessagesTests.swift in Sources */,
+				FAF0000000000000000000A7 /* ShopReviewsTests.swift in Sources */,
 				FAE0000000000000000000AC /* ShopMessagesStackTests.swift in Sources */,
+				FAF0000000000000000000A9 /* ShopReviewsStackTests.swift in Sources */,
 				FAE0000000000000000000AA /* PersonalizationMessagesScreenTests.swift in Sources */,
+				FAF0000000000000000000AB /* PersonalizationReviewsScreenTests.swift in Sources */,
 				FAE0000000000000000000A8 /* PersonalizationMessageGroupScreenTests.swift in Sources */,
+				FAF0000000000000000000AD /* PersonalizationNewReviewScreenTests.swift in Sources */,
 				FAE0000000000000000000A6 /* PersonalizationMessagesPublicApiTests.swift in Sources */,
+				FAF0000000000000000000AF /* PersonalizationReviewsPublicApiTests.swift in Sources */,
 				FAE0000000000000000000A4 /* ShopMessages.swift in Sources */,
+				FAF0000000000000000000A2 /* ShopReviews.swift in Sources */,
 				FAB0000000000000000000A2 /* ShopAuth.swift in Sources */,
 				FAB0000000000000000000AE /* ShopAuthTests.swift in Sources */,
 				FAC0000000000000000000A2 /* ShopAuthBackend.swift in Sources */,

@@ -4,9 +4,9 @@ import REES46
 /// Account (the layout's PersonalAccount / Main): the kit's `PersonalizationAccountScreen` under the
 /// shop's header, opened by the header's account button. The menu has the account screens the kit
 /// has — "Orders" opens the kit's orders screen, "Favorites" the kit's favorites screen,
-/// "Subscriptions" the kit's subscriptions screen, and for a signed-in customer "Messages" the kit's
-/// messages screen, with the number of the unread on it, asked on every show. No reviews yet, and no
-/// loyalty card.
+/// "Subscriptions" the kit's subscriptions screen, and for a signed-in customer "Messages" and "Reviews" the
+/// kit's messages and reviews screens, with the number of the unread and of the products that wait for a
+/// review on them, asked on every show. No loyalty card.
 /// It reports itself to popups v3 as `account` on its own.
 ///
 /// Signed out, a "Log in" button stands over the menu instead of the profile card; it opens the kit's
@@ -22,7 +22,8 @@ final class ShopAccountViewController: UIViewController {
     private let screen = PersonalizationAccountScreen(shopId: AppEnvironments.shopId)
     private let loginButton = PersonalizationButton(text: "Log in", size: .lg, view: .primary)
     private let loginRow = UIView()
-    private let badge = ShopMessagesBadge()
+    private let messagesBadge = ShopAccountBadge()
+    private let reviewsBadge = ShopAccountBadge()
     private var observer: NSObjectProtocol?
 
     deinit {
@@ -65,7 +66,7 @@ final class ShopAccountViewController: UIViewController {
             guard let self else { return }
             applySignIn()
             // Under another screen the badge waits for the next show; signed out, it goes at once.
-            if viewIfLoaded?.window != nil || ShopSignIn.shared.customer == nil { askBadge() }
+            if viewIfLoaded?.window != nil || ShopSignIn.shared.customer == nil { askBadges() }
         }
         applySignIn()
     }
@@ -73,7 +74,7 @@ final class ShopAccountViewController: UIViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         applySignIn()
-        askBadge()
+        askBadges()
     }
 
     /// The card and "Log out" for a signed-in customer, "Log in" for none.
@@ -85,14 +86,19 @@ final class ShopAccountViewController: UIViewController {
             to: screen,
             onEdit: { [weak self] in self?.openShopProfile() },
             onMessages: { [weak self] in self?.openShopMessages() },
+            onReviews: { [weak self] in self?.openShopReviews() },
             onLogout: { ShopSignIn.shared.signOut() }
         )
     }
 
-    /// One question on every show: the request is heavy for the server.
-    private func askBadge() {
-        badge.refresh(for: ShopSignIn.shared.customer, count: { try await ShopInbox.of($0).unreadCount() }, show: { [weak self] unread in
+    /// One question of each on every show: the requests are heavy for the server.
+    private func askBadges() {
+        let customer = ShopSignIn.shared.customer
+        messagesBadge.refresh(for: customer, count: { try await ShopInbox.of($0).unreadCount() }, show: { [weak self] unread in
             self?.screen.messagesBadge = unread
+        })
+        reviewsBadge.refresh(for: customer, count: { try await Shop.reviews(of: $0).waitingCount() }, show: { [weak self] waiting in
+            self?.screen.reviewsBadge = waiting
         })
     }
 

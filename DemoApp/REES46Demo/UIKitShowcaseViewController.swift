@@ -487,7 +487,8 @@ enum Exhibits {
         ]
         // The data-bound recommender block of the demo shop goes right after its static exhibits;
         // the account's orders screens follow its main screen, then the login and the registration.
-        return products + RecommenderExhibits.all() + KitCardExhibits.all() + others + KitOrderExhibits.all() + KitMessageExhibits.all() + KitAuthExhibits.all()
+        return products + RecommenderExhibits.all() + KitCardExhibits.all() + others + KitOrderExhibits.all() + KitMessageExhibits.all()
+            + KitReviewExhibits.all() + KitAuthExhibits.all()
     }
 
     /// The loyalty card as a host fills it: the SDK's loyalty status carries no balance, stamps

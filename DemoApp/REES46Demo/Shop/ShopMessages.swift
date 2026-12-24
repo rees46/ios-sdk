@@ -50,7 +50,7 @@ protocol ShopMessagesSource {
     func opened(_ messages: [ShopMessage])
 }
 
-/// An error of the messages. No text of the server and no address: the address has the secret and the phone.
+/// An error of the messages and of the reviews. No text of the server and no address: the address has the secret and the phone.
 enum ShopMessagesError: Error, Equatable {
     case http(Int)
     case network(Int)
@@ -310,7 +310,7 @@ final class ShopMessagesServer: ShopMessagesSource {
     }
 
     /// The session's own error names the address, and the address has the secret: only its number goes on.
-    private static func data(of request: URLRequest, in session: URLSession) async throws -> (Data, Int) {
+    static func data(of request: URLRequest, in session: URLSession) async throws -> (Data, Int) {
         do {
             let (data, response) = try await session.data(for: request)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
@@ -475,6 +475,16 @@ enum ShopMessageDates {
 
 // MARK: - What was read
 
+/// The customer of a shop in the keys of the device's records: a hash, never the phone.
+enum ShopCustomerHash {
+
+    static func of(_ phone: String, shop: String) -> String {
+        // One number in any look is one customer.
+        let digits = ShopPhone.format(phone).filter { $0.isASCII && $0.isNumber }
+        return SHA256.hash(data: Data("\(shop)|\(digits)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// The ids of the messages the customer has read, on the device: whether `track/opened` changes the
 /// server's own answer was never checked, and the stub has no server. By the shop and the customer; the key
 /// has their hash, never the phone. The newest `limit` ids stay.
@@ -490,10 +500,7 @@ final class ShopReadMessages {
 
     /// Without `defaults` — for this object's life only.
     init(shop: String, phone: String, defaults: UserDefaults? = .standard) {
-        // One number in any look is one customer.
-        let digits = ShopPhone.format(phone).filter { $0.isASCII && $0.isNumber }
-        let hash = SHA256.hash(data: Data("\(shop)|\(digits)".utf8)).map { String(format: "%02x", $0) }.joined()
-        key = Self.prefix + hash
+        key = Self.prefix + ShopCustomerHash.of(phone, shop: shop)
         self.defaults = defaults
         ids = (defaults?.array(forKey: key) as? [String]) ?? []
         known = Set(ids)
@@ -652,10 +659,11 @@ final class ShopInbox {
     }
 }
 
-/// The account's badge: the sum of the unread, asked on every show of the account. Only the last question
-/// counts, the one before it is cancelled; a failed one leaves the badge as it is, another customer or none starts without one.
+/// A badge of the account — the sum of the unread messages, the products that wait for a review — asked on
+/// every show of the account. Only the last question counts, the one before it is cancelled; a failed one
+/// leaves the badge as it is, another customer or none starts without one.
 @MainActor
-final class ShopMessagesBadge {
+final class ShopAccountBadge {
 
     private var owner: String?
     private var question = 0

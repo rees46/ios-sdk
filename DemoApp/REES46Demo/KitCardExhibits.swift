@@ -469,6 +469,57 @@ enum KitMessageExhibits {
     }
 }
 
+/// The account's reviews screens with the demo shop's stub (`ShopReviewsStub`): the list — twelve reviews in two
+/// pages, three products wait — and the form for them, with the photos the shop's own form does not have: the
+/// stub of a picker gives the bundled pictures. What is sent here is forgotten with the page. They report no
+/// screen to popups v3.
+enum KitReviewExhibits {
+
+    static func all() -> [ShowcaseViewController.Exhibit] {
+        [
+            ("Reviews — the waiting products, twelve reviews in two pages, the statuses", { Exhibits.fullWidth(reviewsScreen()) }),
+            ("New review — three products, the photos from a stub of a picker", { Exhibits.fullWidth(newReviewScreen()) })
+        ]
+    }
+
+    private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }
+
+    @MainActor
+    private static func reviews() -> ShopReviews {
+        ShopReviews(source: ShopReviewsStub(kept: ShopKeptReviews(owner: "showcase", defaults: nil)), owner: "showcase", sent: ShopSentReviews())
+    }
+
+    @MainActor
+    private static func reviewsScreen() -> PersonalizationReviewsScreen {
+        let screen = PersonalizationReviewsScreen()
+        let reviews = reviews()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
+        screen.onBack = { toast("Back") }
+        screen.onWaitingClick = { toast(PersonalizationReviewsScreen.defaultWaitingText) }
+        screen.onProductClick = { review in toast(review.name) }
+        screen.loader = { page in try await reviews.page(page) }
+        return screen
+    }
+
+    @MainActor
+    private static func newReviewScreen() -> PersonalizationNewReviewScreen {
+        let screen = PersonalizationNewReviewScreen()
+        let reviews = reviews()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
+        // The three that wait are the first ones.
+        screen.items = Array(reviews.waiting.prefix(3))
+        screen.onAddPhotos = { left in Array(KitCardExhibits.photos(5).prefix(min(2, left))) }
+        screen.onBack = { toast("Back") }
+        screen.submit = { item, form in await reviews.submit(item, form) }
+        screen.onFinished = { toast(PersonalizationNewReviewScreen.defaultFinishedText) }
+        return screen
+    }
+}
+
 /// The login and the registration of the kit with the demo shop's stub of codes: no SMS goes out, any
 /// code but 000000 signs in; the note under the steps says so. The ends of the flows show a toast. Then
 /// the personal info with the layout's customer: the phone verified, the e-mail not, "Confirm e-mail" with

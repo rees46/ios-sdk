@@ -8,7 +8,7 @@ import REES46
 /// `ShopOrders`: the orders the demo's cart placed on this device (the shop's own history needs a
 /// secret key the demo does not have). It reports itself to popups v3 as `orders` on its own. The host
 /// only routes: an order opens its details, a product its page, "Place an order" goes back to Home.
-/// No "Rate products" on the cards: the reviews come later.
+/// No "Rate products" on the cards: the reviews are the account's "Reviews".
 final class ShopOrdersViewController: UIViewController {
 
     private let screen = PersonalizationOrdersScreen(shopId: AppEnvironments.shopId)
