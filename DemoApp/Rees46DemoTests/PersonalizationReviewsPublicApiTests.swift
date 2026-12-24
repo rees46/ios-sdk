@@ -63,6 +63,7 @@ final class PersonalizationReviewsPublicApiTests: XCTestCase {
         list.imageLoader = { _, _ in }
         list.photoLabel = { "\($0)/\($1)" }
         list.isScrollEnabled = false
+        list.reload()
         list.emptyText = ""
         XCTAssertEqual(list.emptyText, PersonalizationReviewsScreen.defaultEmptyText, "a blank text is the default")
 

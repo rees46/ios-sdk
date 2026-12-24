@@ -149,4 +149,9 @@ enum ReviewScreenParts {
         viewer.modalPresentationStyle = .overFullScreen
         host.personalizationTopmost.present(viewer, animated: true)
     }
+
+    /// Просмотр уходит вместе со своим экраном или товаром — сразу, без анимации.
+    static func dismiss(_ viewer: PersonalizationReviewPhotoViewer?) {
+        viewer?.presentingViewController?.dismiss(animated: false)
+    }
 }

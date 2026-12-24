@@ -419,24 +419,108 @@ final class PersonalizationNewReviewScreenTests: XCTestCase {
         XCTAssertEqual(finished, 1)
     }
 
-    func testAnAnswerOfAnotherInstanceTouchesNoOtherProduct() {
+    func testAnotherInstanceStartsTheFormAnewAndTheLateAnswerIsNothing() {
+        open()
+        rate(4)
+        send()
+        answer(.ok)
+        XCTAssertEqual(screen.items.map(\.id), ["b", "c"])
+        rate(3)
+        write("Light", in: screen.advantagesField)
+        send()
+        toasts = []
+        submitted = []
+        screen.attach(FakeSDK(shopId: "new-review-other"))
+        let anew = {
+            XCTAssertFalse(self.screen.isSubmitting)
+            XCTAssertFalse(self.screen.send.isLoading)
+            XCTAssertEqual(self.screen.items.map(\.id), ["a", "b", "c"], "the host's list, the sent one too")
+            XCTAssertEqual(self.screen.currentItem?.id, "a")
+            XCTAssertTrue(self.screen.drafts.isEmpty)
+            XCTAssertEqual(self.screen.stars.filledStars, 0)
+            XCTAssertEqual(self.screen.advantagesField.text, "")
+        }
+        anew()
+        answer(.ok)
+        anew()
+        XCTAssertTrue(toasts.isEmpty)
+        XCTAssertTrue(submitted.isEmpty)
+
+        // The same instance once more is not another customer.
+        rate(2)
+        screen.sdk.map(screen.attach)
+        XCTAssertEqual(screen.stars.filledStars, 2)
+    }
+
+    func testTheLateAnswerOfAnotherInstanceDoesNotEndTheSendingOfTheNewOne() {
         open()
         rate(4)
         send()
         screen.attach(FakeSDK(shopId: "new-review-other"))
-        XCTAssertFalse(screen.isSubmitting, "the form is free")
-        screen.nextButton.sendActions(for: .touchUpInside)
         rate(2)
         send()
         answer(.ok)
-        XCTAssertTrue(toasts.isEmpty)
-        XCTAssertTrue(submitted.isEmpty)
         XCTAssertTrue(screen.isSubmitting, "the second one still goes")
-        XCTAssertEqual(screen.currentItem?.id, "b")
+        XCTAssertTrue(toasts.isEmpty)
         answer(.error("No"))
         XCTAssertEqual(toasts, ["No"])
-        XCTAssertEqual(screen.items.map(\.id), ["b", "c"], "the sent product is not here")
-        XCTAssertEqual(screen.stars.filledStars, 2)
+        XCTAssertEqual(screen.items.count, 3)
+    }
+
+    func testAnotherInstanceDuringTheLastReviewDoesNotFinishTheForm() {
+        screen.items = items("a")
+        open()
+        rate(4)
+        send()
+        screen.attach(FakeSDK(shopId: "new-review-other"))
+        answer(.ok)
+        XCTAssertEqual(screen.currentItem?.id, "a")
+        XCTAssertTrue(shows(screen.form))
+        XCTAssertFalse(shows(screen.finishedState))
+        XCTAssertEqual(finished, 0)
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        pause()
+        XCTAssertEqual(finished, 0)
+    }
+
+    func testAnotherInstanceAfterTheLastReviewBringsTheHostsList() {
+        screen.items = items("a")
+        open()
+        rate(4)
+        send()
+        screen.removeFromSuperview()
+        answer(.ok)
+        XCTAssertTrue(screen.items.isEmpty)
+        // Sent, but `onFinished` still waits for a show: it is not of this customer.
+        screen.attach(FakeSDK(shopId: "new-review-other"))
+        window.addSubview(screen)
+        pause()
+        XCTAssertEqual(screen.currentItem?.id, "a")
+        XCTAssertTrue(shows(screen.form))
+        XCTAssertEqual(finished, 0)
+    }
+
+    func testAnotherShopStartsTheFormAnewToo() {
+        addsPhotos()
+        open()
+        rate(4)
+        screen.photos.onAdd?()
+        XCTAssertTrue(spin(until: { !self.picking.isEmpty }))
+        screen.shopId = "new-review-other"
+        XCTAssertFalse(screen.isPickingPhotos)
+        XCTAssertEqual(screen.stars.filledStars, 0)
+        picking.removeFirst().resume(returning: photos(0..<1))
+        pause()
+        XCTAssertTrue(screen.photos.photos.isEmpty, "picked by the former customer")
+        rate(3)
+        screen.shopId = "new-review-other"
+        XCTAssertEqual(screen.stars.filledStars, 3, "the same shop")
+        send()
+        screen.shopId = nil
+        answer(.ok)
+        XCTAssertTrue(toasts.isEmpty)
+        XCTAssertEqual(screen.items.count, 3)
     }
 
     func testTheScreenIsFreedWhileItSends() {
@@ -490,6 +574,109 @@ final class PersonalizationNewReviewScreenTests: XCTestCase {
         XCTAssertTrue(screen.photos.photos.isEmpty)
         screen.previousButton.sendActions(for: .touchUpInside)
         XCTAssertEqual(screen.photos.photos, photos(0..<1))
+    }
+
+    func testTheReviewWaitsForThePhotosOnTheirWay() {
+        addsPhotos()
+        open()
+        rate(4)
+        screen.photos.onAdd?()
+        XCTAssertTrue(spin(until: { !self.picking.isEmpty }))
+        XCTAssertFalse(screen.send.button.isEnabled)
+        XCTAssertFalse(screen.send.isLoading, "off, not loading")
+        screen.nextButton.sendActions(for: .touchUpInside)
+        rate(5)
+        XCTAssertFalse(screen.send.button.isEnabled, "of another product too")
+        screen.previousButton.sendActions(for: .touchUpInside)
+        screen.send.button.sendActions(for: .touchUpInside)
+        pause()
+        XCTAssertTrue(sent.isEmpty)
+        picking.removeFirst().resume(returning: photos(0..<2))
+        pause()
+        XCTAssertTrue(screen.send.button.isEnabled)
+        send()
+        XCTAssertEqual(sent[0].form.photos, photos(0..<2))
+    }
+
+    func testAFailedPickerIsAnEmptyOne() {
+        open()
+        rate(4)
+        var asked = 0
+        screen.onAddPhotos = { @MainActor _ in
+            asked += 1
+            throw Failed()
+        }
+        screen.photos.onAdd?()
+        XCTAssertFalse(screen.send.button.isEnabled)
+        XCTAssertTrue(spin(until: { !self.screen.isPickingPhotos }))
+        XCTAssertTrue(screen.send.button.isEnabled)
+        XCTAssertTrue(screen.photos.photos.isEmpty)
+        XCTAssertTrue(toasts.isEmpty)
+        screen.photos.onAdd?()
+        XCTAssertTrue(spin(until: { asked == 2 }), "it may be asked again")
+    }
+
+    func testThePhotosOfAVanishedProductAreDropped() {
+        addsPhotos()
+        open()
+        screen.photos.onAdd?()
+        XCTAssertTrue(spin(until: { !self.picking.isEmpty }))
+        screen.items = items("b", "c")
+        rate(4)
+        picking.removeFirst().resume(returning: photos(0..<2))
+        pause()
+        XCTAssertNil(screen.drafts["a"])
+        XCTAssertTrue(screen.photos.photos.isEmpty)
+        XCTAssertTrue(screen.send.button.isEnabled)
+        // The handler is taken away: nothing holds the button.
+        screen.photos.onAdd?()
+        XCTAssertTrue(spin(until: { !self.picking.isEmpty }))
+        screen.onAddPhotos = nil
+        XCTAssertTrue(screen.send.button.isEnabled)
+    }
+
+    /// The list of the recommendation and a photo over the form, really presented.
+    private func openOverlays() -> UIViewController {
+        openKeyed()
+        let root = window.rootViewController!
+        screen.presentViewer = { viewer in
+            // As the kit does: the screen stays in the window under it.
+            viewer.modalPresentationStyle = .overFullScreen
+            root.present(viewer, animated: false)
+        }
+        rate(4)
+        addsPhotos()
+        pick(0..<2)
+        return root
+    }
+
+    func testTheListAndThePhotosCloseWithTheirProductAndTheScreen() {
+        let root = openOverlays()
+        let cases: [(String, () -> Void)] = [
+            ("the sending", { self.send(); self.answer(.error(nil)) }),
+            ("another product", { self.screen.nextButton.sendActions(for: .touchUpInside); self.screen.previousButton.sendActions(for: .touchUpInside) }),
+            ("a new list", { self.screen.items = self.items(self.screen.currentItem?.id == "x" ? "y" : "x", "z") }),
+            ("another screen", { self.screen.removeFromSuperview(); root.view.addSubview(self.screen) }),
+            ("another instance", { self.screen.attach(FakeSDK(shopId: "new-review-other")) })
+        ]
+        for (name, leave) in cases {
+            if screen.draft.photos.isEmpty { rate(4); pick(0..<1) }
+            screen.recommendField.onSelectTap?()
+            XCTAssertTrue(screen.dropdown.isShown, name)
+            leave()
+            XCTAssertFalse(screen.dropdown.isShown, name)
+            if screen.draft.photos.isEmpty { rate(4); pick(0..<1) }
+            if screen.stars.filledStars == 0 { rate(4) }
+            screen.photos.onPhotoTap?(0)
+            XCTAssertTrue(spin(until: { root.presentedViewController is PersonalizationReviewPhotoViewer }), name)
+            pause()
+            XCTAssertNotNil(root.presentedViewController, "\(name): it is open till then")
+            leave()
+            XCTAssertTrue(spin(until: { root.presentedViewController == nil }), name)
+            pause()
+            XCTAssertNil(root.presentedViewController, "\(name): it does not open again")
+            XCTAssertFalse(screen.dropdown.isShown, name)
+        }
     }
 
     func testAPhotoIsRemovedOnItsTileAndInTheViewer() {

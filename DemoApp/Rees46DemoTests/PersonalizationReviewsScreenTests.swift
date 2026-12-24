@@ -384,6 +384,68 @@ final class PersonalizationReviewsScreenTests: XCTestCase {
         XCTAssertEqual(asked, [1])
     }
 
+    func testThePhotosCloseWithTheScreenAndWithTheirReview() {
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        screen.attach(FakeSDK(shopId: "reviews-screen-tests"))
+        root.view.addSubview(screen)
+        waitForALoad()
+        let list = PersonalizationReviewsPage(reviews: [review("a", photos: 2), review("b", photos: 1)])
+        answer(list)
+        screen.presentViewer = { viewer in
+            // As the kit does: the screen stays in the window under it.
+            viewer.modalPresentationStyle = .overFullScreen
+            root.present(viewer, animated: false)
+        }
+        func openPhotos() {
+            screen.reviewViews[0].onPhotoTap?(1)
+            XCTAssertTrue(spin(until: { root.presentedViewController is PersonalizationReviewPhotoViewer }))
+        }
+
+        openPhotos()
+        screen.reload()
+        waitForALoad()
+        answer(list)
+        XCTAssertNotNil(root.presentedViewController, "the review is still here")
+        screen.reload()
+        waitForALoad()
+        answer(page(["b"]))
+        XCTAssertTrue(spin(until: { root.presentedViewController == nil }), "the review is gone")
+
+        screen.reload()
+        waitForALoad()
+        answer(list)
+        openPhotos()
+        screen.removeFromSuperview()
+        XCTAssertTrue(spin(until: { root.presentedViewController == nil }))
+        root.view.addSubview(screen)
+        waitForALoad()
+        answer(list)
+        XCTAssertNil(root.presentedViewController, "it does not open again")
+    }
+
+    func testAReloadIsForAShownScreenAndKeepsTheList() {
+        screen.reload()
+        pause()
+        XCTAssertTrue(asked.isEmpty, "it loads on its show")
+        open()
+        answer(page(["a"], waiting: 2))
+        screen.reload()
+        waitForALoad()
+        XCTAssertEqual(asked, [1, 1])
+        XCTAssertEqual(ids, ["a"], "the list stays meanwhile")
+        XCTAssertTrue(shows(screen.listBox))
+        answer(page(["b", "a"], waiting: 1))
+        XCTAssertEqual(ids, ["b", "a"])
+        XCTAssertEqual(screen.waitingCount, 1)
+        screen.removeFromSuperview()
+        screen.reload()
+        pause()
+        XCTAssertEqual(asked.count, 2)
+    }
+
     func testAProductIsAButtonOnlyWithAHandler() {
         open()
         answer(page(["a", "b"]))

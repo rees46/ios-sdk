@@ -28,7 +28,8 @@ import UIKit
 /// Счётчик «Showed 10 from 55» — когда страница дала `total`.
 ///
 /// Фото отзыва открывает `PersonalizationReviewPhotoViewer` без удаления; экран под ним остаётся в окне,
-/// закрытый просмотр — не новый показ. Картинки — `imageLoader` хоста, без него встроенный загрузчик.
+/// закрытый просмотр — не новый показ. Ушёл экран из окна или отзыв из списка — просмотр закрывается.
+/// Картинки — `imageLoader` хоста, без него встроенный загрузчик.
 ///
 /// Попапы v3: на каждый показ экран сообщает `sdk.popups.screenOpened(screenName)`; `nil` — не
 /// сообщает. Инстанс SDK экрану нужен только для этого: `shopId` или единственный зарегистрированный,
@@ -271,6 +272,9 @@ public final class PersonalizationReviewsScreen: UIView {
     /// Отзывы, что пришли страницей 1: по ним видно, изменился ли список к новому показу.
     private var firstPage: [PersonalizationReviewRecord] = []
     private var nextPage = 2
+    private weak var viewer: PersonalizationReviewPhotoViewer?
+    /// Чьи фото в просмотре.
+    private var viewedReview: String?
     private var shownReviews: [PersonalizationReviewRecord] = []
     private var shownVersion = 0
     private var viewsVersion = 0
@@ -499,10 +503,24 @@ public final class PersonalizationReviewsScreen: UIView {
         let hostLoader = imageLoader
         viewer.imageLoader = { imageView, url in OrderScreenParts.loadImage(imageView, url: url, with: hostLoader) }
         if let photoLabel { viewer.pageLabel = photoLabel }
+        self.viewer = viewer
+        viewedReview = review.id
         presentViewer(viewer)
     }
 
+    private func closeViewer() {
+        ReviewScreenParts.dismiss(viewer)
+        viewer = nil
+        viewedReview = nil
+    }
+
     // MARK: - Загрузка
+
+    /// Страница 1 заново, как при повторном показе: у хоста изменились отзывы или число ждущих. Экран не
+    /// показан — ничего: он загрузит сам при показе.
+    public func reload() {
+        if reporter.isShowing { load() }
+    }
 
     /// Страница 1: без списка — лоадер, со списком — список остаётся. Ответ прошлой загрузки, пришедший
     /// после начала новой, не нужен.
@@ -561,6 +579,7 @@ public final class PersonalizationReviewsScreen: UIView {
         reviews = page
         hasMore = more && !page.isEmpty
         nextPage = 2
+        if let viewedReview, !page.contains(where: { $0.id == viewedReview }) { closeViewer() }
     }
 
     @objc private func loadMoreTapped() {
@@ -611,7 +630,10 @@ public final class PersonalizationReviewsScreen: UIView {
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window != nil else { return reporter.left() }
+        guard window != nil else {
+            closeViewer()
+            return reporter.left()
+        }
         reporter.entered { [weak self] in self?.load() }
     }
 }

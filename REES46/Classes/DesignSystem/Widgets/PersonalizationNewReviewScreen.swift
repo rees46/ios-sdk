@@ -24,11 +24,18 @@ import UIKit
 /// - `error` и исключение — тост с сообщением хоста или `errorText`, введённое остаётся.
 ///
 /// Ответ, пришедший, когда экран не показан, отправленный товар из формы убирает молча: без тоста и
-/// `onSubmitted`; `onFinished` ждёт показа. До ответа форма выключена и после возврата на экран. Другой
-/// инстанс через `attach(_:)` её включает сразу, а ответ прежней отправки только убирает её товар.
+/// `onSubmitted`; `onFinished` ждёт показа. До ответа форма выключена и после возврата на экран.
+///
+/// Другой инстанс через `attach(_:)` и другой `shopId` — другой покупатель: форма начинается заново с
+/// последним списком `items` хоста, введённого и отправленного прежде нет, а ответ прежней отправки или
+/// выбора фото ничего не меняет и не показывает.
 ///
 /// Фото: блока нет, пока хост не задал `onAddPhotos` — выбор снимков и доступ к ним за хостом, кит
-/// разрешений не просит. Плитка открывает `PersonalizationReviewPhotoViewer` с удалением.
+/// разрешений не просит. Пока выбор идёт, «Send review» неактивна: отзыв не уйдёт без них. Плитка
+/// открывает `PersonalizationReviewPhotoViewer` с удалением.
+///
+/// Список рекомендации и просмотр фото закрываются с уходом экрана из окна, сменой товара и началом
+/// отправки.
 ///
 /// Клавиатура не закрывает активное поле и кнопку отправки, если они помещаются вместе; закрывается
 /// прокруткой и касанием мимо полей.
@@ -74,9 +81,12 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
     /// Товаров не осталось: иконка `star` и текст.
     public let finishedState = PersonalizationState(icon: PersonalizationIcons.star)
 
-    /// Магазин; `nil` — единственный зарегистрированный. Менять до показа.
+    /// Магазин; `nil` — единственный зарегистрированный. Менять до показа: другой начинает форму заново.
     public var shopId: String? {
-        didSet { reporter.shopId = shopId }
+        didSet {
+            reporter.shopId = shopId
+            if shopId != oldValue { restart() }
+        }
     }
 
     /// Инстанс SDK — явный или найденный по `shopId`; нужен только для кода экрана.
@@ -98,6 +108,7 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
         get { pendingItems ?? shownItems }
         set {
             let list = ReviewScreenParts.unique(newValue, by: \.id)
+            givenItems = list
             if isSubmitting { pendingItems = list } else { apply(list) }
         }
     }
@@ -117,9 +128,13 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
     }
 
     /// Выбор фото: сколько ещё можно добавить → выбранные; пустой список — покупатель передумал, лишние
-    /// отбрасываются. Пока выбор идёт, второй раз не зовётся. `nil` — без блока фото, в форме их нет.
-    public var onAddPhotos: ((Int) async -> [PersonalizationImageSource])? {
-        didSet { if (oldValue == nil) != (onAddPhotos == nil) { renderPhotos() } }
+    /// отбрасываются, исключение — как пустой список. Пока выбор идёт, второй раз не зовётся, а отправка
+    /// неактивна. `nil` — без блока фото, в форме их нет.
+    public var onAddPhotos: ((Int) async throws -> [PersonalizationImageSource])? {
+        didSet {
+            if onAddPhotos == nil { dropPicking() }
+            if (oldValue == nil) != (onAddPhotos == nil) { renderPhotos() }
+        }
     }
 
     /// Сколько фото можно приложить.
@@ -310,13 +325,18 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
 
     private var shownItems: [PersonalizationReviewItem] = []
     private var pendingItems: [PersonalizationReviewItem]?
+    /// Последний список хоста, с отправленными: с него форма начинается заново.
+    private var givenItems: [PersonalizationReviewItem] = []
     private var currentId: String?
     private var shownProduct: PersonalizationReviewItem?
     private var wasShown = false
-    private var isPickingPhotos = false
+    private(set) var isPickingPhotos = false
+    /// Номер выбора фото: ответ прежнего покупателя не нужен.
+    private var pickSeq = 0
+    private weak var viewer: PersonalizationReviewPhotoViewer?
     /// Отзыв отправлен и мог быть последним: `onFinished` — когда экран показан.
     private var finishDue = false
-    /// Номер отправки: ответ прежней после смены инстанса форму не трогает.
+    /// Номер отправки: ответ прежнего покупателя не нужен.
     private var submitSeq = 0
     private var scrollObservation: NSKeyValueObservation?
 
@@ -478,7 +498,7 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
             field.isEnabled = !isSubmitting
         }
         send.isLoading = isSubmitting
-        send.isActive = submit != nil && draft.rating > 0
+        send.isActive = submit != nil && draft.rating > 0 && !isPickingPhotos
 
         let index = shownItems.firstIndex { $0.id == item.id } ?? 0
         previousButton.isHidden = index == 0
@@ -558,21 +578,38 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
         guard let onAddPhotos, let id = currentId, !isPickingPhotos, !isSubmitting, left > 0 else { return }
         endEditing(true)
         isPickingPhotos = true
+        pickSeq += 1
+        let seq = pickSeq
+        render()
         _Concurrency.Task { @MainActor [weak self] in
-            let picked = await onAddPhotos(left)
-            self?.photosPicked(picked, for: id)
+            var picked: [PersonalizationImageSource] = []
+            do {
+                picked = try await onAddPhotos(left)
+            } catch {
+                self?.log("the host's photo picker failed (\(OrderScreenParts.logKind(of: error)))")
+            }
+            self?.photosPicked(picked, for: id, seq: seq)
         }
     }
 
     /// Фото — тому товару, для которого их выбирали, даже если на экране уже другой.
-    private func photosPicked(_ picked: [PersonalizationImageSource], for id: String) {
+    private func photosPicked(_ picked: [PersonalizationImageSource], for id: String, seq: Int) {
+        guard seq == pickSeq else { return }
         isPickingPhotos = false
+        render()
         guard !picked.isEmpty, shownItems.contains(where: { $0.id == id }) else { return }
         var draft = drafts[id] ?? Draft()
         draft.photos += picked.prefix(max(0, maxPhotos - draft.photos.count))
         drafts[id] = draft
-        // Отзыв уже отправляется без них: плитки — после ответа.
-        if id == currentId, !isSubmitting { renderPhotos() }
+        if id == currentId { renderPhotos() }
+    }
+
+    /// Выбранное больше не нужно: ответ хоста, что ещё в пути, отбрасывается.
+    private func dropPicking() {
+        guard isPickingPhotos else { return }
+        pickSeq += 1
+        isPickingPhotos = false
+        render()
     }
 
     private func removePhoto(at index: Int) {
@@ -596,7 +633,15 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
             self.removePhoto(at: index)
             viewer?.photos = self.draft.photos
         }
+        self.viewer = viewer
         presentViewer(viewer)
+    }
+
+    /// Список рекомендации и просмотр фото — только над своим товаром на показанном экране.
+    private func closeOverlays() {
+        dropdown.dismiss()
+        ReviewScreenParts.dismiss(viewer)
+        viewer = nil
     }
 
     // MARK: - Товары
@@ -623,7 +668,7 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
     /// Товар на экран, с начала прокрутки.
     private func show(itemId: String?) {
         guard itemId != currentId else { return }
-        dropdown.dismiss()
+        closeOverlays()
         endEditing(true)
         currentId = itemId
         render()
@@ -656,11 +701,11 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
     }
 
     private func send(_ item: PersonalizationReviewItem?) {
-        guard !isSubmitting, let submit, let item, draft.rating > 0 else { return }
+        guard !isSubmitting, !isPickingPhotos, let submit, let item, draft.rating > 0 else { return }
         let form = enteredForm
         // Сначала выключить: что клавиатура впишет, уходя с поля, — не берётся.
         isSubmitting = true
-        dropdown.dismiss()
+        closeOverlays()
         endEditing(true)
         render()
         submitSeq += 1
@@ -682,6 +727,8 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
         form: PersonalizationReviewForm,
         seq: Int
     ) {
+        // Отправка прежнего покупателя: новой форме её ответ ни о чём.
+        guard seq == submitSeq else { return }
         var isSent = false
         var message: String?
         switch result {
@@ -691,15 +738,6 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
             message = text
         case .failure(let error):
             log("the host's submit failed (\(OrderScreenParts.logKind(of: error)))")
-        }
-        guard seq == submitSeq else {
-            // Отправка прежнего инстанса: отзыв принят — товара в форме нет, прочего она не касается.
-            if isSent {
-                finishDue = true
-                items = items.filter { $0.id != item.id }
-                finishIfDone()
-            }
-            return
         }
         isSubmitting = false
         if isSent { finishDue = true }
@@ -752,21 +790,34 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
 
     // MARK: - Инстанс и показ
 
-    /// Явный инстанс вместо резолва по `shopId` — только для кода экрана. Другой инстанс — другой
-    /// покупатель: ответ отправки, что ещё в пути, форму не держит и на ней ничего не покажет.
+    /// Явный инстанс вместо резолва по `shopId` — только для кода экрана. Другой инстанс вместо прежнего —
+    /// другой покупатель: форма начинается заново.
     public func attach(_ sdk: PersonalizationSDK) {
-        if let current = reporter.sdk, (current as AnyObject) !== (sdk as AnyObject), isSubmitting {
-            submitSeq += 1
-            isSubmitting = false
-            applyPending(without: nil)
-        }
+        if let current = reporter.sdk, (current as AnyObject) !== (sdk as AnyObject) { restart() }
         reporter.attach(sdk)
+    }
+
+    /// Форма другого покупателя: последний список хоста, ничего не введено и не отправлено.
+    private func restart() {
+        closeOverlays()
+        endEditing(true)
+        submitSeq += 1
+        pickSeq += 1
+        isSubmitting = false
+        isPickingPhotos = false
+        finishDue = false
+        drafts = [:]
+        pendingItems = nil
+        currentId = nil
+        apply(givenItems)
+        renderPhotos()
+        showStep()
     }
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else {
-            dropdown.dismiss()
+            closeOverlays()
             return reporter.left()
         }
         reporter.entered { [weak self] in
