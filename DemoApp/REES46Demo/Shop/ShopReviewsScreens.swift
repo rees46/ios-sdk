@@ -3,14 +3,24 @@ import REES46
 
 /// Reviews (the layout's PersonalAccount / Reviews / My reviews): the kit's `PersonalizationReviewsScreen`
 /// under the shop's header, opened from the account's "Reviews" — only for a signed-in customer. The reviews
-/// come from the demo's "shop backend" (`ShopReviews`) on every show; "Waiting for your reviews" opens the
-/// form, a product its page, "Start shopping" goes back to Home. It reports itself to popups v3 as `reviews`.
+/// come from the demo's "shop backend" (`ShopReviews`) on every show and after a sent review; "Waiting for your
+/// reviews" opens the form, a product its page, "Start shopping" goes back to Home. It reports itself to popups
+/// v3 as `reviews`.
 final class ShopReviewsViewController: ShopCustomerViewController {
 
     private let screen = PersonalizationReviewsScreen(shopId: AppEnvironments.shopId)
+    private var changes: NSObjectProtocol?
+
+    deinit {
+        changes.map(NotificationCenter.default.removeObserver)
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        // Sent from a form that is gone by then: the list on the screen is told, one under a screen loads on its show.
+        changes = NotificationCenter.default.addObserver(forName: ShopReviews.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.screen.reload()
+        }
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         // Only the kind: no server's text, no address.
         screen.onError = { error in print("[demo shop] the reviews: \(error)") }
@@ -25,6 +35,8 @@ final class ShopReviewsViewController: ShopCustomerViewController {
                 screen.onProductClick = { [weak self] review in reviews.productId(of: review.id).map { self?.openShopProduct($0) } }
             }
             screen.onWaitingClick = { [weak self] in
+                // The row is of the last load: everything may be reviewed since.
+                guard !reviews.waiting.isEmpty else { self?.screen.reload(); return }
                 self?.navigationController?.pushViewController(ShopNewReviewViewController(reviews: reviews, owner: owner), animated: true)
             }
         }
@@ -35,7 +47,8 @@ final class ShopReviewsViewController: ShopCustomerViewController {
 
 /// New review (the layout's PersonalAccount / Reviews / New review): the kit's `PersonalizationNewReviewScreen`
 /// with the products the list has counted. No photos: REES46's reviews take none. After the last review it
-/// closes, in `closeDelay`: the thanks are read first. It reports itself to popups v3 as `new_review`.
+/// closes, in `closeDelay`: the thanks are read first; shown with nothing left to review, it closes at once. It
+/// reports itself to popups v3 as `new_review`.
 final class ShopNewReviewViewController: ShopCustomerViewController {
 
     private static let closeDelay: TimeInterval = 1.5
@@ -54,7 +67,6 @@ final class ShopNewReviewViewController: ShopCustomerViewController {
         super.viewDidLoad()
         let reviews = self.reviews
         screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
-        screen.items = reviews.waiting
         screen.submit = { item, form in await reviews.submit(item, form) }
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
         screen.onFinished = { [weak self] in
@@ -63,12 +75,20 @@ final class ShopNewReviewViewController: ShopCustomerViewController {
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric, opensAccount: false)
         screen.shopPinScreen(to: view, under: header)
     }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        let waiting = reviews.waiting
+        screen.items = waiting
+        if waiting.isEmpty { shopLeaveStack() }
+    }
 }
 
 extension Shop {
 
-    /// How long a reviewed product may take: the list waits for the names, and the SDK may never come up.
-    private static let productTimeout: TimeInterval = 5
+    /// How long a reviewed product may take: the SDK may never come up. The list does not wait that long
+    /// (`ShopReviews.namesTimeout`), a later answer is for its next show.
+    private static let productTimeout: TimeInterval = 30
 
     /// The customer's reviews; a product that is not in the device's orders comes from the SDK
     /// (`getProductInfo`, as on the product's page).

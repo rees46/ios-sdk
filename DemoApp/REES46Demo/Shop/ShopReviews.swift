@@ -42,14 +42,25 @@ struct ShopReview: Equatable {
     var createdAt: Date?
 }
 
+extension ShopReview {
+
+    /// A review the customer has just sent, as the shop will show it. Without the photos: the shop's form has none.
+    init(sent form: PersonalizationReviewForm, of pair: ShopReviewPair, at date: Date) {
+        self.init(
+            id: "sent-\(pair.id)", pair: pair, rating: form.rating, recommended: form.recommended,
+            sections: ShopReviewText.sections(of: form), state: .moderation, createdAt: date
+        )
+    }
+}
+
 /// Where the reviews come from and go to.
 protocol ShopReviewsSource {
     /// All the reviews of the customer, newest first.
     func reviews() async throws -> [ShopReview]
     /// The bought products, newest first, reviewed or not.
     @MainActor func bought() -> [ShopReviewProduct]
-    /// The texts of reviewed products that are not among the bought ones; what is not found is left out.
-    func products(_ ids: [String]) async -> [String: ShopReviewProduct]
+    /// The texts of a reviewed product that is not among the bought ones; `nil` — not found.
+    func product(_ id: String) async -> ShopReviewProduct?
     /// An accepted review; one the server already has is accepted too.
     func send(_ product: ShopReviewProduct, _ form: PersonalizationReviewForm) async throws
 }
@@ -58,31 +69,42 @@ protocol ShopReviewsSource {
 
 /// The reviews of one customer as the kit's screens take them. It belongs to its customer: once another one
 /// or none is signed in (`isCurrent`), its answers are an error and reach no screen.
+///
+/// What was sent since the launch is known at once (`ShopReviewsMemory`): the first list and the first number
+/// after it come without the server, the next ones ask it and keep the sent reviews it does not have yet.
 @MainActor
 final class ShopReviews {
 
+    /// A review was sent: what is on the screen now — the list, the account's badge — asks again, wherever the
+    /// form is by then.
+    static let didChange = Notification.Name("ShopReviews.didChange")
+
     static let pageSize = 10
 
+    /// How long a page waits for the names of the products that are not in the orders.
+    static let namesTimeout: TimeInterval = 5
+
     private let source: ShopReviewsSource
-    private let sent: ShopSentReviews
+    private let memory: ShopReviewsMemory
+    private let namesTimeout: TimeInterval
     private let owner: String
     private let isCurrent: () -> Bool
     private let calendar: Calendar
     /// What page 1 came with: the server has no pages, the next ones are cut from it.
     private var loaded: [ShopReview] = []
-    /// The texts of the products that are not in the orders.
-    private var found: [String: ShopReviewProduct] = [:]
 
     init(
         source: ShopReviewsSource,
         owner: String,
-        sent: ShopSentReviews? = nil,
+        memory: ShopReviewsMemory? = nil,
+        namesTimeout: TimeInterval = ShopReviews.namesTimeout,
         isCurrent: @escaping () -> Bool = { true },
         timeZone: TimeZone = .current
     ) {
         self.source = source
         self.owner = owner
-        self.sent = sent ?? .shared
+        self.memory = memory ?? .shared
+        self.namesTimeout = namesTimeout
         self.isCurrent = isCurrent
         calendar = ShopMessageDates.calendar(timeZone)
     }
@@ -116,13 +138,13 @@ final class ShopReviews {
     }
 
     private var waitingProducts: [ShopReviewProduct] {
-        var known = Set(loaded.map(\.pair)).union(sent.pairs(of: owner))
+        var known = Set((loaded + memory[owner].sent).map(\.pair))
         // A product is once in an order.
         return source.bought().filter { known.insert($0.pair).inserted }
     }
 
     func page(_ page: Int) async throws -> PersonalizationReviewsPage {
-        if page == 1 { try await load() }
+        if page == 1 { try await load(\.listIsBehind) }
         let from = max(0, page - 1) * Self.pageSize
         let shown = Array(loaded.dropFirst(from).prefix(Self.pageSize))
         let all = loaded.count
@@ -139,7 +161,7 @@ final class ShopReviews {
 
     /// The number the account's badge shows.
     func waitingCount() async throws -> Int {
-        try await load()
+        try await load(\.badgeIsBehind)
         return waitingProducts.count
     }
 
@@ -152,26 +174,44 @@ final class ShopReviews {
             print("[demo shop] the review was not sent: \(error)")
             return .error(nil)
         }
-        sent.add(product.pair, of: owner)
+        memory[owner].add(form, of: product.pair)
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
         return .ok
     }
 
-    private func load() async throws {
+    /// The server's answer or, right after a sent review (`isBehind`), what is known already. The server's
+    /// failure is one of the screen only while nothing is known.
+    private func load(_ isBehind: WritableKeyPath<ShopReviewsMemory.Customer, Bool>) async throws {
         guard isCurrent() else { throw ShopMessagesError.signedOut }
-        let reviews = try await source.reviews()
-        guard isCurrent() else { throw ShopMessagesError.signedOut }
-        loaded = reviews
+        if !memory[owner][keyPath: isBehind] || memory[owner].known == nil {
+            let answer: Result<[ShopReview], Error>
+            do {
+                answer = .success(try await source.reviews())
+            } catch {
+                answer = .failure(error)
+            }
+            guard isCurrent() else { throw ShopMessagesError.signedOut }
+            switch answer {
+            case .success(let reviews):
+                memory[owner].known = reviews
+            case .failure(let error):
+                guard memory[owner].known != nil else { throw error }
+                print("[demo shop] the reviews are the known ones: \(error)")
+            }
+        }
+        memory[owner][keyPath: isBehind] = false
+        loaded = memory[owner].all
     }
 
     private func records(of reviews: [ShopReview]) async throws -> [PersonalizationReviewRecord] {
         let bought = source.bought()
         func known(_ review: ShopReview) -> ShopReviewProduct? {
-            bought.first { $0.pair == review.pair } ?? bought.first { $0.pair.product == review.pair.product } ?? found[review.pair.product]
+            bought.first { $0.pair == review.pair } ?? bought.first { $0.pair.product == review.pair.product }
+                ?? memory.names.found[review.pair.product]
         }
-        var asked = Set<String>()
-        let unknown = reviews.filter { known($0) == nil }.map(\.pair.product).filter { asked.insert($0).inserted }
+        let unknown = reviews.filter { known($0) == nil }.map(\.pair.product)
         if !unknown.isEmpty {
-            found.merge(await source.products(unknown)) { $1 }
+            await memory.names.find(unknown, within: namesTimeout, ask: source.product)
             guard isCurrent() else { throw ShopMessagesError.signedOut }
         }
         return reviews.map { record($0, known($0)) }
@@ -180,7 +220,7 @@ final class ShopReviews {
     private func record(_ review: ShopReview, _ product: ShopReviewProduct?) -> PersonalizationReviewRecord {
         PersonalizationReviewRecord(
             id: review.id,
-            // A product the shop no longer has: its id is all there is.
+            // A product the shop no longer has, or its name is still on the way: its id is all there is.
             name: product?.name ?? review.pair.product,
             brand: product?.brand,
             imageUrl: product?.imageUrl,
@@ -214,27 +254,114 @@ final class ShopReviews {
     }
 }
 
-/// The pairs whose reviews went out since the launch, by the customer: each screen has its own `ShopReviews`.
+/// What is known of the reviews since the launch, by the customer: each screen has its own `ShopReviews`.
 @MainActor
-final class ShopSentReviews {
+final class ShopReviewsMemory {
 
-    static let shared = ShopSentReviews()
+    struct Customer {
 
-    private var sent: [String: Set<ShopReviewPair>] = [:]
+        /// The last answer of the server; `nil` — none yet.
+        var known: [ShopReview]?
+        /// Sent since the launch, newest first, one of a pair.
+        private(set) var sent: [ShopReview] = []
+        /// A review was sent and the list, the account's badge have not shown it yet.
+        var listIsBehind = false
+        var badgeIsBehind = false
 
-    func add(_ pair: ShopReviewPair, of owner: String) {
-        sent[owner, default: []].insert(pair)
+        /// The sent ones the server does not have yet, then the server's.
+        var all: [ShopReview] {
+            let known = self.known ?? []
+            let pairs = Set(known.map(\.pair))
+            return sent.filter { !pairs.contains($0.pair) } + known
+        }
+
+        mutating func add(_ form: PersonalizationReviewForm, of pair: ShopReviewPair) {
+            sent.removeAll { $0.pair == pair }
+            sent.insert(ShopReview(sent: form, of: pair, at: Date()), at: 0)
+            listIsBehind = true
+            badgeIsBehind = true
+        }
     }
 
-    func pairs(of owner: String) -> Set<ShopReviewPair> {
-        sent[owner] ?? []
+    static let shared = ShopReviewsMemory()
+
+    let names = ShopReviewNames()
+    private var customers: [String: Customer] = [:]
+
+    subscript(owner: String) -> Customer {
+        get { customers[owner] ?? Customer() }
+        set { customers[owner] = newValue }
+    }
+}
+
+/// The products that are not in the orders, by the id. A page waits for them only so long; one found later is
+/// kept for the next show, one not found is asked again.
+@MainActor
+final class ShopReviewNames {
+
+    /// Products asked at once.
+    static let limit = 4
+
+    private struct Waiter {
+        var ids: Set<String>
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private(set) var found: [String: ShopReviewProduct] = [:]
+    private var queue: [(id: String, ask: (String) async -> ShopReviewProduct?)] = []
+    /// In the queue or on the way.
+    private var asked: Set<String> = []
+    private var running = 0
+    private var waiters: [Int: Waiter] = [:]
+    private var lastWaiter = 0
+
+    /// Comes back when every product has its answer or the time is over, whichever is first.
+    func find(_ ids: [String], within time: TimeInterval, ask: @escaping (String) async -> ShopReviewProduct?) async {
+        let unknown = ids.filter { found[$0] == nil }
+        guard !unknown.isEmpty else { return }
+        for id in unknown where asked.insert(id).inserted { queue.append((id, ask)) }
+        lastWaiter += 1
+        let waiter = lastWaiter
+        let deadline = _Concurrency.Task { @MainActor in
+            try? await _Concurrency.Task.sleep(nanoseconds: UInt64(time * 1_000_000_000))
+            self.release(waiter)
+        }
+        await withCheckedContinuation { continuation in
+            waiters[waiter] = Waiter(ids: Set(unknown), continuation: continuation)
+            startNext()
+        }
+        deadline.cancel()
+    }
+
+    private func startNext() {
+        while running < Self.limit, !queue.isEmpty {
+            let (id, ask) = queue.removeFirst()
+            running += 1
+            _Concurrency.Task { @MainActor in self.answered(id, await ask(id)) }
+        }
+    }
+
+    private func answered(_ id: String, _ product: ShopReviewProduct?) {
+        running -= 1
+        asked.remove(id)
+        if let product { found[id] = product }
+        for (key, waiter) in waiters {
+            waiters[key]?.ids.remove(id)
+            if waiter.ids.subtracting([id]).isEmpty { release(key) }
+        }
+        startNext()
+    }
+
+    private func release(_ waiter: Int) {
+        waiters.removeValue(forKey: waiter)?.continuation.resume()
     }
 }
 
 // MARK: - The one text of the API
 
 /// REES46 keeps one text of a review, the form has four parts: they go as labelled paragraphs with a blank
-/// line between them, the empty ones left out; a comment alone goes without a label.
+/// line between them, the empty ones left out; a comment alone goes without a label, unless it begins with
+/// one of the labels itself.
 enum ShopReviewText {
 
     private static let recommendation = "Recommendation"
@@ -248,7 +375,9 @@ enum ShopReviewText {
         let values = [form.recommended.map { $0 ? "Yes" : "No" } ?? "", form.advantages, form.disadvantages, form.comment]
         let filled = zip(labels, values).filter { !$1.isEmpty }
         if filled.isEmpty { return nil }
-        if filled.count == 1, !form.comment.isEmpty { return form.comment }
+        if filled.count == 1, !form.comment.isEmpty, !labels.contains(where: { form.comment.hasPrefix($0 + ":") }) {
+            return form.comment
+        }
         return filled.map { "\($0): \($1)" }.joined(separator: "\n\n")
     }
 
@@ -302,7 +431,7 @@ struct ShopReviewsStub: ShopReviewsSource {
 
     func reviews() async throws -> [ShopReview] {
         try await pause()
-        return kept.all.map(\.review) + left
+        return try kept.all().map(\.review) + left
     }
 
     func bought() -> [ShopReviewProduct] {
@@ -313,11 +442,11 @@ struct ShopReviewsStub: ShopReviewsSource {
         ] + reviewed
     }
 
-    func products(_ ids: [String]) async -> [String: ShopReviewProduct] { [:] }
+    func product(_ id: String) async -> ShopReviewProduct? { nil }
 
     func send(_ product: ShopReviewProduct, _ form: PersonalizationReviewForm) async throws {
         try await pause()
-        kept.add(ShopKeptReviews.Kept(product: product.pair, form: form, date: Date()))
+        try kept.add(ShopKeptReviews.Kept(product: product.pair, form: form, date: Date()))
     }
 
     private func pause() async throws {
@@ -375,8 +504,11 @@ struct ShopReviewsStub: ShopReviewsSource {
 }
 
 /// The reviews sent to the stub, on the device, by the shop and the customer: the key has their hash, never
-/// the phone. Newest first, not more than `limit`.
+/// the phone. Newest first, not more than `limit`. What is there and does not read is not "nothing": reading and
+/// writing fail then, and the stored stays as it is.
 final class ShopKeptReviews {
+
+    struct Unreadable: Error {}
 
     struct Kept: Codable, Equatable {
         var order: String
@@ -399,16 +531,11 @@ final class ShopKeptReviews {
             self.date = date
         }
 
-        /// Without the photos: the shop's form has none.
         var review: ShopReview {
-            let pair = ShopReviewPair(order: order, product: product)
             let form = PersonalizationReviewForm(
                 rating: rating, recommended: recommended, advantages: advantages, disadvantages: disadvantages, comment: comment
             )
-            return ShopReview(
-                id: "kept-\(pair.id)", pair: pair, rating: rating, recommended: recommended,
-                sections: ShopReviewText.sections(of: form), state: .moderation, createdAt: date
-            )
+            return ShopReview(sent: form, of: ShopReviewPair(order: order, product: product), at: date)
         }
     }
 
@@ -426,16 +553,18 @@ final class ShopKeptReviews {
     }
 
     /// Read every time: another screen may have written.
-    var all: [Kept] {
+    func all() throws -> [Kept] {
         guard let defaults else { return memory }
-        return defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([Kept].self, from: $0) } ?? []
+        guard let stored = defaults.object(forKey: key) else { return [] }
+        guard let data = stored as? Data, let reviews = try? JSONDecoder().decode([Kept].self, from: data) else { throw Unreadable() }
+        return reviews
     }
 
     /// One review of a pair.
-    func add(_ review: Kept) {
-        let others = all.filter { $0.order != review.order || $0.product != review.product }
+    func add(_ review: Kept) throws {
+        let others = try all().filter { $0.order != review.order || $0.product != review.product }
         memory = Array(([review] + others).prefix(Self.limit))
-        if let defaults, let data = try? JSONEncoder().encode(memory) { defaults.set(data, forKey: key) }
+        if let defaults { defaults.set(try JSONEncoder().encode(memory), forKey: key) }
     }
 }
 
@@ -447,16 +576,13 @@ final class ShopKeptReviews {
 /// (`ShopMessagesServer`).
 final class ShopReviewsServer: ShopReviewsSource {
 
-    /// Products asked at once.
-    static let lookups = 4
-
     private static let host = "https://api.rees46.ru"
 
     private let keys: ShopBackendKeys
     private let phone: String
     private let session: URLSession
     private let orders: @MainActor () -> [ShopPlacedOrder]
-    private let product: (String) async -> ShopReviewProduct?
+    private let find: (String) async -> ShopReviewProduct?
 
     init(
         keys: ShopBackendKeys,
@@ -469,7 +595,7 @@ final class ShopReviewsServer: ShopReviewsSource {
         self.phone = phone.filter { $0.isASCII && $0.isNumber }
         self.session = session
         self.orders = orders
-        self.product = product
+        find = product
     }
 
     func reviews() async throws -> [ShopReview] {
@@ -497,22 +623,8 @@ final class ShopReviewsServer: ShopReviewsSource {
         }
     }
 
-    func products(_ ids: [String]) async -> [String: ShopReviewProduct] {
-        let product = self.product
-        return await withTaskGroup(of: (String, ShopReviewProduct?).self) { group in
-            var waiting = ids[...]
-            func next() {
-                guard let id = waiting.popFirst() else { return }
-                group.addTask { (id, await product(id)) }
-            }
-            for _ in 0..<Self.lookups { next() }
-            var found: [String: ShopReviewProduct] = [:]
-            while let (id, product) = await group.next() {
-                found[id] = product
-                next()
-            }
-            return found
-        }
+    func product(_ id: String) async -> ShopReviewProduct? {
+        await find(id)
     }
 
     func send(_ product: ShopReviewProduct, _ form: PersonalizationReviewForm) async throws {

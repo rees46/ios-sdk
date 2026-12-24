@@ -3,8 +3,8 @@
 //  REES46Tests
 //
 //  The demo's reviews in the real `ShopNavigationController`: the list, the form it opens, a sent review,
-//  and both leave the stack when their customer signs out or another one signs in. The real controllers by
-//  their runtime names, as `ShopMessagesStackTests` does. The records are the app's own and are put back
+//  nothing left to review, a review sent behind the screen's back, and both leave the stack when their customer
+//  signs out or another one signs in. The real controllers by their runtime names, as `ShopMessagesStackTests` does. The records are the app's own and are put back
 //  after each test; a build with the local keys asks the stub server.
 //
 
@@ -69,11 +69,14 @@ final class ShopReviewsStackTests: XCTestCase {
         spin(until: { stack.viewControllers.count == count && stack.transitionCoordinator == nil })
     }
 
+    private func controller(_ name: String) throws -> UIViewController {
+        try XCTUnwrap(NSClassFromString("REES46Demo.\(name)") as? UIViewController.Type).init()
+    }
+
     /// Home and the reviews with their list on the screen.
     private func openList() throws -> (stack: UINavigationController, list: UIViewController, screen: PersonalizationReviewsScreen) {
         let navigation = try XCTUnwrap(NSClassFromString("REES46Demo.ShopNavigationController") as? UINavigationController.Type)
-        let type = try XCTUnwrap(NSClassFromString("REES46Demo.ShopReviewsViewController") as? UIViewController.Type)
-        let list = type.init()
+        let list = try controller("ShopReviewsViewController")
         let stack = navigation.init(rootViewController: UIViewController())
         window.rootViewController = stack
         window.makeKeyAndVisible()
@@ -89,6 +92,22 @@ final class ShopReviewsStackTests: XCTestCase {
         return try XCTUnwrap(stack.topViewController.flatMap { KitTest.views(PersonalizationNewReviewScreen.self, in: $0.view).first })
     }
 
+    /// Sends a review of every product the form has.
+    private func sendAll(_ form: PersonalizationNewReviewScreen) {
+        for left in (0..<form.items.count).reversed() {
+            while form.stars.filledStars < 4 { form.stars.accessibilityIncrement() }
+            form.send.button.sendActions(for: .touchUpInside)
+            XCTAssertTrue(spin(until: { form.items.count == left && !form.isSubmitting }), "\(left) left")
+        }
+    }
+
+    /// A review of the stub sent past the app's screens, and what the app's reviews say of a sent one.
+    private func sendBehindTheScreens(_ product: String) throws {
+        let kept = ShopKeptReviews(owner: ShopCustomerHash.of(phone, shop: "stub"))
+        try kept.add(.init(product: ShopReviewPair(order: "2001", product: product), form: PersonalizationReviewForm(rating: 5), date: Date()))
+        NotificationCenter.default.post(name: ShopReviews.didChange, object: nil)
+    }
+
     func testASentReviewIsFirstInTheListAndTheLastOneClosesTheForm() throws {
         let (stack, _, screen) = try openList()
         XCTAssertEqual(screen.waitingCount, 3)
@@ -97,16 +116,77 @@ final class ShopReviewsStackTests: XCTestCase {
         XCTAssertEqual(form.items.count, 3)
         XCTAssertNil(form.onAddPhotos, "REES46's reviews take no photos")
         let names = form.items.map(\.name)
-        for left in [2, 1, 0] {
-            while form.stars.filledStars < 4 { form.stars.accessibilityIncrement() }
-            form.send.button.sendActions(for: .touchUpInside)
-            XCTAssertTrue(spin(until: { form.items.count == left && !form.isSubmitting }), "\(left) left")
-        }
+        sendAll(form)
         XCTAssertTrue(settled(stack, 2), "the form is closed")
         XCTAssertTrue(spin(until: { screen.waitingCount == 0 && screen.total == 15 }))
         XCTAssertEqual(screen.reviews?.first?.name, names[2])
         XCTAssertEqual(screen.reviews?.first?.statusText, "On moderation")
         XCTAssertTrue(screen.waitingRow.isHidden)
+    }
+
+    func testTheRowOfAnOldListOpensNoEmptyForm() throws {
+        let (stack, _, screen) = try openList()
+        let second = try controller("ShopReviewsViewController")
+        stack.pushViewController(second, animated: false)
+        let above = try XCTUnwrap(KitTest.views(PersonalizationReviewsScreen.self, in: second.view).first)
+        XCTAssertTrue(spin(until: { above.reviews != nil }))
+        above.waitingCard.item.sendActions(for: .touchUpInside)
+        XCTAssertTrue(settled(stack, 4))
+        sendAll(try XCTUnwrap(stack.topViewController.flatMap { KitTest.views(PersonalizationNewReviewScreen.self, in: $0.view).first }))
+        XCTAssertTrue(settled(stack, 3))
+        XCTAssertTrue(spin(until: { above.waitingCount == 0 }))
+
+        stack.popViewController(animated: false)
+        XCTAssertTrue(spin(until: { screen.window != nil }))
+        XCTAssertEqual(screen.waitingCount, 3, "of the first load")
+        screen.waitingCard.item.sendActions(for: .touchUpInside)
+        XCTAssertEqual(stack.viewControllers.count, 2)
+        XCTAssertTrue(spin(until: { screen.waitingCount == 0 && screen.waitingRow.isHidden }))
+        XCTAssertEqual(stack.viewControllers.count, 2)
+    }
+
+    func testAFormShownWithNothingLeftCloses() throws {
+        let (stack, _, screen) = try openList()
+        let first = try openForm(stack, screen)
+        let second = try controller("ShopReviewsViewController")
+        stack.pushViewController(second, animated: false)
+        let above = try XCTUnwrap(KitTest.views(PersonalizationReviewsScreen.self, in: second.view).first)
+        XCTAssertTrue(spin(until: { above.reviews != nil }))
+        above.waitingCard.item.sendActions(for: .touchUpInside)
+        XCTAssertTrue(settled(stack, 5))
+        sendAll(try XCTUnwrap(stack.topViewController.flatMap { KitTest.views(PersonalizationNewReviewScreen.self, in: $0.view).first }))
+        XCTAssertTrue(settled(stack, 4))
+        XCTAssertEqual(first.items.count, 3)
+        stack.popViewController(animated: true)
+        XCTAssertTrue(settled(stack, 2), "\(stack.viewControllers.count) controllers")
+        XCTAssertTrue(spin(until: { screen.window != nil && screen.waitingCount == 0 }))
+    }
+
+    func testAReviewSentAfterTheFormWasLeftIsInTheListOnTheScreen() throws {
+        let (stack, _, screen) = try openList()
+        let form = try openForm(stack, screen)
+        while form.stars.filledStars < 4 { form.stars.accessibilityIncrement() }
+        form.send.button.sendActions(for: .touchUpInside)
+        stack.popViewController(animated: false)
+        XCTAssertTrue(spin(until: { screen.waitingCount == 2 && screen.total == 13 }))
+        XCTAssertFalse(screen.isLoading && screen.reviews == nil)
+
+        // Nothing is loading: only the word of the reviews tells the list.
+        XCTAssertTrue(spin(until: { !screen.isLoading }))
+        try sendBehindTheScreens("watch")
+        XCTAssertTrue(spin(until: { screen.waitingCount == 1 && screen.total == 14 }))
+    }
+
+    func testAReviewSentAfterTheFormWasLeftIsInTheNumberOfTheAccount() throws {
+        let stack = UINavigationController(rootViewController: UIViewController())
+        window.rootViewController = stack
+        window.makeKeyAndVisible()
+        let account = try controller("ShopAccountViewController")
+        stack.pushViewController(account, animated: false)
+        let screen = try XCTUnwrap(KitTest.views(PersonalizationAccountScreen.self, in: account.view).first)
+        XCTAssertTrue(spin(until: { screen.reviewsBadge == 3 }))
+        try sendBehindTheScreens("watch")
+        XCTAssertTrue(spin(until: { screen.reviewsBadge == 2 }))
     }
 
     func testBothScreensLeaveTheStackWithTheirCustomer() throws {

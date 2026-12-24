@@ -12,13 +12,13 @@ final class ShopReviewsTests: XCTestCase {
     private let phone = "+7 (900) 123-45-67"
     private let zone = TimeZone(identifier: "Europe/Moscow")!
     private var defaults: UserDefaults!
-    private var sent: ShopSentReviews!
+    private var memory: ShopReviewsMemory!
 
     override func setUp() {
         super.setUp()
         defaults = UserDefaults(suiteName: "shop-reviews-tests")
         defaults.removePersistentDomain(forName: "shop-reviews-tests")
-        sent = ShopSentReviews()
+        memory = ShopReviewsMemory()
         StubURLProtocol.install()
     }
 
@@ -48,8 +48,14 @@ final class ShopReviewsTests: XCTestCase {
         )
     }
 
-    private func reviews(_ source: ShopReviewsSource, isCurrent: @escaping () -> Bool = { true }) -> ShopReviews {
-        ShopReviews(source: source, owner: "owner", sent: sent, isCurrent: isCurrent, timeZone: zone)
+    private func reviews(
+        _ source: ShopReviewsSource, namesTimeout: TimeInterval = ShopReviews.namesTimeout, isCurrent: @escaping () -> Bool = { true }
+    ) -> ShopReviews {
+        ShopReviews(source: source, owner: "owner", memory: memory, namesTimeout: namesTimeout, isCurrent: isCurrent, timeZone: zone)
+    }
+
+    private func product(_ id: String) -> ShopReviewProduct {
+        ShopReviewProduct(pair: ShopReviewPair(order: "", product: id), name: "SDK \(id)")
     }
 
     private func stub() -> ShopReviewsStub {
@@ -111,7 +117,7 @@ final class ShopReviewsTests: XCTestCase {
         XCTAssertEqual(reviews.waiting.count, 2, "at once, without a load")
 
         // The next launch.
-        let next = ShopReviews(source: stub(), owner: "owner", sent: ShopSentReviews(), timeZone: zone)
+        let next = ShopReviews(source: stub(), owner: "owner", memory: ShopReviewsMemory(), timeZone: zone)
         let page = try await next.page(1)
         XCTAssertEqual(page.total, 13)
         XCTAssertEqual(page.waitingCount, 2)
@@ -122,7 +128,7 @@ final class ShopReviewsTests: XCTestCase {
         XCTAssertEqual(first.sections, [.init(title: "Comment", text: "Late")])
     }
 
-    func testTheKeptReviewsAreOfOneCustomerWithoutThePhoneAndNotMoreThanAHundred() {
+    func testTheKeptReviewsAreOfOneCustomerWithoutThePhoneAndNotMoreThanAHundred() throws {
         let owner = ShopCustomerHash.of(phone, shop: "stub")
         XCTAssertEqual(owner, ShopCustomerHash.of("79001234567", shop: "stub"), "one number in any look")
         XCTAssertNotEqual(owner, ShopCustomerHash.of(phone, shop: "another"))
@@ -130,13 +136,38 @@ final class ShopReviewsTests: XCTestCase {
         let kept = ShopKeptReviews(owner: owner, defaults: defaults)
         XCTAssertFalse(kept.key.contains("9001234567"))
         for index in 0..<105 {
-            kept.add(.init(product: ShopReviewPair(order: "\(index)", product: "p"), form: PersonalizationReviewForm(rating: 5), date: Date()))
+            try kept.add(.init(product: ShopReviewPair(order: "\(index)", product: "p"), form: PersonalizationReviewForm(rating: 5), date: Date()))
         }
-        kept.add(.init(product: ShopReviewPair(order: "104", product: "p"), form: PersonalizationReviewForm(rating: 1), date: Date()))
-        XCTAssertEqual(kept.all.count, 100)
-        XCTAssertEqual(kept.all.first?.rating, 1, "one review of a pair")
-        XCTAssertEqual(kept.all.last?.order, "5")
-        XCTAssertTrue(ShopKeptReviews(owner: "other", defaults: defaults).all.isEmpty)
+        try kept.add(.init(product: ShopReviewPair(order: "104", product: "p"), form: PersonalizationReviewForm(rating: 1), date: Date()))
+        let all = try kept.all()
+        XCTAssertEqual(all.count, 100)
+        XCTAssertEqual(all.first?.rating, 1, "one review of a pair")
+        XCTAssertEqual(all.last?.order, "5")
+        XCTAssertTrue(try ShopKeptReviews(owner: "other", defaults: defaults).all().isEmpty)
+    }
+
+    func testKeptReviewsThatDoNotReadAreAFailureAndStayAsTheyAre() async throws {
+        let kept = ShopKeptReviews(owner: "owner", defaults: defaults)
+        for stored in [Data("[{\"order\":".utf8) as Any, "a text" as Any] {
+            defaults.set(stored, forKey: kept.key)
+            let reviews = reviews(stub())
+            do {
+                _ = try await reviews.page(1)
+                XCTFail("not \"no sent reviews\"")
+            } catch {
+                XCTAssertTrue(error is ShopKeptReviews.Unreadable)
+            }
+            let item = try XCTUnwrap(reviews.waiting.first)
+            let result = await reviews.submit(item, PersonalizationReviewForm(rating: 5))
+            XCTAssertEqual(result, .error(nil))
+            XCTAssertEqual(defaults.object(forKey: kept.key) as? NSObject, stored as? NSObject, "not overwritten")
+        }
+        // Readable again: everything goes on.
+        defaults.removeObject(forKey: kept.key)
+        let reviews = reviews(stub())
+        let result = await reviews.submit(try XCTUnwrap(reviews.waiting.first), PersonalizationReviewForm(rating: 5))
+        XCTAssertEqual(result, .ok)
+        XCTAssertEqual(try kept.all().count, 1)
     }
 
     func testWithoutKeysTheReviewsAreTheStubAndWithThemTheServer() async throws {
@@ -220,11 +251,38 @@ final class ShopReviewsTests: XCTestCase {
         XCTAssertEqual(asked.count, 10, "only the one that was not found is asked again")
     }
 
+    func testTheCatalogueDoesNotHoldTheListAndALateNameIsKept() async throws {
+        answers(body(item(1, "o", "slow"), item(2, "o", "quick"), item(3, "o1", "p1")))
+        var asked: [String] = []
+        var late: CheckedContinuation<Void, Never>?
+        let source = server(orders: [order("o1", "p1")]) { @MainActor [self] id in
+            asked.append(id)
+            if id == "slow" { await withCheckedContinuation { late = $0 } }
+            return product(id)
+        }
+        let start = Date()
+        let page = try await reviews(source, namesTimeout: 0.3).page(1)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+        XCTAssertEqual(page.reviews.map(\.name), ["slow", "SDK quick", "Name p1"], "not in time: its id")
+
+        // Another screen while it is on the way: waited for, not asked twice.
+        let second = try await reviews(source, namesTimeout: 0.1).page(1)
+        XCTAssertEqual(second.reviews[0].name, "slow")
+        XCTAssertEqual(asked, ["slow", "quick"])
+        late?.resume()
+        for _ in 0..<200 where memory.names.found["slow"] == nil { try await _Concurrency.Task.sleep(nanoseconds: 10_000_000) }
+        let third = try await reviews(source, namesTimeout: 0).page(1)
+        XCTAssertEqual(third.reviews.map(\.name), ["SDK slow", "SDK quick", "Name p1"])
+        XCTAssertEqual(asked.count, 2)
+        XCTAssertEqual(ShopReviews.namesTimeout, 5)
+    }
+
     func testAnUnknownCustomerHasNothingAndOtherAnswersAreErrors() async throws {
-        let reviews = reviews(server())
         answers(error("User not found"), status: 404)
-        let page = try await reviews.page(1)
+        let page = try await reviews(server()).page(1)
         XCTAssertTrue(page.reviews.isEmpty)
+        memory = ShopReviewsMemory()
+        let reviews = reviews(server())
         answers(error("Not found"), status: 404)
         let unknown = await failure { try await reviews.page(1) }
         XCTAssertEqual(unknown, .http(404))
@@ -263,14 +321,89 @@ final class ShopReviewsTests: XCTestCase {
             "comment": "Recommendation: Yes\n\nAdvantages: Light\n\nComment: Fine"
         ] as NSDictionary)
         XCTAssertEqual(reviews.waiting.map(\.name), ["Name p2"])
-        // The server does not show it yet.
-        answers(body())
-        let page = try await self.reviews(server(orders: [order("o1", "p1", "p2")])).page(1)
-        XCTAssertEqual(page.waitingCount, 1)
-
         answers(#"{"status":"success","payload":{}}"#)
         _ = await reviews.submit(reviews.waiting[0], PersonalizationReviewForm(rating: 3))
         XCTAssertNil(requests("/reviews/create").last?.body["comment"], "only the rating")
+    }
+
+    /// Two waiting products with the server's one review; `p1` is sent, each screen has its own `ShopReviews`.
+    private func sendsOne() async throws -> ShopReviewsServer {
+        let source = server(orders: [order("o1", "p1", "p2"), order("o0", "p0")])
+        answers(body(item(1, "o0", "p0")))
+        let form = reviews(source)
+        _ = try await form.page(1)
+        answers(#"{"status":"success"}"#)
+        let result = await form.submit(form.waiting[0], PersonalizationReviewForm(rating: 5, comment: "Fine"))
+        XCTAssertEqual(result, .ok)
+        return source
+    }
+
+    func testTheFirstListAndNumberAfterASentReviewComeWithoutTheServer() async throws {
+        let source = try await sendsOne()
+        StubURLProtocol.handler = { _ in StubReply.noAnswer }
+        let asked = requests("/reviews/client").count
+        let page = try await reviews(source).page(1)
+        XCTAssertEqual(page.reviews.map(\.name), ["Name p1", "Name p0"])
+        XCTAssertEqual(page.reviews.map(\.statusText), ["On moderation", "Published"])
+        XCTAssertEqual(page.reviews[0].rating, 5)
+        XCTAssertEqual(page.reviews[0].sections, [.init(title: "Comment", text: "Fine")])
+        XCTAssertEqual([page.total, page.waitingCount], [2, 1])
+        let count = try await reviews(source).waitingCount()
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(requests("/reviews/client").count, asked, "neither asked the server")
+
+        // The next ones do; a sent review it does not have yet stays on top.
+        answers(body(item(1, "o0", "p0")))
+        let next = try await reviews(source).page(1)
+        XCTAssertEqual(next.reviews.map(\.name), ["Name p1", "Name p0"])
+        XCTAssertEqual([next.total, next.waitingCount], [2, 1])
+        _ = try await reviews(source).waitingCount()
+        XCTAssertEqual(requests("/reviews/client").count, asked + 2)
+
+        // It has it: once, as the server says.
+        answers(body(item(8, "o1", "p1", state: "rejected"), item(1, "o0", "p0")))
+        let known = try await reviews(source).page(1)
+        XCTAssertEqual(known.reviews.map(\.id), ["8", "1"])
+        XCTAssertEqual(known.reviews[0].statusText, "Rejected")
+        XCTAssertEqual([known.total, known.waitingCount], [2, 1])
+    }
+
+    func testAFailureOfTheServerShowsTheKnownReviews() async throws {
+        let source = try await sendsOne()
+        _ = try await reviews(source).page(1)
+        answers("", status: 500)
+        let page = try await reviews(source).page(1)
+        XCTAssertEqual(page.reviews.map(\.name), ["Name p1", "Name p0"])
+        let count = try await reviews(source).waitingCount()
+        XCTAssertEqual(count, 1)
+        // Another customer's are not the known ones.
+        let another = ShopReviews(source: source, owner: "another", memory: memory, timeZone: zone)
+        let failed = await failure { try await another.page(1) }
+        XCTAssertEqual(failed, .http(500))
+    }
+
+    func testWithNothingKnownTheListAfterASentReviewIsAnUsualRequest() async throws {
+        let source = server(orders: [order("o1", "p1", "p2")])
+        answers(#"{"status":"success"}"#)
+        let form = reviews(source)
+        _ = await form.submit(form.waiting[0], PersonalizationReviewForm(rating: 5))
+        answers(body(item(1, "o0", "p0")))
+        let page = try await reviews(source).page(1)
+        XCTAssertEqual(requests("/reviews/client").count, 1)
+        XCTAssertEqual(page.reviews.map(\.name), ["Name p1", "p0"])
+        XCTAssertEqual(page.waitingCount, 1)
+    }
+
+    func testASentReviewIsToldToTheScreensAndAFailedOneIsNot() async throws {
+        var told = 0
+        let observer = NotificationCenter.default.addObserver(forName: ShopReviews.didChange, object: nil, queue: nil) { _ in told += 1 }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        _ = try await sendsOne()
+        XCTAssertEqual(told, 1)
+        answers("", status: 500)
+        let form = reviews(server(orders: [order("o1", "p2")]))
+        _ = await form.submit(form.waiting[0], PersonalizationReviewForm(rating: 5))
+        XCTAssertEqual(told, 1)
     }
 
     func testAnExistingReviewIsSentAndOtherFailuresAreTheScreensText() async throws {
@@ -309,6 +442,17 @@ final class ShopReviewsTests: XCTestCase {
             XCTAssertEqual(read.recommended, form.recommended)
             XCTAssertEqual(read.sections, ShopReviewText.sections(of: form))
         }
+    }
+
+    func testACommentThatBeginsWithALabelIsReadBackAsAComment() {
+        XCTAssertEqual(ShopReviewText.compose(.init(rating: 5, comment: "Advantages: none")), "Comment: Advantages: none")
+        for comment in ["Recommendation: Yes", "Advantages: none", "Disadvantages:\nthe price", "Comment: x", "Advantages: a\n\nComment: b"] {
+            let form = PersonalizationReviewForm(rating: 5, comment: comment)
+            let read = ShopReviewText.parse(ShopReviewText.compose(form) ?? "")
+            XCTAssertNil(read.recommended, comment)
+            XCTAssertEqual(read.sections, [.init(title: "Comment", text: comment)], comment)
+        }
+        XCTAssertEqual(ShopReviewText.compose(.init(rating: 5, comment: "No advantages: a pity")), "No advantages: a pity")
     }
 
     func testAnotherTextIsAComment() {

@@ -24,10 +24,10 @@ final class ShopAccountViewController: UIViewController {
     private let loginRow = UIView()
     private let messagesBadge = ShopAccountBadge()
     private let reviewsBadge = ShopAccountBadge()
-    private var observer: NSObjectProtocol?
+    private var observers: [NSObjectProtocol] = []
 
     deinit {
-        observer.map(NotificationCenter.default.removeObserver)
+        observers.forEach(NotificationCenter.default.removeObserver)
     }
 
     override func viewDidLoad() {
@@ -62,12 +62,16 @@ final class ShopAccountViewController: UIViewController {
         screen.onFavorites = { [weak self] in self?.openShopFavorites() }
         screen.onSubscriptions = { [weak self] in self?.openShopSubscriptions() }
         screen.shopPinScreen(to: view, under: top)
-        observer = NotificationCenter.default.addObserver(forName: ShopSignIn.didChange, object: nil, queue: .main) { [weak self] _ in
+        observers.append(NotificationCenter.default.addObserver(forName: ShopSignIn.didChange, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             applySignIn()
             // Under another screen the badge waits for the next show; signed out, it goes at once.
             if viewIfLoaded?.window != nil || ShopSignIn.shared.customer == nil { askBadges() }
-        }
+        })
+        // A review sent from a form that is gone by then: the number on the screen changes at once.
+        observers.append(NotificationCenter.default.addObserver(forName: ShopReviews.didChange, object: nil, queue: .main) { [weak self] _ in
+            if self?.viewIfLoaded?.window != nil { self?.askReviewsBadge() }
+        })
         applySignIn()
     }
 
@@ -97,7 +101,11 @@ final class ShopAccountViewController: UIViewController {
         messagesBadge.refresh(for: customer, count: { try await ShopInbox.of($0).unreadCount() }, show: { [weak self] unread in
             self?.screen.messagesBadge = unread
         })
-        reviewsBadge.refresh(for: customer, count: { try await Shop.reviews(of: $0).waitingCount() }, show: { [weak self] waiting in
+        askReviewsBadge()
+    }
+
+    private func askReviewsBadge() {
+        reviewsBadge.refresh(for: ShopSignIn.shared.customer, count: { try await Shop.reviews(of: $0).waitingCount() }, show: { [weak self] waiting in
             self?.screen.reviewsBadge = waiting
         })
     }

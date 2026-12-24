@@ -486,7 +486,7 @@ enum KitReviewExhibits {
 
     @MainActor
     private static func reviews() -> ShopReviews {
-        ShopReviews(source: ShopReviewsStub(kept: ShopKeptReviews(owner: "showcase", defaults: nil)), owner: "showcase", sent: ShopSentReviews())
+        ShopReviews(source: ShopReviewsStub(kept: ShopKeptReviews(owner: "showcase", defaults: nil)), owner: "showcase", memory: ShopReviewsMemory())
     }
 
     @MainActor
