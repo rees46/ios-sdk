@@ -162,14 +162,53 @@ final class ShopReviewsStackTests: XCTestCase {
         XCTAssertTrue(spin(until: { screen.window != nil && screen.waitingCount == 0 }))
     }
 
+    func testAFormThatSendsKeepsItsProductUnderAnotherScreen() throws {
+        let (stack, _, screen) = try openList()
+        let form = try openForm(stack, screen)
+        while form.stars.filledStars < 4 { form.stars.accessibilityIncrement() }
+        form.send.button.sendActions(for: .touchUpInside)
+        XCTAssertTrue(form.isSubmitting)
+        let id = form.currentItem?.id
+        stack.pushViewController(UIViewController(), animated: false)
+        spin(until: { false }, seconds: 0.05)
+        stack.popViewController(animated: false)
+        XCTAssertEqual(form.currentItem?.id, id)
+        XCTAssertEqual(form.items.count, 3)
+        XCTAssertTrue(form.isSubmitting)
+        XCTAssertTrue(spin(until: { form.items.count == 2 && !form.isSubmitting }))
+        XCTAssertEqual(stack.viewControllers.count, 3)
+    }
+
+    func testAProductWhoseReviewFailedIsBackInAnotherForm() throws {
+        let (stack, _, screen) = try openList()
+        let form = try openForm(stack, screen)
+        // What does not read takes no review.
+        UserDefaults.standard.set("a text", forKey: ShopKeptReviews(owner: ShopCustomerHash.of(phone, shop: "stub")).key)
+        while form.stars.filledStars < 4 { form.stars.accessibilityIncrement() }
+        form.send.button.sendActions(for: .touchUpInside)
+        XCTAssertTrue(form.isSubmitting)
+        wait(0.05)
+        stack.popViewController(animated: false)
+        XCTAssertTrue(spin(until: { screen.waitingCount == 2 }))
+        screen.waitingCard.item.sendActions(for: .touchUpInside)
+        let next = try XCTUnwrap(stack.topViewController.flatMap { KitTest.views(PersonalizationNewReviewScreen.self, in: $0.view).first })
+        XCTAssertFalse(next === form)
+        XCTAssertTrue(spin(until: { next.items.count == 2 }), "without the one on its way")
+        XCTAssertTrue(spin(until: { next.items.count == 3 }), "it was not accepted")
+        XCTAssertTrue(settled(stack, 3))
+    }
+
     func testAReviewSentAfterTheFormWasLeftIsInTheListOnTheScreen() throws {
         let (stack, _, screen) = try openList()
         let form = try openForm(stack, screen)
         while form.stars.filledStars < 4 { form.stars.accessibilityIncrement() }
         form.send.button.sendActions(for: .touchUpInside)
+        XCTAssertTrue(form.isSubmitting)
+        wait(0.05)
         stack.popViewController(animated: false)
+        XCTAssertTrue(spin(until: { screen.waitingCount == 2 }), "on its way: it does not wait any more")
+        XCTAssertEqual(screen.total, 12)
         XCTAssertTrue(spin(until: { screen.waitingCount == 2 && screen.total == 13 }))
-        XCTAssertFalse(screen.isLoading && screen.reviews == nil)
 
         // Nothing is loading: only the word of the reviews tells the list.
         XCTAssertTrue(spin(until: { !screen.isLoading }))

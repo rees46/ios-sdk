@@ -71,12 +71,13 @@ protocol ShopReviewsSource {
 /// or none is signed in (`isCurrent`), its answers are an error and reach no screen.
 ///
 /// What was sent since the launch is known at once (`ShopReviewsMemory`): the first list and the first number
-/// after it come without the server, the next ones ask it and keep the sent reviews it does not have yet.
+/// after it come without the server, the next ones ask it and keep the sent reviews it does not have yet. A
+/// product whose review is on its way waits for none meanwhile, and no second request goes for it.
 @MainActor
 final class ShopReviews {
 
-    /// A review was sent: what is on the screen now — the list, the account's badge — asks again, wherever the
-    /// form is by then.
+    /// A review goes out, is accepted or is not: what is on the screen now — the list, the account's badge, a
+    /// form — asks again, wherever the form it was sent from is by then.
     static let didChange = Notification.Name("ShopReviews.didChange")
 
     static let pageSize = 10
@@ -130,7 +131,7 @@ final class ShopReviews {
     }
 
     /// The products that wait for a review, as of the last load: bought, without a review of the pair, and not
-    /// sent since the launch — the server may show a new review later.
+    /// sent since the launch, even without an answer yet — the server may show a new review later.
     var waiting: [PersonalizationReviewItem] {
         waitingProducts.map {
             PersonalizationReviewItem(id: $0.pair.id, name: $0.name, brand: $0.brand, imageUrl: $0.imageUrl)
@@ -138,17 +139,18 @@ final class ShopReviews {
     }
 
     private var waitingProducts: [ShopReviewProduct] {
-        var known = Set((loaded + memory[owner].sent).map(\.pair))
+        var known = Set((loaded + memory[owner].sent).map(\.pair)).union(memory[owner].sending.keys)
         // A product is once in an order.
         return source.bought().filter { known.insert($0.pair).inserted }
     }
 
     func page(_ page: Int) async throws -> PersonalizationReviewsPage {
-        if page == 1 { try await load(\.listIsBehind) }
+        // A review just sent is shown at once: the names come on the next show.
+        let waits = page == 1 ? try await load(\.listIsBehind) : true
         let from = max(0, page - 1) * Self.pageSize
         let shown = Array(loaded.dropFirst(from).prefix(Self.pageSize))
         let all = loaded.count
-        let records = try await records(of: shown)
+        let records = try await records(of: shown, within: waits ? namesTimeout : 0)
         return PersonalizationReviewsPage(
             reviews: records, hasMore: all > from + Self.pageSize, total: all, waitingCount: waitingProducts.count
         )
@@ -161,29 +163,46 @@ final class ShopReviews {
 
     /// The number the account's badge shows.
     func waitingCount() async throws -> Int {
-        try await load(\.badgeIsBehind)
+        _ = try await load(\.badgeIsBehind)
         return waitingProducts.count
     }
 
     /// Any failure is the screen's own text; the log gets its kind only.
     func submit(_ item: PersonalizationReviewItem, _ form: PersonalizationReviewForm) async -> PersonalizationReviewSubmitResult {
         guard isCurrent(), let product = source.bought().first(where: { $0.pair.id == item.id }) else { return .error(nil) }
-        do {
-            try await source.send(product, form)
-        } catch {
-            print("[demo shop] the review was not sent: \(error)")
-            return .error(nil)
-        }
-        memory[owner].add(form, of: product.pair)
-        NotificationCenter.default.post(name: Self.didChange, object: nil)
-        return .ok
+        if let sending = memory[owner].sending[product.pair] { return await sending.value }
+        let sending = _Concurrency.Task { @MainActor in await self.send(product, form) }
+        memory[owner].sending[product.pair] = sending
+        changed()
+        return await sending.value
     }
 
-    /// The server's answer or, right after a sent review (`isBehind`), what is known already. The server's
-    /// failure is one of the screen only while nothing is known.
-    private func load(_ isBehind: WritableKeyPath<ShopReviewsMemory.Customer, Bool>) async throws {
+    private func send(_ product: ShopReviewProduct, _ form: PersonalizationReviewForm) async -> PersonalizationReviewSubmitResult {
+        var result = PersonalizationReviewSubmitResult.ok
+        do {
+            try await source.send(product, form)
+            memory[owner].add(form, of: product.pair)
+        } catch {
+            print("[demo shop] the review was not sent: \(error)")
+            result = .error(nil)
+        }
+        memory[owner].sending[product.pair] = nil
+        changed()
+        return result
+    }
+
+    private func changed() {
+        memory[owner].listIsBehind = true
+        memory[owner].badgeIsBehind = true
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
+    }
+
+    /// The server's answer or, right after a sent review (`isBehind`), what is known already — `false`. The
+    /// server's failure is one of the screen only while nothing is known.
+    private func load(_ isBehind: WritableKeyPath<ShopReviewsMemory.Customer, Bool>) async throws -> Bool {
         guard isCurrent() else { throw ShopMessagesError.signedOut }
-        if !memory[owner][keyPath: isBehind] || memory[owner].known == nil {
+        let asks = !memory[owner][keyPath: isBehind] || memory[owner].known == nil
+        if asks {
             let answer: Result<[ShopReview], Error>
             do {
                 answer = .success(try await source.reviews())
@@ -201,9 +220,10 @@ final class ShopReviews {
         }
         memory[owner][keyPath: isBehind] = false
         loaded = memory[owner].all
+        return asks
     }
 
-    private func records(of reviews: [ShopReview]) async throws -> [PersonalizationReviewRecord] {
+    private func records(of reviews: [ShopReview], within time: TimeInterval) async throws -> [PersonalizationReviewRecord] {
         let bought = source.bought()
         func known(_ review: ShopReview) -> ShopReviewProduct? {
             bought.first { $0.pair == review.pair } ?? bought.first { $0.pair.product == review.pair.product }
@@ -211,7 +231,7 @@ final class ShopReviews {
         }
         let unknown = reviews.filter { known($0) == nil }.map(\.pair.product)
         if !unknown.isEmpty {
-            await memory.names.find(unknown, within: namesTimeout, ask: source.product)
+            await memory.names.find(unknown, within: time, ask: source.product)
             guard isCurrent() else { throw ShopMessagesError.signedOut }
         }
         return reviews.map { record($0, known($0)) }
@@ -264,7 +284,9 @@ final class ShopReviewsMemory {
         var known: [ShopReview]?
         /// Sent since the launch, newest first, one of a pair.
         private(set) var sent: [ShopReview] = []
-        /// A review was sent and the list, the account's badge have not shown it yet.
+        /// Without an answer yet, by the pair.
+        var sending: [ShopReviewPair: _Concurrency.Task<PersonalizationReviewSubmitResult, Never>] = [:]
+        /// A review was sent, and the list, the account's badge have not shown it yet.
         var listIsBehind = false
         var badgeIsBehind = false
 
@@ -278,8 +300,6 @@ final class ShopReviewsMemory {
         mutating func add(_ form: PersonalizationReviewForm, of pair: ShopReviewPair) {
             sent.removeAll { $0.pair == pair }
             sent.insert(ShopReview(sent: form, of: pair, at: Date()), at: 0)
-            listIsBehind = true
-            badgeIsBehind = true
         }
     }
 

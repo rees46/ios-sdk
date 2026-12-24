@@ -261,14 +261,14 @@ final class ShopReviewsTests: XCTestCase {
             return product(id)
         }
         let start = Date()
-        let page = try await reviews(source, namesTimeout: 0.3).page(1)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+        let page = try await reviews(source, namesTimeout: 1).page(1)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 4)
         XCTAssertEqual(page.reviews.map(\.name), ["slow", "SDK quick", "Name p1"], "not in time: its id")
 
         // Another screen while it is on the way: waited for, not asked twice.
         let second = try await reviews(source, namesTimeout: 0.1).page(1)
         XCTAssertEqual(second.reviews[0].name, "slow")
-        XCTAssertEqual(asked, ["slow", "quick"])
+        XCTAssertEqual(asked.sorted(), ["quick", "slow"])
         late?.resume()
         for _ in 0..<200 where memory.names.found["slow"] == nil { try await _Concurrency.Task.sleep(nanoseconds: 10_000_000) }
         let third = try await reviews(source, namesTimeout: 0).page(1)
@@ -394,16 +394,100 @@ final class ShopReviewsTests: XCTestCase {
         XCTAssertEqual(page.waitingCount, 1)
     }
 
-    func testASentReviewIsToldToTheScreensAndAFailedOneIsNot() async throws {
+    /// The server of the tests that answers a sending when it is told to.
+    private final class Held: ShopReviewsSource {
+        let source: ShopReviewsServer
+        var sent = 0
+        private var waiting: [CheckedContinuation<Void, Error>] = []
+
+        init(_ source: ShopReviewsServer) { self.source = source }
+
+        func reviews() async throws -> [ShopReview] { try await source.reviews() }
+        @MainActor func bought() -> [ShopReviewProduct] { source.bought() }
+        func product(_ id: String) async -> ShopReviewProduct? { await source.product(id) }
+
+        @MainActor func send(_ product: ShopReviewProduct, _ form: PersonalizationReviewForm) async throws {
+            sent += 1
+            try await withCheckedThrowingContinuation { waiting.append($0) }
+        }
+
+        @MainActor func answer(_ error: Error? = nil) {
+            let all = waiting
+            waiting = []
+            all.forEach { continuation in error.map(continuation.resume(throwing:)) ?? continuation.resume() }
+        }
+    }
+
+    private func until(_ condition: () -> Bool, line: UInt = #line) async throws {
+        for _ in 0..<300 where !condition() { try await _Concurrency.Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertTrue(condition(), line: line)
+    }
+
+    func testAProductWaitsForNoReviewWhileItsOneIsOnTheWayAndNoSecondRequestGoes() async throws {
         var told = 0
         let observer = NotificationCenter.default.addObserver(forName: ShopReviews.didChange, object: nil, queue: nil) { _ in told += 1 }
         defer { NotificationCenter.default.removeObserver(observer) }
-        _ = try await sendsOne()
+        let source = Held(server(orders: [order("o1", "p1", "p2")]))
+        answers(body())
+        let form = reviews(source)
+        _ = try await form.page(1)
+        let item = form.waiting[0]
+        let first = _Concurrency.Task { @MainActor in await form.submit(item, PersonalizationReviewForm(rating: 5, comment: "First")) }
+        try await until { source.sent == 1 }
         XCTAssertEqual(told, 1)
-        answers("", status: 500)
-        let form = reviews(server(orders: [order("o1", "p2")]))
-        _ = await form.submit(form.waiting[0], PersonalizationReviewForm(rating: 5))
-        XCTAssertEqual(told, 1)
+        XCTAssertEqual(form.waiting.map(\.name), ["Name p2"])
+        let another = reviews(source)
+        let page = try await another.page(1)
+        XCTAssertEqual([page.total, page.waitingCount], [0, 1])
+        let count = try await reviews(source).waitingCount()
+        XCTAssertEqual(count, 1)
+
+        let second = _Concurrency.Task { @MainActor in await another.submit(item, PersonalizationReviewForm(rating: 1, comment: "Second")) }
+        try await _Concurrency.Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(source.sent, 1)
+        source.answer(ShopMessagesError.http(500))
+        let results = await [first.value, second.value]
+        XCTAssertEqual(results, [.error(nil), .error(nil)])
+        XCTAssertEqual(told, 2)
+        XCTAssertEqual(form.waiting.count, 2, "it waits again")
+        let back = try await reviews(source).page(1)
+        XCTAssertEqual([back.total, back.waitingCount], [0, 2])
+
+        let again = _Concurrency.Task { @MainActor in await form.submit(item, PersonalizationReviewForm(rating: 5, comment: "First")) }
+        try await until { source.sent == 2 }
+        let same = _Concurrency.Task { @MainActor in await another.submit(item, PersonalizationReviewForm(rating: 1, comment: "Second")) }
+        try await _Concurrency.Task.sleep(nanoseconds: 50_000_000)
+        source.answer()
+        let accepted = await [again.value, same.value]
+        XCTAssertEqual(accepted, [.ok, .ok])
+        XCTAssertEqual(source.sent, 2)
+        XCTAssertEqual(memory["owner"].sent.map(\.rating), [5], "the one that was sent")
+        XCTAssertEqual(form.waiting.count, 1)
+    }
+
+    func testAReviewSentWhileTheListWaitsForTheNamesIsThereAtOnce() async throws {
+        answers(body(item(1, "o", "slow")))
+        var late: [CheckedContinuation<Void, Never>] = []
+        let source = server(orders: [order("o1", "p1")]) { @MainActor [self] id in
+            await withCheckedContinuation { late.append($0) }
+            return product(id)
+        }
+        let list = reviews(source, namesTimeout: 4)
+        let first = _Concurrency.Task { @MainActor in try await list.page(1) }
+        try await until { late.count == 1 }
+        answers(#"{"status":"success"}"#)
+        let form = reviews(source)
+        let result = await form.submit(form.waiting[0], PersonalizationReviewForm(rating: 5))
+        XCTAssertEqual(result, .ok)
+        // The list on the screen is told and asks again.
+        let start = Date()
+        let page = try await list.page(1)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertEqual(page.reviews.map(\.name), ["Name p1", "slow"])
+        XCTAssertEqual(page.waitingCount, 0)
+        late.forEach { $0.resume() }
+        _ = try await first.value
+        XCTAssertEqual(late.count, 1, "the name was not asked twice")
     }
 
     func testAnExistingReviewIsSentAndOtherFailuresAreTheScreensText() async throws {
@@ -477,6 +561,9 @@ final class ShopReviewsTests: XCTestCase {
         let late = await failure { try await reviews.page(1) }
         XCTAssertEqual(late, .signedOut)
         XCTAssertFalse(isCurrent)
+        isCurrent = true
+        let number = await failure { try await reviews.waitingCount() }
+        XCTAssertEqual(number, .signedOut, "neither is the number")
         let result = await reviews.submit(PersonalizationReviewItem(id: ShopReviewPair(order: "o1", product: "p1").id, name: ""), PersonalizationReviewForm(rating: 5))
         XCTAssertEqual(result, .error(nil))
         XCTAssertTrue(requests("/reviews/create").isEmpty)

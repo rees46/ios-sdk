@@ -55,6 +55,7 @@ final class ShopNewReviewViewController: ShopCustomerViewController {
 
     private let reviews: ShopReviews
     private let screen = PersonalizationNewReviewScreen(shopId: AppEnvironments.shopId)
+    private var changes: NSObjectProtocol?
 
     init(reviews: ShopReviews, owner: ShopCustomer) {
         self.reviews = reviews
@@ -63,9 +64,17 @@ final class ShopNewReviewViewController: ShopCustomerViewController {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    deinit {
+        changes.map(NotificationCenter.default.removeObserver)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         let reviews = self.reviews
+        // Of another form: its review was not accepted, the product waits again.
+        changes = NotificationCenter.default.addObserver(forName: ShopReviews.didChange, object: nil, queue: .main) { [weak self] _ in
+            if self?.viewIfLoaded?.window != nil { self?.showWaiting() }
+        }
         screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
         screen.submit = { item, form in await reviews.submit(item, form) }
         screen.onBack = { [weak self] in self?.navigationController?.popViewController(animated: true) }
@@ -78,6 +87,12 @@ final class ShopNewReviewViewController: ShopCustomerViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        showWaiting()
+    }
+
+    /// While this form sends, its own product waits for no other review: the screen has it till the answer.
+    private func showWaiting() {
+        guard !screen.isSubmitting else { return }
         let waiting = reviews.waiting
         screen.items = waiting
         if waiting.isEmpty { shopLeaveStack() }
