@@ -472,6 +472,60 @@ final class CoreBridgeTests: XCTestCase {
         sdk.release()
     }
 
+    func test_the_popups_v3_flag_is_nil_before_an_answer_and_each_answers_own_when_the_bridge_hears_it() {
+        let answer = DispatchSemaphore(value: 0)
+        defer { answer.signal() }
+        let bodies = Locked([#"{"did":"d","seance":"s-1","popups_v3":true}"#, #"{"did":"d","seance":"s-1"}"#])
+        StubURLProtocol.handler = { request in
+            guard request.path == "/init" else { return StubReply(json: #"{"status":"success"}"#) }
+            var body = ""
+            bodies.mutate { body = $0.count > 1 ? $0.removeFirst() : $0[0] }
+            _ = answer.wait(timeout: .now() + 10)
+            return StubReply(json: body)
+        }
+        let sdk = makeUnsettled()
+        let bridge: PersonalizationSDK = sdk
+        XCTAssertNil(bridge.popupsV3InitFlag, "no answer yet")
+        let heard = Locked<[Bool?]>([])
+        let subscription = bridge.onInitAnswer { heard.mutate { $0.append(bridge.popupsV3InitFlag) } }
+        answer.signal()
+        XCTAssertTrue(eventually { heard.current == [true] }, "\(heard.current)")
+
+        // A check of the shop, with the same sid: the shop has no popups v3 any more.
+        answer.signal()
+        XCTAssertEqual(sdk.initMachine?.askShop(), .asked)
+        XCTAssertTrue(eventually { heard.current == [true, false] }, "\(heard.current)")
+        subscription.cancel()
+        sdk.release()
+    }
+
+    func test_the_popups_v3_flag_of_the_saved_answer_that_stands_in() {
+        let shop = StubSDK.shopId()
+        shops.append(shop)
+        let storage = ShopStorage(shopId: shop, logger: SdkLogger(shopId: shop, level: .none))
+        XCTAssertTrue(storage.writeSavedInitAnswer(Data(#"{"did":"saved-did","seance":"s-0","popups_v3":true}"#.utf8)))
+        StubURLProtocol.handler = { request in
+            request.path == "/init" ? StubReply(503) : StubReply(json: #"{"status":"success"}"#)
+        }
+        let sdk = StubSDK.make(shopId: shop, connectivity: network, coreV2: true, environment: environment)
+        let bridge: PersonalizationSDK = sdk
+        let heard = Locked<[Bool?]>([])
+        let subscription = bridge.onInitAnswer { heard.mutate { $0.append(bridge.popupsV3InitFlag) } }
+        XCTAssertTrue(eventually { heard.current == [true] }, "\(heard.current)")
+        XCTAssertEqual(bridge.state, .retrying)
+        subscription.cancel()
+        sdk.release()
+    }
+
+    func test_the_popups_v3_flag_on_the_old_core() {
+        answerInit([#"{"did":"d","seance":"s-1","popups_v3":true}"#])
+        let sdk = makeUnsettled(coreV2: false)
+        let bridge: PersonalizationSDK = sdk
+        XCTAssertTrue(eventually { sdk.state == .ready })
+        XCTAssertEqual(bridge.popupsV3InitFlag, true)
+        sdk.release()
+    }
+
     func test_a_cancelled_on_init_answer_hears_no_later_answer_and_the_others_still_do() {
         let sdk = make()
         // The launch's answer was handed over before it settled: it is heard by nobody below.

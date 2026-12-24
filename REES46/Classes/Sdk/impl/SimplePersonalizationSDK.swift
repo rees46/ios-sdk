@@ -146,6 +146,9 @@ class SimplePersonalizationSDK: PersonalizationSDK {
     var userInfo: InitResponse = InitResponse()
     /// Whether the last `/init` answer of the new core turned the search agent on (`search.agentEnabled`).
     let agentSearch = AgentSearchSwitch()
+    /// `popups_v3` of the last `/init` answer, for the bridges (`popupsV3InitFlag`).
+    private let popupsV3Flag = InitFlag()
+    var popupsV3InitFlag: Bool? { popupsV3Flag.value }
     
     /// This shop's requests: another shop's wait for its device id does not hold them.
     private let requestQueue: ShopSessionQueue
@@ -520,6 +523,7 @@ class SimplePersonalizationSDK: PersonalizationSDK {
                     // only while this /init is the instance's: a release() or deleteUserCredentials()
                     // that came after it does not end in ready, and nothing below runs for it.
                     let current = self.ifCurrentInit(generation) {
+                        self.popupsV3Flag.adopt(response.popupsV3)
                         if !self.deviceId.isEmpty {
                             self.instanceState.set(.ready)
                         }
@@ -2272,6 +2276,7 @@ extension SimplePersonalizationSDK: InitMachineDelegate {
     func initMachine(adopt response: InitResponse, fromServer: Bool) {
         userInfo = response
         agentSearch.adopt(blankMode: response.search.blankMode)
+        popupsV3Flag.adopt(response.popupsV3)
         if !response.deviceId.isEmpty {
             deviceId = response.deviceId
         }

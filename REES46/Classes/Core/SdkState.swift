@@ -116,6 +116,24 @@ final class InstanceState {
     }
 }
 
+/// A flag of the last `/init` answer an instance applied: `nil` while there was none. Read on any thread.
+final class InitFlag {
+
+    private let lock = NSLock()
+    private var stored: Bool?
+
+    var value: Bool? {
+        lock.lock(); defer { lock.unlock() }
+        return stored
+    }
+
+    func adopt(_ value: Bool) {
+        lock.lock()
+        stored = value
+        lock.unlock()
+    }
+}
+
 /// The listeners of the `/init` answers an instance applied (`onInitAnswer` of the bridges). The
 /// instance tells them on the main thread, and each hears every answer once, in the order the
 /// listeners subscribed.

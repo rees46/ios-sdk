@@ -137,8 +137,8 @@ extension PersonalizationSDK {
 
     /// Calls `listener` on the main thread after each `/init` answer the instance applied — the
     /// server's, and the saved one that stands in while `/init` is repeated — until the handle is
-    /// cancelled. It comes once everything the answer sets is set: `search.agentEnabled` is that
-    /// answer's. A bridge reads the flags it keeps again here: an answer that brings the same `sid`
+    /// cancelled. It comes once everything the answer sets is set: `search.agentEnabled` and
+    /// `popupsV3InitFlag` are that answer's. A bridge reads the flags it keeps again here: an answer that brings the same `sid`
     /// to a `ready` instance — a launch with a stored device id inside the session's window — changes
     /// neither the state nor the session, and their listeners hear nothing. Only the new core calls
     /// it: on the old core, and for another conformer of the protocol, it is never called.
@@ -146,6 +146,14 @@ extension PersonalizationSDK {
     public func onInitAnswer(_ listener: @escaping () -> Void) -> Cancellable {
         guard let instance = self as? SimplePersonalizationSDK else { return .noop }
         return instance.onInitAnswer(listener)
+    }
+
+    /// `popups_v3` of the last `/init` answer the instance applied, the server's or the saved one: whether
+    /// the shop has popups v3 for this channel. `nil` while there was none, and for another conformer of
+    /// the protocol. For a bridge that renders popups v3 itself; it reads the flag again in
+    /// `onInitAnswer`. Apps need only `popups`, which waits for the flag itself.
+    public var popupsV3InitFlag: Bool? {
+        (self as? SimplePersonalizationSDK)?.popupsV3InitFlag
     }
 
     /// The instance's own push callbacks (`notifications.setCallbacks` of the contract): they win over
