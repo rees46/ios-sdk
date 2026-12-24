@@ -239,8 +239,8 @@ enum ShopReviewText {
 
     private static let recommendation = "Recommendation"
     private static let labels = [
-        recommendation, PersonalizationNewReviewScreen.defaultAdvantagesText,
-        PersonalizationNewReviewScreen.defaultDisadvantagesText, PersonalizationNewReviewScreen.defaultCommentText
+        recommendation, PersonalizationNewReviewScreen.defaultAdvantagesLabelText,
+        PersonalizationNewReviewScreen.defaultDisadvantagesLabelText, PersonalizationNewReviewScreen.defaultCommentLabelText
     ]
 
     /// `nil` — only the rating.

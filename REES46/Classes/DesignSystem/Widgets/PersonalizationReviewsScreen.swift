@@ -44,7 +44,7 @@ public final class PersonalizationReviewsScreen: UIView {
 
     public static let defaultTitleText = "Reviews"
     public static let defaultWaitingText = "Waiting for your reviews"
-    public static let defaultYourReviewsText = "Your reviews"
+    public static let defaultReviewsTitleText = "Your reviews"
     public static let defaultCountPrefix = "Showed"
     public static let defaultCountSeparator = "from"
     public static let defaultLoadMoreText = "Load more"
@@ -121,8 +121,8 @@ public final class PersonalizationReviewsScreen: UIView {
     }
 
     /// Подзаголовок над отзывами.
-    public var yourReviewsText: String? = PersonalizationReviewsScreen.defaultYourReviewsText {
-        didSet { yourReviewsText = OrderScreenParts.text(yourReviewsText, or: Self.defaultYourReviewsText); applyTexts() }
+    public var reviewsTitleText: String? = PersonalizationReviewsScreen.defaultReviewsTitleText {
+        didSet { reviewsTitleText = OrderScreenParts.text(reviewsTitleText, or: Self.defaultReviewsTitleText); applyTexts() }
     }
 
     /// Слово счётчика перед первым числом.
@@ -409,7 +409,7 @@ public final class PersonalizationReviewsScreen: UIView {
         title.text = titleText
         waitingCard.item.text = waitingText
         listTitle.attributedText = PersonalizationTypography.xlEmphasized.attributed(
-            yourReviewsText ?? Self.defaultYourReviewsText, color: PersonalizationColor.textPrimary
+            reviewsTitleText ?? Self.defaultReviewsTitleText, color: PersonalizationColor.textPrimary
         )
         loadMoreButton.text = loadMoreText
         emptyState.message = emptyText

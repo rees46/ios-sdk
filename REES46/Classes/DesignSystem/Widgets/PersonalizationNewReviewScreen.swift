@@ -44,10 +44,10 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
     public static let defaultRecommendText = "Would you recommend this product?"
     public static let defaultRecommendYesText = "I recommend this product"
     public static let defaultRecommendNoText = "I do not recommend this product"
-    public static let defaultAdvantagesText = "Advantages"
-    public static let defaultDisadvantagesText = "Disadvantages"
-    public static let defaultCommentText = "Comment"
-    public static let defaultPhotosText = "Product photos"
+    public static let defaultAdvantagesLabelText = "Advantages"
+    public static let defaultDisadvantagesLabelText = "Disadvantages"
+    public static let defaultCommentLabelText = "Comment"
+    public static let defaultPhotosTitleText = "Product photos"
     public static let defaultSendText = "Send review"
     public static let defaultPreviousText = "Previous"
     public static let defaultNextText = "Next"
@@ -154,21 +154,21 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
         didSet { recommendNoText = OrderScreenParts.text(recommendNoText, or: Self.defaultRecommendNoText); applyTexts(); render() }
     }
 
-    public var advantagesText: String? = PersonalizationNewReviewScreen.defaultAdvantagesText {
-        didSet { advantagesText = OrderScreenParts.text(advantagesText, or: Self.defaultAdvantagesText); applyTexts() }
+    public var advantagesLabelText: String? = PersonalizationNewReviewScreen.defaultAdvantagesLabelText {
+        didSet { advantagesLabelText = OrderScreenParts.text(advantagesLabelText, or: Self.defaultAdvantagesLabelText); applyTexts() }
     }
 
-    public var disadvantagesText: String? = PersonalizationNewReviewScreen.defaultDisadvantagesText {
-        didSet { disadvantagesText = OrderScreenParts.text(disadvantagesText, or: Self.defaultDisadvantagesText); applyTexts() }
+    public var disadvantagesLabelText: String? = PersonalizationNewReviewScreen.defaultDisadvantagesLabelText {
+        didSet { disadvantagesLabelText = OrderScreenParts.text(disadvantagesLabelText, or: Self.defaultDisadvantagesLabelText); applyTexts() }
     }
 
-    public var commentText: String? = PersonalizationNewReviewScreen.defaultCommentText {
-        didSet { commentText = OrderScreenParts.text(commentText, or: Self.defaultCommentText); applyTexts() }
+    public var commentLabelText: String? = PersonalizationNewReviewScreen.defaultCommentLabelText {
+        didSet { commentLabelText = OrderScreenParts.text(commentLabelText, or: Self.defaultCommentLabelText); applyTexts() }
     }
 
     /// Подпись блока фото.
-    public var photosText: String? = PersonalizationNewReviewScreen.defaultPhotosText {
-        didSet { photosText = OrderScreenParts.text(photosText, or: Self.defaultPhotosText); applyTexts() }
+    public var photosTitleText: String? = PersonalizationNewReviewScreen.defaultPhotosTitleText {
+        didSet { photosTitleText = OrderScreenParts.text(photosTitleText, or: Self.defaultPhotosTitleText); applyTexts() }
     }
 
     /// Подсказка блока фото по `maxPhotos`; `nil` — «Up to 5 photos».
@@ -426,11 +426,11 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
             PersonalizationDropdown.Item(id: Self.yesId, text: recommendYesText ?? Self.defaultRecommendYesText),
             PersonalizationDropdown.Item(id: Self.noId, text: recommendNoText ?? Self.defaultRecommendNoText)
         ]
-        advantagesField.label = advantagesText
-        disadvantagesField.label = disadvantagesText
-        commentField.label = commentText
+        advantagesField.label = advantagesLabelText
+        disadvantagesField.label = disadvantagesLabelText
+        commentField.label = commentLabelText
         let labelStyle = PersonalizationTextStyle(size: 16, lineHeight: 20, tracking: 0, weight: .medium)
-        photosLabel.attributedText = labelStyle.attributed(photosText ?? Self.defaultPhotosText, color: PersonalizationColor.textSecondary)
+        photosLabel.attributedText = labelStyle.attributed(photosTitleText ?? Self.defaultPhotosTitleText, color: PersonalizationColor.textSecondary)
         photosHint.attributedText = PersonalizationTypography.smDefault.attributed(
             photosHintText?(maxPhotos) ?? Self.photosHint(maxPhotos), color: PersonalizationColor.textHint
         )

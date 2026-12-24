@@ -27,7 +27,7 @@ final class PersonalizationReviewsPublicApiTests: XCTestCase {
         let list = PersonalizationReviewsScreen()
         XCTAssertEqual(list.screenName, "reviews")
         XCTAssertEqual(
-            [list.titleText, list.waitingText, list.yourReviewsText, list.countPrefix, list.countSeparator, list.loadMoreText,
+            [list.titleText, list.waitingText, list.reviewsTitleText, list.countPrefix, list.countSeparator, list.loadMoreText,
              list.loadMoreErrorText, list.emptyText, list.startShoppingText, list.errorText, list.retryText],
             ["Reviews", "Waiting for your reviews", "Your reviews", "Showed", "from", "Load more",
              "Could not load more reviews. Try again.", "You have not left any reviews yet.", "Start shopping",
@@ -39,8 +39,8 @@ final class PersonalizationReviewsPublicApiTests: XCTestCase {
         let form = PersonalizationNewReviewScreen()
         XCTAssertEqual(form.screenName, "new_review")
         XCTAssertEqual(
-            [form.titleText, form.recommendText, form.recommendYesText, form.recommendNoText, form.advantagesText, form.disadvantagesText,
-             form.commentText, form.photosText, form.sendText, form.previousText, form.nextText, form.sentText, form.errorText, form.finishedText],
+            [form.titleText, form.recommendText, form.recommendYesText, form.recommendNoText, form.advantagesLabelText, form.disadvantagesLabelText,
+             form.commentLabelText, form.photosTitleText, form.sendText, form.previousText, form.nextText, form.sentText, form.errorText, form.finishedText],
             ["New review", "Would you recommend this product?", "I recommend this product", "I do not recommend this product",
              "Advantages", "Disadvantages", "Comment", "Product photos", "Send review", "Previous", "Next",
              "Thank you! Your review has been sent.", "Could not send the review. Try again.", "You have reviewed everything."]
