@@ -311,6 +311,24 @@ final class PersonalizationReviewsTests: XCTestCase {
         XCTAssertEqual(KitTest.fit(product, width: 402).height, 120)
     }
 
+    func testTheStatusOfMyReviewIsARowUnderTheStarsAndNothingWithoutAText() throws {
+        let review = userReview()
+        review.statusText = ""
+        XCTAssertEqual(KitTest.fit(review, width: 402).height, 452, "as before")
+        let moderated = userReview()
+        moderated.statusText = "On moderation"
+        moderated.status = .warning
+        XCTAssertEqual(KitTest.fit(moderated, width: 402).height, 452 + 12 + 16, accuracy: 0.5)
+        let status = try XCTUnwrap(KitTest.visible(PersonalizationStatus.self, in: moderated).first)
+        XCTAssertEqual(status.status, .warning)
+        XCTAssertEqual(status.size, .sm)
+        XCTAssertEqual(KitTest.frame(status, in: moderated).minY, 164, accuracy: 0.5, "12 under the stars")
+        let recommendation = try XCTUnwrap(KitTest.label("I recommend", in: moderated))
+        XCTAssertEqual(KitTest.frame(recommendation, in: moderated).minY, KitTest.frame(status, in: moderated).maxY + 12, accuracy: 0.5)
+        moderated.statusText = nil
+        XCTAssertTrue(KitTest.visible(PersonalizationStatus.self, in: moderated).isEmpty)
+    }
+
     func testTheCallbacksOfMyReview() {
         let review = userReview()
         var log: [String] = []

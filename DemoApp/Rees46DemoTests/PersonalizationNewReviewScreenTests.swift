@@ -1,0 +1,587 @@
+import XCTest
+@testable import REES46
+
+/// The form of a new review over a scripted host: what is sent, the answers, the next product, the drafts,
+/// Previous and Next, a new list of the host, late answers, the photos, the keyboard and the layout. Nothing
+/// reaches a server.
+final class PersonalizationNewReviewScreenTests: XCTestCase {
+
+    private struct Failed: Error {}
+
+    private var window: UIWindow!
+    private var screen: PersonalizationNewReviewScreen!
+    private let sdk = FakeSDK(shopId: "new-review-tests")
+    private var reported: [String] = []
+    private var toasts: [String] = []
+    private var viewers: [PersonalizationReviewPhotoViewer] = []
+    private var sent: [(item: String, form: PersonalizationReviewForm)] = []
+    private var answers: [CheckedContinuation<PersonalizationReviewSubmitResult, Error>] = []
+    private var submitted: [(item: String, form: PersonalizationReviewForm)] = []
+    private var finished = 0
+    private var picks: [Int] = []
+    private var picking: [CheckedContinuation<[PersonalizationImageSource], Never>] = []
+
+    override func setUp() {
+        super.setUp()
+        window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        screen = PersonalizationNewReviewScreen()
+        screen.frame = window.bounds
+        screen.reportScreen = { [weak self] _, name in self?.reported.append(name) }
+        screen.showToast = { [weak self] text in self?.toasts.append(text) }
+        screen.presentViewer = { [weak self] viewer in self?.viewers.append(viewer) }
+        screen.imageLoader = { _, _ in }
+        screen.items = items("a", "b", "c")
+        screen.submit = { @MainActor [weak self] item, form in
+            try await withCheckedThrowingContinuation { continuation in
+                guard let self else { return continuation.resume(returning: .error(nil)) }
+                self.sent.append((item.id, form))
+                self.answers.append(continuation)
+            }
+        }
+        screen.onSubmitted = { [weak self] item, form in self?.submitted.append((item.id, form)) }
+        screen.onFinished = { [weak self] in self?.finished += 1 }
+    }
+
+    override func tearDown() {
+        answers.forEach { $0.resume(returning: .error(nil)) }
+        picking.forEach { $0.resume(returning: []) }
+        answers = []
+        picking = []
+        window.isHidden = true
+        screen = nil
+        window = nil
+        super.tearDown()
+    }
+
+    // MARK: - Helpers
+
+    private func items(_ ids: String...) -> [PersonalizationReviewItem] {
+        ids.map { PersonalizationReviewItem(id: $0, name: "Product \($0)", brand: "Brand", imageUrl: "https://stub.invalid/\($0).png") }
+    }
+
+    private func open() {
+        screen.attach(sdk)
+        window.addSubview(screen)
+        window.layoutIfNeeded()
+    }
+
+    /// In a key window: the fields can take the focus.
+    private func openKeyed() {
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        screen.attach(sdk)
+        root.view.addSubview(screen)
+        window.layoutIfNeeded()
+    }
+
+    private func rate(_ value: Int) {
+        while screen.stars.filledStars < value { screen.stars.accessibilityIncrement() }
+    }
+
+    private func write(_ text: String, in field: PersonalizationInputField) {
+        field.textView.text = text
+        NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: field.textView)
+    }
+
+    private func send() {
+        let count = answers.count
+        screen.send.button.sendActions(for: .touchUpInside)
+        XCTAssertTrue(spin(until: { self.answers.count == count + 1 }), "submit was not called")
+    }
+
+    private func answer(_ result: PersonalizationReviewSubmitResult) {
+        guard !answers.isEmpty else { return XCTFail("no submit waits") }
+        answers.removeFirst().resume(returning: result)
+        pause()
+    }
+
+    private func pause() {
+        spin(until: { false }, seconds: 0.08)
+        window.layoutIfNeeded()
+    }
+
+    private func shows(_ view: UIView) -> Bool {
+        var current: UIView? = view
+        while let shown = current, shown !== screen {
+            if shown.isHidden { return false }
+            current = shown.superview
+        }
+        return true
+    }
+
+    private func frame(_ view: UIView) -> CGRect { KitTest.frame(view, in: screen) }
+
+    private func addsPhotos() {
+        screen.onAddPhotos = { @MainActor [weak self] left in
+            await withCheckedContinuation { continuation in
+                guard let self else { return continuation.resume(returning: []) }
+                self.picks.append(left)
+                self.picking.append(continuation)
+            }
+        }
+        window.layoutIfNeeded()
+    }
+
+    private func photos(_ range: Range<Int>) -> [PersonalizationImageSource] {
+        range.map { .url("https://stub.invalid/photo-\($0).png") }
+    }
+
+    private func pick(_ range: Range<Int>) {
+        screen.photos.onAdd?()
+        XCTAssertTrue(spin(until: { !self.picking.isEmpty }), "onAddPhotos was not called")
+        picking.removeFirst().resume(returning: photos(range))
+        pause()
+    }
+
+    // MARK: - The form
+
+    func testTheFormByTheLayoutWithTheBlockOfPhotos() {
+        addsPhotos()
+        open()
+        let top = frame(screen.title).maxY
+        // The title of the layout ends at 150.
+        let expected: [(UIView, CGFloat, CGFloat, String)] = [
+            (screen.productBox, 166, 120, "product"), (screen.stars, 302, 24, "stars"), (screen.recommendField, 342, 40, "select"),
+            (screen.advantagesField, 398, 104, "advantages"), (screen.disadvantagesField, 518, 104, "disadvantages"),
+            (screen.commentField, 638, 104, "comment"), (screen.photosBlock, 758, 112, "photos"), (screen.photosHint, 782, 20, "hint"),
+            (screen.photos, 810, 60, "tiles"), (screen.send, 902, 40, "send"), (screen.navigation, 958, 40, "navigation")
+        ]
+        for (view, y, height, name) in expected {
+            XCTAssertEqual(frame(view).minY - top + 150, y, accuracy: 0.5, name)
+            XCTAssertEqual(frame(view).height, height, accuracy: 0.5, name)
+            XCTAssertEqual(frame(view).minX, 16, accuracy: 0.5, name)
+        }
+        XCTAssertEqual(frame(screen.send).width, 370, accuracy: 0.5)
+        assertText(screen.photosLabel, 16, 20, .medium, PersonalizationColor.textSecondary)
+        assertText(screen.photosHint, 14, 20, .regular, PersonalizationColor.textHint)
+        XCTAssertEqual(screen.photosHint.attributedText?.string, "Up to 5 photos")
+        XCTAssertEqual(screen.recommendField.placeholder, "Would you recommend this product?")
+        let navigation = KitTest.frame(screen.navigation, in: screen.body.page)
+        XCTAssertEqual(screen.body.scroll.contentSize.height, navigation.maxY + 16, accuracy: 0.5, "the buttons are in the scroll")
+    }
+
+    func testThePhotosAreHiddenWithoutAHandlerAndTheFormHasNone() {
+        open()
+        XCTAssertFalse(shows(screen.photosBlock))
+        XCTAssertEqual(frame(screen.send).minY, frame(screen.commentField).maxY + 32, accuracy: 0.5)
+        addsPhotos()
+        XCTAssertTrue(shows(screen.photosBlock))
+        pick(0..<2)
+        screen.onAddPhotos = nil
+        XCTAssertFalse(shows(screen.photosBlock))
+        rate(4)
+        send()
+        XCTAssertEqual(sent.first?.form.photos, [])
+    }
+
+    func testTheButtonNeedsARatingAndAHost() {
+        open()
+        XCTAssertFalse(screen.send.button.isEnabled)
+        write("Good", in: screen.commentField)
+        XCTAssertFalse(screen.send.button.isEnabled, "only the rating counts")
+        rate(1)
+        XCTAssertTrue(screen.send.button.isEnabled)
+        screen.submit = nil
+        XCTAssertFalse(screen.send.button.isEnabled)
+    }
+
+    func testTheReviewGoesToTheHostTrimmedAndWithoutAChoice() {
+        open()
+        rate(4)
+        write("  Light \n", in: screen.advantagesField)
+        write(" \n ", in: screen.disadvantagesField)
+        send()
+        XCTAssertEqual(sent.map(\.item), ["a"])
+        XCTAssertEqual(sent[0].form, PersonalizationReviewForm(rating: 4, recommended: nil, advantages: "Light"))
+    }
+
+    func testTheRecommendationComesFromTheListUnderTheField() {
+        openKeyed()
+        rate(5)
+        screen.recommendField.onSelectTap?()
+        XCTAssertTrue(screen.dropdown.isShown)
+        XCTAssertEqual(screen.dropdown.items.map(\.text), ["I recommend this product", "I do not recommend this product"])
+        let rows = KitTest.views(PersonalizationDropdown.Row.self, in: screen.dropdown)
+        rows[1].sendActions(for: .touchUpInside)
+        XCTAssertFalse(screen.dropdown.isShown)
+        XCTAssertEqual(screen.recommendField.text, "I do not recommend this product")
+        send()
+        XCTAssertEqual(sent[0].form.recommended, false)
+    }
+
+    func testTheListOfTheRecommendationClosesWithTheScreen() {
+        openKeyed()
+        screen.recommendField.onSelectTap?()
+        XCTAssertTrue(screen.dropdown.isShown)
+        screen.removeFromSuperview()
+        XCTAssertFalse(screen.dropdown.isShown)
+    }
+
+    // MARK: - The sending
+
+    func testWhileItSendsTheFormIsOffAndASecondTapDoesNothing() {
+        addsPhotos()
+        open()
+        rate(4)
+        write("Light", in: screen.advantagesField)
+        screen.nextButton.sendActions(for: .touchUpInside)
+        rate(3)
+        send()
+        XCTAssertTrue(screen.isSubmitting)
+        XCTAssertTrue(screen.send.isLoading)
+        XCTAssertFalse(screen.recommendField.isEnabled)
+        XCTAssertFalse(screen.commentField.isEnabled)
+        XCTAssertFalse(screen.previousButton.isEnabled)
+        XCTAssertFalse(screen.nextButton.isEnabled)
+        XCTAssertNil(screen.stars.onChange)
+        screen.send.button.sendActions(for: .touchUpInside)
+        screen.nextButton.sendActions(for: .touchUpInside)
+        screen.photos.onAdd?()
+        screen.recommendField.onSelectTap?()
+        write("Late", in: screen.commentField)
+        pause()
+        XCTAssertEqual(sent.map(\.item), ["b"])
+        XCTAssertTrue(picks.isEmpty)
+        XCTAssertFalse(screen.dropdown.isShown)
+        XCTAssertEqual(screen.currentItem?.id, "b")
+        XCTAssertEqual(screen.commentField.text, "", "no edit during the sending")
+    }
+
+    func testASentReviewLeavesAndTheNextProductIsShownFromTheTop() {
+        open()
+        screen.nextButton.sendActions(for: .touchUpInside)
+        rate(5)
+        write("Light", in: screen.advantagesField)
+        screen.body.scroll.setContentOffset(CGPoint(x: 0, y: 120), animated: false)
+        send()
+        answer(.ok)
+        XCTAssertEqual(toasts, ["Thank you! Your review has been sent."])
+        XCTAssertEqual(submitted.map(\.item), ["b"])
+        XCTAssertEqual(submitted.first?.form.advantages, "Light")
+        XCTAssertEqual(screen.items.map(\.id), ["a", "c"])
+        XCTAssertEqual(screen.currentItem?.id, "c", "the next one")
+        XCTAssertEqual(screen.stars.filledStars, 0)
+        XCTAssertEqual(screen.advantagesField.text, "")
+        XCTAssertEqual(screen.body.scroll.contentOffset.y, -screen.body.scroll.adjustedContentInset.top, accuracy: 0.5)
+        XCTAssertFalse(screen.isSubmitting)
+        XCTAssertNotNil(screen.stars.onChange)
+
+        rate(4)
+        send()
+        answer(.ok)
+        XCTAssertEqual(screen.currentItem?.id, "a", "no next one: the previous")
+        XCTAssertFalse(shows(screen.navigation))
+        XCTAssertEqual(finished, 0)
+
+        rate(3)
+        send()
+        answer(.ok)
+        XCTAssertNil(screen.currentItem)
+        XCTAssertEqual(finished, 1)
+        XCTAssertEqual(submitted.map(\.item), ["b", "c", "a"])
+        XCTAssertTrue(shows(screen.finishedState))
+        XCTAssertFalse(shows(screen.form))
+        XCTAssertEqual(screen.finishedState.message, "You have reviewed everything.")
+    }
+
+    func testAnErrorAndAnExceptionKeepWhatWasEntered() {
+        open()
+        rate(2)
+        write("Text", in: screen.commentField)
+        send()
+        answer(.error("The shop is closed"))
+        send()
+        answer(.error(nil))
+        send()
+        answers.removeFirst().resume(throwing: Failed())
+        pause()
+        XCTAssertEqual(toasts, ["The shop is closed", "Could not send the review. Try again.", "Could not send the review. Try again."])
+        XCTAssertTrue(submitted.isEmpty)
+        XCTAssertEqual(screen.currentItem?.id, "a")
+        XCTAssertEqual(screen.stars.filledStars, 2)
+        XCTAssertEqual(screen.commentField.text, "Text")
+        XCTAssertTrue(screen.send.button.isEnabled)
+        XCTAssertTrue(screen.commentField.isEnabled)
+    }
+
+    // MARK: - The products
+
+    func testPreviousAndNextAtTheEdges() {
+        open()
+        XCTAssertFalse(shows(screen.previousButton))
+        XCTAssertEqual(frame(screen.nextButton).width, 370, accuracy: 0.5)
+        screen.nextButton.sendActions(for: .touchUpInside)
+        window.layoutIfNeeded()
+        XCTAssertEqual(frame(screen.previousButton).width, 179, accuracy: 0.5)
+        XCTAssertEqual(frame(screen.nextButton).minX - frame(screen.previousButton).maxX, 12, accuracy: 0.5)
+        screen.nextButton.sendActions(for: .touchUpInside)
+        window.layoutIfNeeded()
+        XCTAssertFalse(shows(screen.nextButton))
+        XCTAssertEqual(frame(screen.previousButton).width, 370, accuracy: 0.5)
+        screen.items = items("c")
+        XCTAssertFalse(shows(screen.navigation))
+    }
+
+    func testEveryProductKeepsItsOwnDraft() {
+        addsPhotos()
+        open()
+        rate(4)
+        write("Light", in: screen.advantagesField)
+        screen.dropdown.onSelected?(PersonalizationNewReviewScreen.yesId)
+        pick(0..<2)
+        screen.nextButton.sendActions(for: .touchUpInside)
+        XCTAssertEqual(screen.stars.filledStars, 0)
+        XCTAssertEqual(screen.advantagesField.text, "")
+        XCTAssertEqual(screen.recommendField.text ?? "", "")
+        XCTAssertTrue(screen.photos.photos.isEmpty)
+        XCTAssertFalse(screen.send.button.isEnabled)
+        screen.previousButton.sendActions(for: .touchUpInside)
+        XCTAssertEqual(screen.stars.filledStars, 4)
+        XCTAssertEqual(screen.advantagesField.text, "Light")
+        XCTAssertEqual(screen.recommendField.text, "I recommend this product")
+        XCTAssertEqual(screen.photos.photos, photos(0..<2))
+    }
+
+    func testTheStartProductIsForTheFirstShowOnly() {
+        screen.startItemId = "b"
+        XCTAssertEqual(screen.currentItem?.id, "b")
+        screen.startItemId = "nobody"
+        XCTAssertEqual(screen.currentItem?.id, "b")
+        open()
+        screen.startItemId = "c"
+        XCTAssertEqual(screen.currentItem?.id, "b")
+        let another = PersonalizationNewReviewScreen()
+        another.startItemId = "c"
+        another.items = items("a", "b", "c", "c")
+        XCTAssertEqual(another.currentItem?.id, "c")
+        XCTAssertEqual(another.items.count, 3)
+    }
+
+    func testANewListKeepsTheProductOrTakesTheNearestOne() {
+        open()
+        rate(4)
+        screen.nextButton.sendActions(for: .touchUpInside)
+        rate(3)
+        screen.items = items("z", "b", "c")
+        XCTAssertEqual(screen.currentItem?.id, "b")
+        XCTAssertEqual(screen.stars.filledStars, 3)
+        XCTAssertNil(screen.drafts["a"], "a vanished product has no draft")
+        screen.items = items("z", "c")
+        XCTAssertEqual(screen.currentItem?.id, "c", "the next one")
+        screen.items = items("z")
+        XCTAssertEqual(screen.currentItem?.id, "z", "the previous one")
+        screen.items = items("x", "y")
+        XCTAssertEqual(screen.currentItem?.id, "x")
+        screen.items = []
+        XCTAssertNil(screen.currentItem)
+        XCTAssertTrue(shows(screen.finishedState))
+        XCTAssertEqual(finished, 0, "nothing was sent")
+    }
+
+    func testANewListDuringTheSendingWaitsForTheAnswer() {
+        open()
+        rate(4)
+        send()
+        screen.items = items("a", "x", "c")
+        XCTAssertEqual(screen.currentItem?.id, "a")
+        XCTAssertEqual(screen.items.map(\.id), ["a", "x", "c"], "the host reads what it gave")
+        answer(.ok)
+        XCTAssertEqual(screen.items.map(\.id), ["x", "c"], "without the sent one")
+        XCTAssertEqual(screen.currentItem?.id, "c", "the next of the old order")
+
+        rate(2)
+        send()
+        screen.items = items("x")
+        answer(.error("No"))
+        XCTAssertEqual(screen.currentItem?.id, "x")
+        XCTAssertEqual(toasts, ["Thank you! Your review has been sent."], "no error about a product that is not here")
+    }
+
+    // MARK: - Late answers
+
+    func testAnAnswerAfterTheScreenWasLeftOnlyRemovesTheProduct() {
+        screen.items = items("a")
+        open()
+        rate(4)
+        send()
+        screen.removeFromSuperview()
+        answer(.ok)
+        XCTAssertTrue(toasts.isEmpty)
+        XCTAssertTrue(submitted.isEmpty)
+        XCTAssertEqual(finished, 0)
+        XCTAssertTrue(screen.items.isEmpty)
+        window.addSubview(screen)
+        XCTAssertTrue(spin(until: { self.finished == 1 }), "the host closes the screen when it is shown")
+        screen.removeFromSuperview()
+        window.addSubview(screen)
+        pause()
+        XCTAssertEqual(finished, 1)
+    }
+
+    func testAnAnswerOfAnotherInstanceTouchesNoOtherProduct() {
+        open()
+        rate(4)
+        send()
+        screen.attach(FakeSDK(shopId: "new-review-other"))
+        XCTAssertFalse(screen.isSubmitting, "the form is free")
+        screen.nextButton.sendActions(for: .touchUpInside)
+        rate(2)
+        send()
+        answer(.ok)
+        XCTAssertTrue(toasts.isEmpty)
+        XCTAssertTrue(submitted.isEmpty)
+        XCTAssertTrue(screen.isSubmitting, "the second one still goes")
+        XCTAssertEqual(screen.currentItem?.id, "b")
+        answer(.error("No"))
+        XCTAssertEqual(toasts, ["No"])
+        XCTAssertEqual(screen.items.map(\.id), ["b", "c"], "the sent product is not here")
+        XCTAssertEqual(screen.stars.filledStars, 2)
+    }
+
+    func testTheScreenIsFreedWhileItSends() {
+        weak var freed: PersonalizationNewReviewScreen?
+        autoreleasepool {
+            open()
+            rate(4)
+            send()
+            freed = screen
+            screen.removeFromSuperview()
+            screen = PersonalizationNewReviewScreen()
+        }
+        XCTAssertTrue(spin(until: { freed == nil }))
+    }
+
+    // MARK: - The photos
+
+    func testThePhotosAreAskedOnceAndNotOverTheLimit() {
+        screen.maxPhotos = 3
+        addsPhotos()
+        open()
+        XCTAssertEqual(screen.photosHint.attributedText?.string, "Up to 3 photos")
+        screen.photos.onAdd?()
+        screen.photos.onAdd?()
+        XCTAssertTrue(spin(until: { !self.picking.isEmpty }))
+        pause()
+        XCTAssertEqual(picks, [3], "one picker at a time")
+        picking.removeFirst().resume(returning: [])
+        pause()
+        XCTAssertTrue(screen.photos.photos.isEmpty, "changed their mind")
+        pick(0..<2)
+        pick(2..<6)
+        XCTAssertEqual(picks, [3, 3, 1])
+        XCTAssertEqual(screen.photos.photos, photos(0..<3), "the extra ones are dropped")
+        screen.photos.onAdd?()
+        pause()
+        XCTAssertEqual(picks.count, 3, "no place")
+        rate(5)
+        send()
+        XCTAssertEqual(sent[0].form.photos, photos(0..<3))
+    }
+
+    func testPickedPhotosBelongToTheProductTheyWerePickedFor() {
+        addsPhotos()
+        open()
+        screen.photos.onAdd?()
+        XCTAssertTrue(spin(until: { !self.picking.isEmpty }))
+        screen.nextButton.sendActions(for: .touchUpInside)
+        picking.removeFirst().resume(returning: photos(0..<1))
+        pause()
+        XCTAssertTrue(screen.photos.photos.isEmpty)
+        screen.previousButton.sendActions(for: .touchUpInside)
+        XCTAssertEqual(screen.photos.photos, photos(0..<1))
+    }
+
+    func testAPhotoIsRemovedOnItsTileAndInTheViewer() {
+        addsPhotos()
+        open()
+        pick(0..<3)
+        screen.photos.onRemove?(0)
+        XCTAssertEqual(screen.photos.photos, photos(1..<3))
+        screen.photos.onPhotoTap?(1)
+        let viewer = viewers[0]
+        XCTAssertEqual(viewer.selectedIndex, 1)
+        viewer.onRemove?(1)
+        XCTAssertEqual(screen.photos.photos, photos(1..<2))
+        XCTAssertEqual(viewer.photos, photos(1..<2))
+        XCTAssertEqual(screen.draft.photos, photos(1..<2))
+    }
+
+    // MARK: - The keyboard
+
+    func testTheKeyboardKeepsTheFieldInSightAndTheButtonWithTheLastOne() {
+        openKeyed()
+        let keyboard = CGRect(x: 0, y: 874 - 336, width: 402, height: 336)
+        for field in [screen.advantagesField, screen.commentField] {
+            XCTAssertTrue(field.textView.becomeFirstResponder())
+            spin(until: { false }, seconds: 0.4)
+            NotificationCenter.default.post(
+                name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: keyboard)]
+            )
+            XCTAssertTrue(
+                spin(until: { self.frame(field).maxY <= keyboard.minY - 15.5 && self.frame(field).minY >= 0 }, seconds: 2),
+                "the field at \(frame(field))"
+            )
+        }
+        XCTAssertTrue(spin(until: { self.frame(self.screen.send).maxY <= keyboard.minY - 15.5 }, seconds: 2), "Send at \(frame(screen.send))")
+        screen.endEditing(true)
+    }
+
+    func testWhatTheKeyboardWritesOnLeavingIsNotTaken() {
+        openKeyed()
+        rate(4)
+        XCTAssertTrue(screen.commentField.textView.becomeFirstResponder())
+        write("Text", in: screen.commentField)
+        let view = screen.commentField.textView
+        let observer = NotificationCenter.default.addObserver(forName: UITextView.textDidEndEditingNotification, object: view, queue: nil) { _ in
+            view.text = "Texture"
+            NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: view)
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        send()
+        XCTAssertEqual(sent[0].form.comment, "Text")
+        XCTAssertEqual(screen.commentField.text, "Text")
+        answer(.error(nil))
+        XCTAssertEqual(screen.commentField.text, "Text")
+    }
+
+    func testATapPastTheFieldsHidesTheKeyboardAndOneInAFieldDoesNot() {
+        open()
+        XCTAssertFalse(screen.isOutsideFields(screen.commentField.textView))
+        XCTAssertTrue(screen.isOutsideFields(screen.productBox))
+        XCTAssertTrue(screen.isOutsideFields(screen.form))
+    }
+
+    // MARK: - The code, VoiceOver, the height
+
+    func testTheCodeGoesOutOnEveryShowButNotWithoutAName() {
+        open()
+        XCTAssertEqual(reported, ["new_review"])
+        screen.removeFromSuperview()
+        screen.screenName = nil
+        window.addSubview(screen)
+        XCTAssertEqual(reported.count, 1)
+    }
+
+    func testVoiceOverNamesTheStarsAndTheFields() {
+        open()
+        XCTAssertEqual(screen.stars.accessibilityLabel, "Rating")
+        XCTAssertEqual(screen.stars.accessibilityTraits, .adjustable)
+        XCTAssertEqual(screen.advantagesField.textView.accessibilityLabel, "Advantages")
+        XCTAssertEqual(screen.commentField.textView.accessibilityLabel, "Comment")
+    }
+
+    func testWithoutAScrollOfItsOwnTheHeightIsTheContents() {
+        screen.isScrollEnabled = false
+        screen.translatesAutoresizingMaskIntoConstraints = false
+        window.addSubview(screen)
+        NSLayoutConstraint.activate([
+            screen.topAnchor.constraint(equalTo: window.topAnchor),
+            screen.leadingAnchor.constraint(equalTo: window.leadingAnchor),
+            screen.widthAnchor.constraint(equalToConstant: 402)
+        ])
+        window.layoutIfNeeded()
+        XCTAssertEqual(screen.bounds.height, frame(screen.navigation).maxY + 16, accuracy: 0.5)
+    }
+}

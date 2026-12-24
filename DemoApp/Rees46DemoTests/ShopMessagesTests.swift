@@ -401,7 +401,7 @@ final class ShopMessagesTests: XCTestCase {
     }
 
     func testTheBadgeIsTheLastQuestionsSumAndGoesWithTheCustomer() {
-        let badge = ShopMessagesBadge()
+        let badge = ShopAccountBadge()
         let anna = ShopCustomer(phone: phone)
         var shown: [Int?] = []
         var waiting: [CheckedContinuation<Int, Error>] = []
@@ -440,7 +440,7 @@ final class ShopMessagesTests: XCTestCase {
     }
 
     func testTheBadgesNextQuestionCancelsTheOneBefore() {
-        let badge = ShopMessagesBadge()
+        let badge = ShopAccountBadge()
         var cancelled: [Int] = []
         var shown: [Int?] = []
         var asked = 0
