@@ -14,7 +14,8 @@ import UIKit
 /// Товары — `items` хоста; показан `startItemId`, без него — первый. Введённое хранится по `id` товара,
 /// пока экран жив: переход к соседнему его не теряет. Новый список оставляет показанный товар, если он в
 /// нём есть, иначе показывает ближайший; введённое для исчезнувших выбрасывается. Во время отправки
-/// список ждёт её ответа.
+/// список ждёт её ответа. Отправленные `id` экран помнит: список, который хост изменил, но ещё не
+/// перечитал, их в форму не вернёт.
 ///
 /// Отправка — `submit` хоста: `reviews/create` требует секрет магазина, а кит его не хранит и не шлёт.
 /// Обязательна только оценка: без неё кнопка неактивна. Пока идёт отправка, кнопка в загрузке, форма и
@@ -102,14 +103,14 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
 
     // MARK: - Данные хоста
 
-    /// Товары, которые ждут отзыва; повторы `id` убираются. Список, заданный во время отправки, — на
+    /// Товары, которые ждут отзыва; повторы `id` и уже отправленные убираются. Список, заданный во время отправки, — на
     /// экране после её ответа, без отправленного товара.
     public var items: [PersonalizationReviewItem] {
         get { pendingItems ?? shownItems }
         set {
             let list = ReviewScreenParts.unique(newValue, by: \.id)
             givenItems = list
-            if isSubmitting { pendingItems = list } else { apply(list) }
+            if isSubmitting { pendingItems = notSent(list) } else { apply(list) }
         }
     }
 
@@ -336,6 +337,8 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
     private weak var viewer: PersonalizationReviewPhotoViewer?
     /// Отзыв отправлен и мог быть последним: `onFinished` — когда экран показан.
     private var finishDue = false
+    /// Отзывы на них отправлены: до другого покупателя в форму не возвращаются.
+    private var sentIds: Set<String> = []
     /// Номер отправки: ответ прежнего покупателя не нужен.
     private var submitSeq = 0
     private var scrollObservation: NSKeyValueObservation?
@@ -648,7 +651,8 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
 
     /// Новый список: показанный товар остаётся, если он в нём есть. Иначе ближайший: следующий по
     /// прежнему порядку, затем предыдущий, а если из прежних никого — на том же месте.
-    private func apply(_ list: [PersonalizationReviewItem]) {
+    private func apply(_ given: [PersonalizationReviewItem]) {
+        let list = notSent(given)
         let old = shownItems
         let ids = Set(list.map(\.id))
         shownItems = list
@@ -663,6 +667,10 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
             next = startItemId.flatMap { ids.contains($0) ? $0 : nil } ?? list.first?.id
         }
         show(itemId: next)
+    }
+
+    private func notSent(_ list: [PersonalizationReviewItem]) -> [PersonalizationReviewItem] {
+        list.filter { !sentIds.contains($0.id) }
     }
 
     /// Товар на экран, с начала прокрутки.
@@ -740,8 +748,15 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
             log("the host's submit failed (\(OrderScreenParts.logKind(of: error)))")
         }
         isSubmitting = false
-        if isSent { finishDue = true }
-        applyPending(without: isSent ? item.id : nil)
+        if isSent {
+            finishDue = true
+            sentIds.insert(item.id)
+        }
+        // Список, что ждал ответа отправки, — на экран, без отправленного товара.
+        let list = items
+        pendingItems = nil
+        apply(list)
+        renderPhotos()
         guard reporter.isShowing else { return }
         if isSent {
             showToast(sentText ?? Self.defaultSentText)
@@ -751,14 +766,6 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
             showToast(OrderScreenParts.text(message, or: errorText ?? Self.defaultErrorText))
         }
         finishIfDone()
-    }
-
-    /// Список, что ждал ответа отправки, — на экран, без отправленного товара.
-    private func applyPending(without sentId: String?) {
-        let list = items.filter { $0.id != sentId }
-        pendingItems = nil
-        apply(list)
-        renderPhotos()
     }
 
     /// `onFinished`: отправлен последний отзыв и экран показан.
@@ -806,6 +813,7 @@ public final class PersonalizationNewReviewScreen: UIView, UIGestureRecognizerDe
         isSubmitting = false
         isPickingPhotos = false
         finishDue = false
+        sentIds = []
         drafts = [:]
         pendingItems = nil
         currentId = nil

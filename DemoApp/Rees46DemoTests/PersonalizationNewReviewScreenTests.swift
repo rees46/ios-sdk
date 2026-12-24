@@ -398,6 +398,34 @@ final class PersonalizationNewReviewScreenTests: XCTestCase {
         XCTAssertEqual(toasts, ["Thank you! Your review has been sent."], "no error about a product that is not here")
     }
 
+    func testASentProductDoesNotComeBackWithAnOldListOfTheHost() {
+        screen.items = items("a", "b")
+        open()
+        rate(4)
+        send()
+        // Changed, but not read again; one during the sending as well.
+        screen.items = items("a", "b", "c")
+        answer(.ok)
+        XCTAssertEqual(screen.items.map(\.id), ["b", "c"])
+        screen.items = items("a", "c")
+        XCTAssertEqual(screen.items.map(\.id), ["c"])
+        rate(4)
+        send()
+        screen.items = items("a", "c")
+        XCTAssertEqual(screen.items.map(\.id), ["c"], "the first one is sent, the second is on its way")
+        answer(.ok)
+        XCTAssertEqual(finished, 1)
+
+        screen.items = items("c", "a")
+        XCTAssertTrue(screen.items.isEmpty)
+        XCTAssertTrue(shows(screen.finishedState), "after the end too")
+        screen.items = items("a", "d")
+        XCTAssertEqual(screen.currentItem?.id, "d", "a new one is not sent yet")
+        XCTAssertEqual(finished, 1)
+        screen.attach(FakeSDK(shopId: "new-review-other"))
+        XCTAssertEqual(screen.items.map(\.id), ["a", "d"], "another customer has sent nothing")
+    }
+
     // MARK: - Late answers
 
     func testAnAnswerAfterTheScreenWasLeftOnlyRemovesTheProduct() {

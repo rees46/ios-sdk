@@ -437,13 +437,18 @@ final class PersonalizationReviewsScreenTests: XCTestCase {
         XCTAssertEqual(asked, [1, 1])
         XCTAssertEqual(ids, ["a"], "the list stays meanwhile")
         XCTAssertTrue(shows(screen.listBox))
-        answer(page(["b", "a"], waiting: 1))
+        // One more while it loads: the newer answer counts, the older one is not waited for.
+        screen.reload()
+        waitForALoad(2)
+        answer(page(["b", "a"], waiting: 1), at: 1)
         XCTAssertEqual(ids, ["b", "a"])
         XCTAssertEqual(screen.waitingCount, 1)
+        answer(page(["a"], waiting: 2))
+        XCTAssertEqual(ids, ["b", "a"])
         screen.removeFromSuperview()
         screen.reload()
         pause()
-        XCTAssertEqual(asked.count, 2)
+        XCTAssertEqual(asked.count, 3)
     }
 
     func testAProductIsAButtonOnlyWithAHandler() {
