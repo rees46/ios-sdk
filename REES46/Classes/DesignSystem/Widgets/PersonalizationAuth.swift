@@ -495,10 +495,8 @@ final class AuthScreenBody: UIView {
     /// Каретка активного `UITextView` внутри `view`; у однострочных полей его нет — `nil`.
     private func caret(in view: UIView) -> CGRect? {
         guard let text = activeTextView(in: view), let end = text.selectedTextRange?.end else { return nil }
-        var caret = text.caretRect(for: end)
+        let caret = text.caretRect(for: end)
         guard !caret.isNull, !caret.isInfinite else { return nil }
-        // Набранное, до чего поле ещё не прокрутилось само, — у его края.
-        caret.origin.y = max(text.bounds.minY, min(caret.minY, text.bounds.maxY - caret.height))
         return text.convert(caret, to: scroll)
     }
 
