@@ -820,6 +820,17 @@ final class PersonalizationNewReviewScreenTests: XCTestCase {
         XCTAssertGreaterThan(frame(screen.commentField).height + 32, 192, "the whole field does not fit")
     }
 
+    func testTheEndOfALongTextPutInAtOnceIsOverTheKeyboard() {
+        _ = carets(CGSize(width: 874, height: 402), keyboard: 210, lines: 1)
+        let view = screen.commentField.textView
+        view.insertText(String(repeating: "\nline", count: 30))
+        window.layoutIfNeeded()
+        spin(until: { false }, seconds: 0.4)
+        let caret = view.convert(view.caretRect(for: view.endOfDocument), to: screen)
+        XCTAssertLessThanOrEqual(caret.maxY, 192, "the caret at \(caret)")
+        XCTAssertGreaterThanOrEqual(caret.minY, 0, "the caret at \(caret)")
+    }
+
     func testAFieldThatFitsStaysWholeOverTheKeyboard() {
         for caret in carets(CGSize(width: 402, height: 874), keyboard: 336) { XCTAssertLessThanOrEqual(caret.maxY, 538) }
         XCTAssertLessThanOrEqual(frame(screen.commentField).maxY, 538 - 15.5)
