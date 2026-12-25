@@ -39,7 +39,7 @@ final class PersonalizationToastTests: XCTestCase {
     func testAtTheBottomAndAtTheTop16FromTheEdgeAndCentred() {
         guard let bottom = PersonalizationToast.show("Copied", in: container) else { return XCTFail("not shown") }
         let atBottom = frame(bottom)
-        XCTAssertEqual(atBottom.height, 50, accuracy: 0.5, "16 + 18 + 16")
+        XCTAssertEqual(atBottom.height, 50, accuracy: 0.5, "14 + 22 + 14, as 16 + 18 + 16 of the mock-up")
         XCTAssertEqual(atBottom.maxY, 844 - 16, accuracy: 0.01)
         XCTAssertEqual(atBottom.midX, 195, accuracy: 0.5)
 
@@ -56,6 +56,37 @@ final class PersonalizationToastTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(wrapped.minX, 16 - 0.01)
         XCTAssertLessThanOrEqual(wrapped.maxX, 390 - 16 + 0.01)
         XCTAssertGreaterThan(wrapped.height, 50, "more than one line")
+    }
+
+    /// The letters of the toast's font top to bottom, ascender to descender, as UIFont reports them.
+    private var letters: CGFloat {
+        let font = PersonalizationTheme.current.font(18, .medium)
+        return font.ascender - font.descender
+    }
+
+    private func label(in view: UIView) -> UILabel? {
+        for sub in view.subviews {
+            if let label = sub as? UILabel { return label }
+            if let found = label(in: sub) { return found }
+        }
+        return nil
+    }
+
+    func testEachLineHoldsTheLettersOfItsFontAndOneLineStays50() {
+        guard let short = PersonalizationToast.show("Copied", in: container),
+              let shortLabel = label(in: short) else { return XCTFail("not shown") }
+        XCTAssertEqual(frame(short).height, 50, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(shortLabel.bounds.height, letters, "one line holds its letters")
+
+        // The server's message the demo showed: two lines on a 390-wide screen.
+        let text = "Transactional campaign for SMS notifications is not configured"
+        guard let long = PersonalizationToast.show(text, in: container),
+              let longLabel = label(in: long) else { return XCTFail("not shown") }
+        container.layoutIfNeeded()
+        let width = (text as NSString).size(withAttributes: [.font: PersonalizationTheme.current.font(18, .medium)]).width
+        XCTAssertGreaterThan(width, longLabel.bounds.width, "wraps")
+        XCTAssertLessThan(width, longLabel.bounds.width * 2, "into two lines")
+        XCTAssertGreaterThanOrEqual(longLabel.bounds.height, letters * 2, "two lines hold the letters of both")
     }
 
     func testTouchesGoThroughToTheScreenUnderneath() {

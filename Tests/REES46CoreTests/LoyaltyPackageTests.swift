@@ -2,8 +2,9 @@
 //  LoyaltyPackageTests.swift
 //  REES46CoreTests
 //
-//  `loyalty.join`, `getStatus` and `getPromotions` without a server: the requests they build, the
-//  arguments they refuse, and what they make of each answer of the proposed fixture.
+//  `loyalty.join`, `getStatus`, `getPromotions`, `sendCode` and `checkCode` without a server: the requests
+//  they build — with the common fields the core adds —, the arguments they refuse, and what they make of
+//  each answer of the proposed fixture.
 //
 
 import XCTest
@@ -18,6 +19,9 @@ final class LoyaltyPackageTests: XCTestCase {
             let make = { try Self.request(for: item) }
             if item.item.request != nil {
                 FixtureMatching.assert(try make(), is: item)
+                if let common = item.commonFields {
+                    XCTAssertEqual(Self.commonFields(of: try make()), Set(common), "\(item.name): the common fields")
+                }
             } else {
                 FixtureMatching.assertRefused(item, make)
             }
@@ -42,6 +46,12 @@ final class LoyaltyPackageTests: XCTestCase {
                 FixtureMatching.assert(try FixtureMatching.outcome(of: item, for: request, call: "loyalty.getPromotions"), as: item) {
                     $0.map(Self.json(promotion:))
                 }
+            case "sendCode":
+                let request = try LoyaltyAPIImpl.sendCodeRequest(shopSecret: "s", phone: "+7", event: "login")
+                FixtureMatching.assert(try FixtureMatching.outcome(of: item, for: request, call: LoyaltyAPIImpl.sendCodeCall), as: item) { _ in NSNull() }
+            case "checkCode":
+                let request = try LoyaltyAPIImpl.checkCodeRequest(shopSecret: "s", phone: "+7", event: "login", code: "1")
+                FixtureMatching.assert(try FixtureMatching.outcome(of: item, for: request, call: LoyaltyAPIImpl.checkCodeCall), as: item) { $0 }
             default:
                 XCTFail("\(item.name): a method the test does not know")
             }
@@ -133,9 +143,26 @@ final class LoyaltyPackageTests: XCTestCase {
                 locationId: args["locationId"] as? String, promoCodes: args["promoCodes"] as? [String],
                 chargeBonuses: args["chargeBonuses"] as? Bool, currentTime: args["currentTime"] as? String
             ).coreRequest
+        case "sendCode":
+            return try LoyaltyAPIImpl.sendCodeRequest(
+                shopSecret: args["shopSecret"] as? String ?? "", phone: args["phone"] as? String ?? "", event: args["event"] as? String ?? ""
+            ).coreRequest
+        case "checkCode":
+            return try LoyaltyAPIImpl.checkCodeRequest(
+                shopSecret: args["shopSecret"] as? String ?? "", phone: args["phone"] as? String ?? "",
+                event: args["event"] as? String ?? "", code: args["code"] as? String ?? ""
+            ).coreRequest
         default:
             throw Rees46.SdkError.invalidArgument("a method the test does not know: \(item.method)")
         }
+    }
+
+    /// The common fields the new core adds to `request`, for a device with all of them.
+    private static func commonFields(of request: CoreRequest) -> Set<String> {
+        let fields = CommonFields(shopId: "shop", deviceId: "d", sessionId: "s", stream: "ios", segment: "A")
+        let own: [String: Any] = request.method == .get ? request.query : request.body
+        let added = fields.values(forPath: request.path, own: own, onlyShop: request.secret)
+        return Set(added.filter { $0.value != nil }.keys)
     }
 
     static func json(status: LoyaltyStatus) -> [String: Any] {

@@ -14,6 +14,10 @@ import UIKit
 ///
 /// Тип Input бывает многострочным (`multiline`): не ниже двух с половиной строк, растёт до шести,
 /// дальше прокручивается внутри; текст у верха, Return переводит строку.
+///
+/// В конце поля типа Input может стоять рисунок хоста (`iconEnd`) — например, розетка «подтверждено»
+/// у телефона: размер — как у иконок поля (32 у LG, 24 у MD и SM), цвет `iconEndColor`. Это не
+/// кнопка: своего действия у него нет, нажатие на него ставит фокус в поле.
 public final class PersonalizationInputField: UIView {
 
     public enum Size {
@@ -189,6 +193,25 @@ public final class PersonalizationInputField: UIView {
     /// Показан ли пароль.
     public private(set) var isPasswordVisible = false
 
+    /// Рисунок в конце поля типа Input (например, `PersonalizationIcons.checkRosetteFill` — «подтверждено»);
+    /// `nil` — без него. У остальных типов конец занят их кнопкой, и рисунок не показывается.
+    public var iconEnd: UIImage? {
+        didSet {
+            applyContent()
+            applyStateStyle()
+        }
+    }
+
+    /// Цвет `iconEnd`; `nil` — Text/Hint, как у иконок поля.
+    public var iconEndColor: UIColor? {
+        didSet { applyStateStyle() }
+    }
+
+    /// Подпись `iconEnd` для VoiceOver (например, «Verified»); `nil` или пустая — VoiceOver его не читает.
+    public var iconEndLabel: String? {
+        didSet { applyAccessibility() }
+    }
+
     /// Нажатие на крестик у типа Search. Не задан — поле просто очищается.
     public var onClear: (() -> Void)?
 
@@ -342,7 +365,10 @@ public final class PersonalizationInputField: UIView {
             isPasswordVisible.toggle()
             applyContent()
             applyStateStyle()
-        case .select, .input:
+        case .input:
+            // Рисунок хоста — не кнопка, но нажатие на него ставит фокус в поле.
+            textField.becomeFirstResponder()
+        case .select:
             break
         }
     }
@@ -559,14 +585,15 @@ public final class PersonalizationInputField: UIView {
             textField.isSecureTextEntry = !isPasswordVisible
         case .input:
             startControl.icon = nil
-            endControl.icon = nil
+            endControl.icon = iconEnd
         }
         startControl.isHidden = startControl.icon == nil
         // Лупа — рисунок, а не кнопка: нажатие на неё достаётся полю.
         startControl.isUserInteractionEnabled = type == .number
 
         // Select — не поле ввода: текст не редактируется, нажатие ловит контейнер. У остальных
-        // типов распознаватель выключен: иначе он отменял бы касания кнопок внутри рамки.
+        // типов распознаватель выключен: иначе он отменял бы касания кнопок внутри рамки. Рисунок
+        // хоста в конце Input — не кнопка: нажатие на него ставит фокус в поле.
         textField.isUserInteractionEnabled = type != .select
         endControl.isUserInteractionEnabled = type != .select
         selectTap.isEnabled = type == .select
@@ -611,7 +638,7 @@ public final class PersonalizationInputField: UIView {
         switch type {
         case .search: endControl.isHidden = !(filled && isEnabled)
         case .select, .number, .password: endControl.isHidden = false
-        case .input: endControl.isHidden = true
+        case .input: endControl.isHidden = iconEnd == nil
         }
         startControl.isEnabled = isEnabled && canDecrease
         endControl.isEnabled = isEnabled && (type != .number || canIncrease)
@@ -624,7 +651,8 @@ public final class PersonalizationInputField: UIView {
         switch type {
         case .number: endControl.tintColor = endControl.isEnabled ? secondary : hint
         case .password: endControl.tintColor = isPasswordVisible && isEnabled ? PersonalizationColor.textBrand : hint
-        case .search, .select, .input: endControl.tintColor = hint
+        case .input: endControl.tintColor = iconEndColor ?? hint
+        case .search, .select: endControl.tintColor = hint
         }
 
         let foreground = filled && isEnabled ? PersonalizationColor.textPrimary : hint
@@ -681,7 +709,15 @@ public final class PersonalizationInputField: UIView {
         case .search: endControl.accessibilityLabel = clearLabel
         case .number: endControl.accessibilityLabel = increaseLabel
         case .password: endControl.accessibilityLabel = isPasswordVisible ? hidePasswordLabel : showPasswordLabel
-        case .select, .input: endControl.accessibilityLabel = nil
+        case .input: endControl.accessibilityLabel = iconEndLabel
+        case .select: endControl.accessibilityLabel = nil
+        }
+        // Рисунок в конце Input — картинка с подписью хоста; без подписи VoiceOver его не видит.
+        if type == .input {
+            endControl.isAccessibilityElement = !(iconEndLabel ?? "").isEmpty
+            endControl.accessibilityTraits = .image
+        } else {
+            endControl.isAccessibilityElement = true
         }
         // Select целиком — кнопка: подпись и выбранное значение.
         box.isAccessibilityElement = type == .select

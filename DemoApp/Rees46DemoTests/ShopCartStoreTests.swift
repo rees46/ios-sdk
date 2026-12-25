@@ -1,9 +1,9 @@
 import XCTest
 import REES46
 
-/// The demo shop's cart and favorites (`ShopCartStore`, `ShopFavoritesStore`, compiled into this
-/// target as well): the lines and their sums, the storage, the events each change sends, the
-/// purchase and the restore from the server. Fakes only: no SDK, no server.
+/// The demo shop's cart (`ShopCartStore`, compiled into this target as well): the lines and their
+/// sums, the storage, the events each change sends, the purchase and the restore from the server.
+/// Fakes only: no SDK, no server. The favorites are the kit's store, tested with the kit.
 final class ShopCartStoreTests: XCTestCase {
 
     private var defaults: UserDefaults!
@@ -225,22 +225,6 @@ final class ShopCartStoreTests: XCTestCase {
         XCTAssertEqual(cart.lines.map(\.quantity), [5, 999])
         XCTAssertEqual(events.log, [], "reading sends nothing")
         XCTAssertTrue(defaults.object(forKey: ShopCartStore.key) is String, "the lines are kept as a JSON string")
-    }
-
-    func testTheFavoritesSurviveALaunchAndSendTheirEvents() {
-        let favorites = ShopFavoritesStore(defaults: defaults, events: events)
-        favorites.set(true, for: "1")
-        favorites.set(true, for: "1")
-        favorites.set(true, for: "2")
-        favorites.set(false, for: "2")
-        XCTAssertEqual(ShopFavoritesStore(defaults: defaults, events: events).ids, ["1"])
-        XCTAssertEqual(events.log, ["wish 1", "wish 2", "remove_wish 2"])
-        defaults.set(Data("{".utf8), forKey: ShopFavoritesStore.key)
-        XCTAssertEqual(ShopFavoritesStore(defaults: defaults, events: events).ids, [])
-        defaults.set(3, forKey: ShopFavoritesStore.key)
-        XCTAssertEqual(ShopFavoritesStore(defaults: defaults, events: events).ids, [])
-        defaults.set(#"["1", 2, "", "3"]"#, forKey: ShopFavoritesStore.key)
-        XCTAssertEqual(ShopFavoritesStore(defaults: defaults, events: events).ids, ["1", "3"])
     }
 
     // MARK: - Events
@@ -504,8 +488,6 @@ private final class FakeEvents: ShopCartEvents {
         orders.append(request)
         log.append("purchase \(request.orderId)")
     }
-    func addToFavorites(_ id: String) { log.append("wish \(id)") }
-    func removeFromFavorites(_ id: String) { log.append("remove_wish \(id)") }
 }
 
 private final class FakeRemote: ShopCartRemote {

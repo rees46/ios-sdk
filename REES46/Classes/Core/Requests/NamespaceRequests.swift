@@ -35,25 +35,36 @@ struct NamespaceRequests {
     /// request once the instance takes the call; it throws `Rees46.SdkError.invalidArgument` for an
     /// argument the contract refuses, and then nothing is sent. Cancelling the task cancels the call.
     func result<Value>(_ name: String, _ make: () throws -> ApiRequest<Value>) async -> Result<Value, Rees46.SdkError> {
+        await answer(name, make).result
+    }
+
+    /// `result` and the body of the answer — empty without one —, for a caller that reads the `message`
+    /// of an error's body (`LoyaltyCodes`).
+    func answer<Value>(_ name: String, _ make: () throws -> ApiRequest<Value>) async -> (result: Result<Value, Rees46.SdkError>, body: Data) {
         // `usesCoreV2` is what makes the core a `CoreV2` (`makeCore`).
         guard let instance = Self.onTheNewCore(instance, isTheSdks: isTheSdks, call: name),
               let core = instance.core as? CoreV2 else {
-            return .failure(.notInitialized)
+            return (.failure(.notInitialized), Data())
         }
         let request: ApiRequest<Value>
         do {
             request = try make()
         } catch {
-            let refusal = error as? Rees46.SdkError ?? .invalidArgument(String(describing: error))
-            instance.logger.warning(LogCode.invalidArgument, "\(name): \(refusal.message)", ["call": name])
-            return .failure(refusal)
+            return (.failure(Self.refusal(error, call: name, logger: instance.logger)), Data())
         }
         var coreRequest = request.coreRequest
         if request.host == .app {
             coreRequest.host = instance.config.appDomain
         }
         let response = await core.response(to: coreRequest)
-        return Self.value(of: response, for: request, call: name, logger: instance.logger)
+        return (Self.value(of: response, for: request, call: name, logger: instance.logger), response.body)
+    }
+
+    /// The error of a request `make` refused to build, in the log as `invalid_argument`.
+    static func refusal(_ error: Error, call name: String, logger: SdkLogger) -> Rees46.SdkError {
+        let refusal = error as? Rees46.SdkError ?? .invalidArgument(String(describing: error))
+        logger.warning(LogCode.invalidArgument, "\(name): \(refusal.message)", ["call": name])
+        return refusal
     }
 
     /// `instance` when the method `name` may run on it: the SDK's own, on the new core. Otherwise `nil`
@@ -114,6 +125,9 @@ struct NamespaceRequests {
         let json: Any
         switch response.result {
         case .failure(let error):
+            if let value = request.valueOfFailure?(error, response.body) {
+                return .success(value)
+            }
             return .failure(error)
         case .success(let value):
             json = value

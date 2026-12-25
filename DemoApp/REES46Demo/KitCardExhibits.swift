@@ -306,3 +306,281 @@ private final class PhotoViewerExhibit: UIStackView {
         (responder as? UIViewController)?.present(viewer, animated: true)
     }
 }
+
+/// The account's orders screens with the layout's data (PersonalAccount / Orders): the list — two
+/// current orders and three finished, "Rate products" on every card as in the layout — and the details
+/// of a received order (Repeat and Return) and of an expected one (Repeat and Cancel), the discount and
+/// the free delivery in the success tone, the bonuses in the warning one. They sit in the
+/// showcase's scroll at the height of their content, report no screen to popups v3 (`screenName =
+/// nil`, so they look no SDK up) and send nothing; a tap shows a toast. Pictures ship with the demo.
+enum KitOrderExhibits {
+
+    static func all() -> [ShowcaseViewController.Exhibit] {
+        [
+            ("Orders screen — Current and Finished, “Rate products” on every card", { Exhibits.fullWidth(ordersScreen()) }),
+            ("Order details — received: Repeat and Return", { Exhibits.fullWidth(orderScreen(received, finished: true)) }),
+            ("Order details — expected: Repeat and Cancel", { Exhibits.fullWidth(orderScreen(expected, finished: false)) })
+        ]
+    }
+
+    private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }
+
+    private static func item(_ picture: String, _ price: String, _ quantity: Int) -> PersonalizationOrderItem {
+        PersonalizationOrderItem(id: picture, name: picture.capitalized, price: price, imageUrl: "asset://uikit-\(picture)", quantity: quantity)
+    }
+
+    private static let fourItems = [item("jacket", "500 ₽", 2), item("bottle", "1 500 ₽", 1), item("watch", "350 ₽", 5), item("sneakers", "1 500 ₽", 1)]
+
+    /// The received order of the layout's details: 2 items, the discount, the bonuses and the courier.
+    static let received = PersonalizationOrder(
+        id: "345", number: "345", statusText: "Received on September 30", delivery: "Courier", status: .success, finished: true,
+        items: [item("jacket", "500 ₽", 2), item("bottle", "1 500 ₽", 1)],
+        totals: PersonalizationOrderTotals(
+            title: "2 items",
+            rows: [
+                .init(label: "Subtotal", value: "2 000 ₽"),
+                .init(label: "Discount", value: "−500 ₽", tone: .success),
+                .init(label: "Bonuses", value: "−500", tone: .warning),
+                .init(label: "Delivery", value: "250 ₽", note: "Courier:")
+            ],
+            total: .init(label: "Paid", value: "1 250 ₽")
+        ),
+        actionText: "Rate products"
+    )
+
+    /// The expected order of the layout's details: 5 items to the pickup point, to pay.
+    static let expected = PersonalizationOrder(
+        id: "352", number: "352", statusText: "Expected on October 5", delivery: "Pickup point", status: .info,
+        items: [item("jacket", "500 ₽", 2), item("headphones", "1 500 ₽", 1), item("backpack", "23 000 ₽", 1), item("sunglasses", "1 850 ₽", 1)],
+        totals: PersonalizationOrderTotals(
+            title: "5 items",
+            rows: [
+                .init(label: "Subtotal", value: "27 350 ₽"),
+                .init(label: "Discount", value: "−500 ₽", tone: .success),
+                .init(label: "Bonuses", value: "−500", tone: .warning),
+                .init(label: "Delivery", value: "Free", note: "Pickup point:", tone: .success)
+            ],
+            total: .init(label: "To pay", value: "25 000 ₽")
+        )
+    )
+
+    /// The list of the layout: Current — being assembled and expected; Finished — two received and
+    /// a cancelled one.
+    static let orders: [PersonalizationOrder] = [
+        PersonalizationOrder(
+            id: "360", number: "360", statusText: "Being assembled", delivery: "Courier", status: .neutral, items: fourItems,
+            actionText: "Rate products"
+        ),
+        PersonalizationOrder(
+            id: "358", number: "358", statusText: "Expected on October 7", delivery: "Pickup point", status: .info,
+            items: [item("jacket", "500 ₽", 2)], actionText: "Rate products"
+        ),
+        received,
+        PersonalizationOrder(
+            id: "331", number: "331", statusText: "Received on September 15", delivery: "Pickup point", status: .success, finished: true,
+            items: fourItems, actionText: "Rate products"
+        ),
+        PersonalizationOrder(
+            id: "327", number: "327", statusText: "Cancelled on September 3", delivery: "Courier", status: .warning, finished: true,
+            items: fourItems, actionText: "Rate products"
+        )
+    ]
+
+    private static func ordersScreen() -> PersonalizationOrdersScreen {
+        let screen = PersonalizationOrdersScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
+        screen.onBack = { toast("Back") }
+        screen.onOrderClick = { order in toast(PersonalizationOrderScreen.title(of: order)) }
+        screen.onProductClick = { _, item in toast(item.name ?? item.id) }
+        screen.onOrderAction = { order in toast("Rate products of \(PersonalizationOrderScreen.title(of: order))") }
+        screen.onStartShopping = { toast(PersonalizationOrdersScreen.defaultStartShoppingText) }
+        let orders = Self.orders
+        screen.loader = { orders }
+        return screen
+    }
+
+    private static func orderScreen(_ order: PersonalizationOrder, finished: Bool) -> PersonalizationOrderScreen {
+        let screen = PersonalizationOrderScreen(order: order)
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
+        screen.onBack = { toast("Back") }
+        screen.onProductClick = { _, item in toast(item.name ?? item.id) }
+        screen.onRepeat = { _ in toast(PersonalizationOrderScreen.defaultRepeatText) }
+        if finished {
+            screen.onReturn = { _ in toast(PersonalizationOrderScreen.defaultReturnText) }
+        } else {
+            screen.onCancel = { _ in toast(PersonalizationOrderScreen.defaultCancelText) }
+        }
+        return screen
+    }
+}
+
+/// The account's messages screens with the demo shop's stub (`ShopMessagesStub`): the groups of the layout —
+/// "Mark all as read" clears the badges — and the messages of Orders, 48 of them in pages of 20, in a frame
+/// of its own height: the feed opens at its end and scrolls by itself. What is read here is forgotten with the
+/// page and is not the shop's. They report no screen to popups v3; a tap shows a toast.
+enum KitMessageExhibits {
+
+    /// The height of the feed: a phone's screen under the shop's header.
+    private static let feedHeight: CGFloat = 600
+
+    static func all() -> [ShowcaseViewController.Exhibit] {
+        [
+            ("Messages — the groups of the layout, “Mark all as read”", { Exhibits.fullWidth(messagesScreen()) }),
+            ("Message group — Orders: 48 messages, older pages at the top", { Exhibits.fullWidth(groupScreen()) })
+        ]
+    }
+
+    private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }
+
+    @MainActor
+    private static func inbox() -> ShopInbox {
+        ShopInbox(source: ShopMessagesStub(), read: ShopReadMessages(shop: "showcase", phone: "", defaults: nil))
+    }
+
+    @MainActor
+    private static func messagesScreen() -> PersonalizationMessagesScreen {
+        let screen = PersonalizationMessagesScreen()
+        let inbox = inbox()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.onBack = { toast("Back") }
+        screen.onGroupClick = { group in toast(group.title) }
+        screen.loader = { try await inbox.groups() }
+        screen.onReadAll = { inbox.markAllRead() }
+        return screen
+    }
+
+    @MainActor
+    private static func groupScreen() -> PersonalizationMessageGroupScreen {
+        let screen = PersonalizationMessageGroupScreen(
+            group: PersonalizationInboxGroup(id: "orders", title: "Orders", details: "Order and return status updates", avatarView: .info)
+        )
+        let inbox = inbox()
+        screen.screenName = nil
+        screen.onBack = { toast("Back") }
+        screen.loader = { page in try await inbox.page(page, of: "orders") }
+        screen.onRead = { messages in inbox.markRead(messages.map(\.id)) }
+        screen.heightAnchor.constraint(equalToConstant: feedHeight).isActive = true
+        return screen
+    }
+}
+
+/// The account's reviews screens with the demo shop's stub (`ShopReviewsStub`): the list — twelve reviews in two
+/// pages, three products wait — and the form for them, with the photos the shop's own form does not have: the
+/// stub of a picker gives the bundled pictures. What is sent here is forgotten with the page. They report no
+/// screen to popups v3.
+enum KitReviewExhibits {
+
+    static func all() -> [ShowcaseViewController.Exhibit] {
+        [
+            ("Reviews — the waiting products, twelve reviews in two pages, the statuses", { Exhibits.fullWidth(reviewsScreen()) }),
+            ("New review — three products, the photos from a stub of a picker", { Exhibits.fullWidth(newReviewScreen()) })
+        ]
+    }
+
+    private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }
+
+    @MainActor
+    private static func reviews() -> ShopReviews {
+        ShopReviews(source: ShopReviewsStub(kept: ShopKeptReviews(owner: "showcase", defaults: nil)), owner: "showcase", memory: ShopReviewsMemory())
+    }
+
+    @MainActor
+    private static func reviewsScreen() -> PersonalizationReviewsScreen {
+        let screen = PersonalizationReviewsScreen()
+        let reviews = reviews()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
+        screen.onBack = { toast("Back") }
+        screen.onWaitingClick = { toast(PersonalizationReviewsScreen.defaultWaitingText) }
+        screen.onProductClick = { review in toast(review.name) }
+        screen.loader = { page in try await reviews.page(page) }
+        return screen
+    }
+
+    @MainActor
+    private static func newReviewScreen() -> PersonalizationNewReviewScreen {
+        let screen = PersonalizationNewReviewScreen()
+        let reviews = reviews()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.imageLoader = { view, url in DemoImageLoader.shared.load(url, into: view) }
+        // The three that wait are the first ones.
+        screen.items = Array(reviews.waiting.prefix(3))
+        screen.onAddPhotos = { left in Array(KitCardExhibits.photos(5).prefix(min(2, left))) }
+        screen.onBack = { toast("Back") }
+        screen.submit = { item, form in await reviews.submit(item, form) }
+        screen.onFinished = { toast(PersonalizationNewReviewScreen.defaultFinishedText) }
+        return screen
+    }
+}
+
+/// The login and the registration of the kit with the demo shop's stub of codes: no SMS goes out, any
+/// code but 000000 signs in; the note under the steps says so. The ends of the flows show a toast. Then
+/// the personal info with the layout's customer: the phone verified, the e-mail not, "Confirm e-mail" with
+/// a toast, and "Save" on a stub that answers ok in half a second.
+enum KitAuthExhibits {
+
+    static func all() -> [ShowcaseViewController.Exhibit] {
+        [
+            ("Login screen — phone, then the code; the demo's stub: 000000 is a wrong code", { Exhibits.fullWidth(loginScreen()) }),
+            ("Registration screen — the form, the code, the success; the same stub", { Exhibits.fullWidth(registrationScreen()) }),
+            ("Personal info — the layout's customer; Save is a stub: half a second, then saved", { Exhibits.fullWidth(profileScreen()) })
+        ]
+    }
+
+    /// The showcase's save: nothing is kept, the answer is ok in half a second.
+    private final class ProfileSaveStub: PersonalizationProfileSource {
+        func save(form: PersonalizationProfileForm) async -> PersonalizationProfileSaveResult {
+            try? await _Concurrency.Task.sleep(nanoseconds: 500_000_000)
+            return .ok
+        }
+    }
+
+    private static func profileScreen() -> PersonalizationProfileEditScreen {
+        let screen = PersonalizationProfileEditScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.source = ProfileSaveStub()
+        screen.validatePhone = ShopPhone.validate
+        screen.formatPhone = ShopPhone.format
+        screen.profile = PersonalizationProfileForm(firstName: "User", lastName: "Name", phone: "+7 (123) 123-45-68", email: "username@mail.ru")
+        screen.phoneVerified = true
+        screen.emailVerified = false
+        screen.onBack = { toast("Back") }
+        screen.onConfirmEmail = { email in toast("Confirm \(email)") }
+        return screen
+    }
+
+    private static let toast: (String) -> Void = { text in PersonalizationToast.show(text) }
+
+    private static func loginScreen() -> PersonalizationLoginScreen {
+        let screen = PersonalizationLoginScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.source = ShopAuthStub()
+        screen.formatPhone = ShopPhone.format
+        screen.noteText = ShopAuthStub.note
+        screen.onBack = { toast("Back") }
+        screen.onRegister = { toast(PersonalizationLoginScreen.defaultRegisterText) }
+        screen.onSignedIn = { phone in toast("Signed in: \(ShopPhone.format(phone))") }
+        return screen
+    }
+
+    private static func registrationScreen() -> PersonalizationRegistrationScreen {
+        let screen = PersonalizationRegistrationScreen()
+        screen.screenName = nil
+        screen.isScrollEnabled = false
+        screen.source = ShopAuthStub()
+        screen.formatPhone = ShopPhone.format
+        screen.noteText = ShopAuthStub.note
+        screen.onBack = { toast("Back") }
+        screen.onRegistered = { form in toast("Registered: \(form.name)\(form.newsletter ? ", with the news" : "")") }
+        return screen
+    }
+}

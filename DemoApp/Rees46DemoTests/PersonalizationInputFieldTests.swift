@@ -401,4 +401,54 @@ final class PersonalizationInputFieldTests: XCTestCase {
         XCTAssertEqual(box.accessibilityValue, "42")
         XCTAssertEqual(box.accessibilityTraits, .button)
     }
+
+    func testAnInputFieldShowsTheHostsPictureAtTheEnd() throws {
+        let field = PersonalizationInputField(size: .md, type: .input, label: "Phone")
+        field.text = "+7 900 123-45-67"
+        _ = KitTest.fit(field, width: 320)
+        XCTAssertTrue(icons(field).isEmpty, "no picture, no end")
+
+        field.iconEnd = PersonalizationIcons.checkRosette
+        field.iconEndColor = PersonalizationColor.semanticSuccess
+        field.iconEndLabel = "Verified"
+        XCTAssertEqual(KitTest.fit(field, width: 320).height, 20 + 8 + 40, "the field keeps its height")
+        let icon = try XCTUnwrap(icons(field).first)
+        XCTAssertEqual(icon.icon, PersonalizationIcons.checkRosette)
+        XCTAssertEqual(icon.bounds.size, CGSize(width: 24, height: 24), "the size of the field's icons")
+        XCTAssertEqual(box(field).bounds.width - KitTest.frame(icon, in: box(field)).maxX, 12, accuracy: 0.5, "the Input's padding at the end")
+        assertColor(icon.tintColor, PersonalizationColor.semanticSuccess)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 200))
+        window.addSubview(field.superview ?? field)
+        window.makeKeyAndVisible()
+        XCTAssertFalse(field.textField.isFirstResponder)
+        icon.sendActions(for: .touchUpInside)
+        XCTAssertTrue(field.textField.isFirstResponder, "a tap on the picture focuses the field")
+        XCTAssertEqual(field.text, "+7 900 123-45-67", "and does nothing else")
+        field.textField.resignFirstResponder()
+        window.isHidden = true
+        XCTAssertTrue(icon.isAccessibilityElement)
+        XCTAssertEqual(icon.accessibilityLabel, "Verified")
+        XCTAssertEqual(icon.accessibilityTraits, .image)
+
+        field.iconEndLabel = nil
+        XCTAssertFalse(icon.isAccessibilityElement, "without a label VoiceOver skips it")
+        field.iconEndColor = nil
+        assertColor(icon.tintColor, PersonalizationColor.textHint, "the field's icon colour by default")
+        field.iconEnd = nil
+        XCTAssertTrue(icons(field).isEmpty)
+
+        let search = PersonalizationInputField(size: .md, type: .search)
+        search.iconEnd = PersonalizationIcons.checkRosette
+        search.text = "x"
+        XCTAssertEqual(icons(search).map(\.icon), [PersonalizationIcons.magnifier, PersonalizationIcons.cross], "another type keeps its own end")
+        search.type = .input
+        XCTAssertEqual(icons(search).map(\.icon), [PersonalizationIcons.checkRosette], "an Input shows it")
+        XCTAssertTrue(icons(search)[0].isUserInteractionEnabled, "a tap on it focuses the field")
+        search.type = .password
+        let eye = try XCTUnwrap(icons(search).first)
+        XCTAssertEqual(eye.icon, PersonalizationIcons.eyeSlash)
+        XCTAssertTrue(eye.isUserInteractionEnabled, "the eye is a button again")
+        XCTAssertTrue(eye.isAccessibilityElement)
+        XCTAssertEqual(eye.accessibilityTraits, .button)
+    }
 }

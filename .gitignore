@@ -4233,3 +4233,6 @@ source.tgz
 /.index-build/debug/
 /.index-build/debug.yaml
 /.index-build/workspace-state.json
+
+# The demo shop backend's local keys (DemoApp/REES46Demo/Shop/ShopBackend.xcconfig)
+*.local.xcconfig

@@ -361,6 +361,41 @@ final class DeleteCredentialsTests: XCTestCase {
         }
     }
 
+    func test_deleting_the_credentials_wipes_the_shops_favorites_and_their_removal_marks_on_both_cores() {
+        for coreV2 in [false, true] {
+            let shop = newShop()
+            defer { PersonalizationFavorites.use(nil, forShop: shop) }
+            _ = initAnswers(dids: ["stub-did", "next-did"])
+            let ready = expectation(description: "init")
+            let sdk = StubSDK.make(shopId: shop, coreV2: coreV2) { _ in ready.fulfill() }
+            wait(for: [ready], timeout: 5)
+            let favorites = PersonalizationFavorites.of(sdk)
+            favorites.merge([
+                PersonalizationProduct(id: "1", name: "One", price: "1 ₽"),
+                PersonalizationProduct(id: "2", name: "Two", price: "2 ₽")
+            ])
+            favorites.remove("2")
+            XCTAssertEqual(favorites.ids, ["1"], "coreV2 = \(coreV2)")
+            XCTAssertEqual(Array(favorites.removedIds.keys), ["2"])
+            let key = StoragePartition.scoped(PersonalizationFavorites.storageKey, sdk.storage.keyScope)
+            XCTAssertNotNil(sdk.storage.partition.object(forKey: key))
+            var heard: [[String]] = []
+            let observation = favorites.observe { heard.append($0.map(\.id)) }
+            defer { observation.cancel() }
+
+            sdk.deleteUserCredentials()
+
+            XCTAssertTrue(favorites.items.isEmpty, "coreV2 = \(coreV2): the deleted customer's favorites go")
+            XCTAssertTrue(favorites.removedIds.isEmpty, "and their removal marks")
+            XCTAssertNil(sdk.storage.partition.object(forKey: key), "from the device too")
+            XCTAssertEqual(heard, [[]], "a screen that shows them goes empty")
+            let relaunched = PersonalizationFavorites(shopId: shop, defaults: sdk.storage.partition, keyScope: sdk.storage.keyScope)
+            XCTAssertTrue(relaunched.items.isEmpty)
+            XCTAssertTrue(relaunched.removedIds.isEmpty)
+            sdk.release()
+        }
+    }
+
     // MARK: - release()
 
     func test_a_released_instance_wipes_nothing_sends_nothing_and_fails_every_call_on_both_cores() {

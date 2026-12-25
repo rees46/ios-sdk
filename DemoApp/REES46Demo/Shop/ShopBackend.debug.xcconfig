@@ -1,0 +1,15 @@
+// The base configuration of the project's Debug: the empty keys of ShopBackend.xcconfig, then
+// ShopBackend.local.xcconfig if there is one. Only Debug reads the local file; Shop and Release
+// (an archive, TestFlight) stay on the stub of codes.
+//
+// Without the local file the demo runs on the stub, no SMS goes out, and a clean clone builds as is.
+// To send real SMS codes from a Debug build, create ShopBackend.local.xcconfig next to this file —
+// git ignores it — with the pair, and rebuild:
+//
+//   SHOP_BACKEND_ID = <the shop id>
+//   SHOP_BACKEND_SECRET = <the shop's secret>
+//
+// The secret is the shop's and goes only into a local Debug build of the demo. Never commit it.
+
+#include "ShopBackend.xcconfig"
+#include? "ShopBackend.local.xcconfig"
