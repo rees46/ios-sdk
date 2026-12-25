@@ -11,6 +11,7 @@ import REES46
 /// place, and the popups menu and the rest of Home step aside; "Cancel" or a submitted phrase brings
 /// them back. The header stays. A product tapped in a story opens its page by the id the stories
 /// callbacks carry. On launch Home asks the server for the cart once, when the stored one is empty.
+/// The hearts of the recommender carousel are the kit's favorites (`ShopFavorites`).
 final class ShopHomeViewController: UIViewController {
 
     private let scroll = UIScrollView()
@@ -30,6 +31,7 @@ final class ShopHomeViewController: UIViewController {
     /// The last story tap opened a product: its link stays with the shop, not the SDK.
     private var storyProductOpened = false
     private var sdkHandle: Cancellable?
+    private var favorites: ShopFavoritesFollower?
 
     deinit {
         sdkHandle?.cancel()
@@ -45,6 +47,7 @@ final class ShopHomeViewController: UIViewController {
         setupLayout()
         sdkHandle = Shop.withSDK { [weak self] sdk in self?.categories.load(with: sdk) }
         Shop.restoreCart()
+        ShopFavorites.forgetLegacyStore()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -99,6 +102,8 @@ final class ShopHomeViewController: UIViewController {
         recommender.onProductAction = { [weak self] product in
             Shop.addToCart(recommended: product, source: self?.recommender.trackingSource, from: self)
         }
+        recommender.onFavoriteChange = { product, favorite in ShopFavorites.set(product, favorite: favorite) }
+        favorites = ShopFavoritesFollower { [weak self] ids in self?.recommender.favoriteIds = ids }
 
         categories.onSelect = { [weak self] item in self?.openShopCategory(id: item.id, name: item.name) }
     }
@@ -110,12 +115,17 @@ private extension ShopHomeViewController {
 
     func setupLayout() {
         let header = shopAddHeader(surface: PersonalizationColor.backgroundGeneric)
-        // From the search the cart opens with the search closed: keyboard down, panel gone, and
-        // Home is back without it on the way back.
+        // From the search the cart and the account open with the search closed: keyboard down,
+        // panel gone, and Home is back without it on the way back.
         header.header.onCart = { [weak self] in
             guard let self else { return }
             if self.searchBar.isSearching { self.searchBar.close() }
             self.openShopCart()
+        }
+        header.header.onAccount = { [weak self] in
+            guard let self else { return }
+            if self.searchBar.isSearching { self.searchBar.close() }
+            self.openShopAccount()
         }
         scroll.alwaysBounceVertical = true
         scroll.keyboardDismissMode = .onDrag

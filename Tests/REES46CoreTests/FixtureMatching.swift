@@ -15,6 +15,8 @@ struct FixtureCase {
     let item: ContractCase
     /// The case's `request.query` as it is in the file.
     let rawQuery: [String: Any]
+    /// The case's `request.commonFields`: the common fields the core adds to the request, when it names them.
+    var commonFields: [String]? = nil
 
     var name: String { item.name }
     var args: [String: Any] { item.call?.args ?? [:] }
@@ -25,7 +27,8 @@ struct FixtureCase {
         return raw.map { json in
             FixtureCase(
                 item: ContractCase(json),
-                rawQuery: (json["request"] as? [String: Any])?["query"] as? [String: Any] ?? [:]
+                rawQuery: (json["request"] as? [String: Any])?["query"] as? [String: Any] ?? [:],
+                commonFields: (json["request"] as? [String: Any])?["commonFields"] as? [String]
             )
         }
     }

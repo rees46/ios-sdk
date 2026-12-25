@@ -32,6 +32,8 @@ class SimplePersonalizationSDK: PersonalizationSDK {
     private let seanceLock = NSLock()
     /// Listeners of the old core's session: it changes only on `deleteUserCredentials`.
     private let legacySessionListeners = SessionListeners()
+    /// Listeners of the `/init` answers the new core applied (`onInitAnswer`).
+    private let initAnswerListeners = InitAnswerListeners()
     var stream: String
     var baseURL: String
     let autoSendPushToken: Bool
@@ -144,6 +146,9 @@ class SimplePersonalizationSDK: PersonalizationSDK {
     var userInfo: InitResponse = InitResponse()
     /// Whether the last `/init` answer of the new core turned the search agent on (`search.agentEnabled`).
     let agentSearch = AgentSearchSwitch()
+    /// `popups_v3` of the last `/init` answer, for the bridges (`popupsV3InitFlag`).
+    private let popupsV3Flag = InitFlag()
+    var popupsV3InitFlag: Bool? { popupsV3Flag.value }
     
     /// This shop's requests: another shop's wait for its device id does not hold them.
     private let requestQueue: ShopSessionQueue
@@ -443,6 +448,15 @@ class SimplePersonalizationSDK: PersonalizationSDK {
         return legacySessionListeners.add(listener)
     }
 
+    /// Calls `listener` on the main thread after each `/init` answer the new core applied, once what
+    /// it sets is set, until the handle is cancelled — for the bridges, whose snapshot keeps flags of
+    /// the answer. The old core never calls it.
+    @discardableResult
+    func onInitAnswer(_ listener: @escaping () -> Void) -> Cancellable {
+        guard initMachine != nil else { return .noop }
+        return initAnswerListeners.add(listener)
+    }
+
     /// Calls `completion` once the first initialization settled, or now if it has.
     func whenInitialized(_ completion: ((SdkError?) -> Void)?) {
         initCompletion.add(completion)
@@ -509,6 +523,7 @@ class SimplePersonalizationSDK: PersonalizationSDK {
                     // only while this /init is the instance's: a release() or deleteUserCredentials()
                     // that came after it does not end in ready, and nothing below runs for it.
                     let current = self.ifCurrentInit(generation) {
+                        self.popupsV3Flag.adopt(response.popupsV3)
                         if !self.deviceId.isEmpty {
                             self.instanceState.set(.ready)
                         }
@@ -1851,8 +1866,8 @@ class SimplePersonalizationSDK: PersonalizationSDK {
     /// Forgets the customer (`sdk/core/storage.md`): the did, the session and its last activity — in
     /// storage and in this instance, and in the places an older SDK kept them (`.standard`, the suite
     /// `storageKey` named in full) — the saved init answer and its keychain backup, `refused`, the
-    /// source the app set, the dates the push token last went to the shop, the shop's recent searches,
-    /// and on the new core the queue of their events. The device's push token, A/B group and advertising
+    /// source the app set, the dates the push token last went to the shop, the shop's recent searches
+    /// and the kit's favorites with their removal marks, and on the new core the queue of their events. The device's push token, A/B group and advertising
     /// id stay, and so do the stories state and the migration flags.
     ///
     /// The instance stays registered and sends `/init` again, without a device id: requests made
@@ -1908,6 +1923,9 @@ class SimplePersonalizationSDK: PersonalizationSDK {
         // Where an older SDK kept the customer, so neither a downgrade nor a pending shop's push finds it.
         StorageMigrations.forgetCustomer(storageKey: storageKey, partitionName: StoragePartition.suiteName(for: shopId, storageKey: storageKey))
         RecentSearches.forget(shopKey: shopId)
+        // The kit's favorites and their removal marks were the deleted customer's too; a screen that
+        // shows them goes empty.
+        PersonalizationFavorites.forget(shopId: shopId, defaults: storage.partition, keyScope: storage.keyScope)
         // The contacts given at creation were the deleted customer's: the next /init does not send
         // them to the profile of the new device id.
         userEmail = nil
@@ -2258,6 +2276,7 @@ extension SimplePersonalizationSDK: InitMachineDelegate {
     func initMachine(adopt response: InitResponse, fromServer: Bool) {
         userInfo = response
         agentSearch.adopt(blankMode: response.search.blankMode)
+        popupsV3Flag.adopt(response.popupsV3)
         if !response.deviceId.isEmpty {
             deviceId = response.deviceId
         }
@@ -2280,6 +2299,7 @@ extension SimplePersonalizationSDK: InitMachineDelegate {
         guard fromServer else {
             // The saved answer stands in: its flags, not its popup, nor what goes to the shop.
             popupsV3.initFinished(flag: response.popupsV3)
+            initAnswerListeners.notify()
             return
         }
         // The contacts given at creation and the advertising id go with the first answer for the
@@ -2303,6 +2323,8 @@ extension SimplePersonalizationSDK: InitMachineDelegate {
                 }
             }
         }
+        // Last: the bridges read the answer's flags once all of them are set.
+        initAnswerListeners.notify()
     }
 
     func initMachine(didSettle error: Rees46.SdkError?) {

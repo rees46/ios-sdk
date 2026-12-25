@@ -17,6 +17,17 @@ final class PersonalizationChoiceTests: XCTestCase {
         XCTAssertEqual(PersonalizationCheckboxWithLabel(text: "Label", state: .checked).size, .md)
     }
 
+    func testALongLabelWrapsWithTheBoxAtTheFirstLine() {
+        let control = PersonalizationCheckboxWithLabel(text: "I agree to the processing of personal data under the privacy policy")
+        let size = KitTest.fit(control, width: 200)
+        XCTAssertGreaterThan(size.height, 40, "more than one line")
+        let label = KitTest.views(UILabel.self, in: control)[0]
+        XCTAssertEqual(KitTest.frame(label, in: control).height, size.height, accuracy: 0.5, "the whole text")
+        let box = KitTest.views(PersonalizationCheckbox.self, in: control)[0]
+        XCTAssertEqual(KitTest.frame(box, in: control).minY, 0, accuracy: 0.5, "the box at the first line")
+        XCTAssertEqual(KitTest.frame(box, in: control).height, 20, accuracy: 0.5)
+    }
+
     func testTheDisabledCheckboxIsGreyWithAHintLabelAndAFadedMark() {
         let control = PersonalizationCheckboxWithLabel(text: "Label", state: .checked)
         control.isEnabled = false

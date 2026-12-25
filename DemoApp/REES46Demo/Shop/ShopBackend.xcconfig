@@ -1,0 +1,10 @@
+// The demo shop's "backend" keys: the shop id and the shop's secret, for the loyalty program's
+// one-time codes of the login and the registration (ShopAuthBackend.swift). The base configuration
+// of the project's Shop and Release; the demo's Info.plist takes both settings under the same keys.
+//
+// Empty here, and only here for Shop and Release: an archive (TestFlight) runs on the stub of codes,
+// no SMS goes out, whatever local file the machine has. Debug takes ShopBackend.debug.xcconfig,
+// which includes this file and then the local one.
+
+SHOP_BACKEND_ID =
+SHOP_BACKEND_SECRET =

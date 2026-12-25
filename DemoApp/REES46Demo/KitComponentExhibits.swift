@@ -41,6 +41,23 @@ enum KitControlExhibits {
                 }
                 return Exhibits.column(danger + disabled)
             }),
+            ("Code Field — 6 digits in two groups of 3, 4 typed", {
+                let field = PersonalizationCodeField()
+                field.code = "1234"
+                field.onComplete = { code in PersonalizationToast.show("Code \(code)") }
+                return field
+            }),
+            ("Code Field — error: Wrong code; 4 digits in one group; disabled", {
+                let wrong = PersonalizationCodeField()
+                wrong.code = "123455"
+                wrong.danger = true
+                let short = PersonalizationCodeField(length: 4)
+                short.code = "12"
+                let disabled = PersonalizationCodeField()
+                disabled.code = "123"
+                disabled.isEnabled = false
+                return Exhibits.column([wrong, short, disabled])
+            }),
             ("Field Label, Field Message — LG / MD / SM, default · danger · disabled", {
                 let states: [PersonalizationFieldState] = [.normal, .danger, .disabled]
                 return Exhibits.column([PersonalizationFieldLabel.Size.lg, .md, .sm].flatMap { size in

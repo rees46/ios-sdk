@@ -8,7 +8,8 @@ import UIKit
 /// справа. Хвостик 9x9 у начала нижнего края выступает за пузырь на 8, и компонент держит
 /// под него это место.
 ///
-/// Пузырь шириной с текст, но не шире 85% компонента.
+/// Пузырь шириной с текст, но не шире 85% компонента. С `onTap` он нажимается весь, и для VoiceOver
+/// сообщение — кнопка.
 public final class PersonalizationMessage: UIView {
 
     /// Заголовок. `nil` или пустой — без него.
@@ -25,6 +26,11 @@ public final class PersonalizationMessage: UIView {
         didSet { applyTexts() }
     }
 
+    /// Нажатие на пузырь; `nil` — сообщение не нажимается.
+    public var onTap: (() -> Void)? {
+        didSet { applyTap() }
+    }
+
     /// Доля ширины компонента, больше которой пузырь не бывает.
     private static let widthShare: CGFloat = 0.85
     /// Насколько хвостик выступает за пузырь.
@@ -35,6 +41,7 @@ public final class PersonalizationMessage: UIView {
     private let textLabel = UILabel()
     private let timeLabel = UILabel()
     private let inset = PersonalizationSpacing.lg  // 12
+    private let tap = UITapGestureRecognizer()
 
     public init(title: String? = nil, text: String? = nil, time: String? = nil) {
         super.init(frame: .zero)
@@ -73,8 +80,26 @@ public final class PersonalizationMessage: UIView {
         hug.priority = UILayoutPriority(1)
         hug.isActive = true
         isAccessibilityElement = true
-        accessibilityTraits = .staticText
+        tap.addTarget(self, action: #selector(tapped))
+        bubble.addGestureRecognizer(tap)
+        applyTap()
         applyTexts()
+    }
+
+    private func applyTap() {
+        tap.isEnabled = onTap != nil
+        accessibilityTraits = onTap == nil ? .staticText : .button
+    }
+
+    @objc private func tapped() {
+        onTap?()
+    }
+
+    /// Двойное касание VoiceOver — нажатие, где бы ни стоял пузырь в компоненте.
+    public override func accessibilityActivate() -> Bool {
+        guard let onTap else { return false }
+        onTap()
+        return true
     }
 
     public override func layoutSubviews() {

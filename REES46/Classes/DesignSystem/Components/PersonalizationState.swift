@@ -29,6 +29,11 @@ public final class PersonalizationState: UIView {
         didSet { applyContent() }
     }
 
+    /// Цвет иконки вместо цвета темы; `nil` — по теме. Для экранов кита: успех регистрации — Brand/Primary.
+    var iconTint: UIColor? {
+        didSet { applyContent() }
+    }
+
     public var title: String? {
         didSet { applyContent() }
     }
@@ -121,7 +126,7 @@ public final class PersonalizationState: UIView {
 
     private func applyContent() {
         iconView.image = icon?.withRenderingMode(.alwaysTemplate)
-        iconView.tintColor = theme.iconColor
+        iconView.tintColor = iconTint ?? theme.iconColor
         iconView.isHidden = icon == nil
         show(title, in: titleLabel, style: PersonalizationTypography.xl2Emphasized, color: PersonalizationColor.textPrimary)
         show(message, in: messageLabel, style: PersonalizationTypography.lgDefault, color: PersonalizationColor.textSecondary)

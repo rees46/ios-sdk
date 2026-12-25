@@ -201,6 +201,9 @@ public final class PersonalizationButton: UIControl {
         label.numberOfLines = 1
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(UILayoutPriority(rawValue: 749), for: .horizontal)
+        // Подпись держит свою ширину сильнее, чем стек держится за левое поле (`hug`, 750): растянутая
+        // кнопка не растягивает подпись, и иконка остаётся рядом с текстом посередине.
+        label.setContentHuggingPriority(UILayoutPriority(rawValue: 751), for: .horizontal)
 
         stack.addArrangedSubview(iconStartView)
         stack.addArrangedSubview(label)

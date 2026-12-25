@@ -116,6 +116,83 @@ final class InstanceState {
     }
 }
 
+/// A flag of the last `/init` answer an instance applied: `nil` while there was none. Read on any thread.
+final class InitFlag {
+
+    private let lock = NSLock()
+    private var stored: Bool?
+
+    var value: Bool? {
+        lock.lock(); defer { lock.unlock() }
+        return stored
+    }
+
+    func adopt(_ value: Bool) {
+        lock.lock()
+        stored = value
+        lock.unlock()
+    }
+}
+
+/// The listeners of the `/init` answers an instance applied (`onInitAnswer` of the bridges). The
+/// instance tells them on the main thread, and each hears every answer once, in the order the
+/// listeners subscribed.
+final class InitAnswerListeners {
+
+    private final class Listener {
+        private let lock = NSLock()
+        private var cancelled = false
+        private let block: () -> Void
+
+        init(_ block: @escaping () -> Void) {
+            self.block = block
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            lock.unlock()
+        }
+
+        func deliver() {
+            lock.lock()
+            let isCancelled = cancelled
+            lock.unlock()
+            guard !isCancelled else { return }
+            block()
+        }
+    }
+
+    private let lock = NSLock()
+    private var listeners: [(id: Int, listener: Listener)] = []
+    private var nextId = 0
+
+    func add(_ block: @escaping () -> Void) -> Cancellable {
+        let entry = Listener(block)
+        lock.lock()
+        nextId += 1
+        let id = nextId
+        listeners.append((id, entry))
+        lock.unlock()
+        return Cancellable { [weak self] in
+            entry.cancel()
+            guard let self = self else { return }
+            self.lock.lock()
+            self.listeners.removeAll { $0.id == id }
+            self.lock.unlock()
+        }
+    }
+
+    /// Tells every listener now, on the caller's thread: the main one. A listener that an earlier one
+    /// cancels is not told.
+    func notify() {
+        lock.lock()
+        let current = listeners.map(\.listener)
+        lock.unlock()
+        current.forEach { $0.deliver() }
+    }
+}
+
 /// The completion of `Rees46.initialize`: called once with the outcome of the instance's first
 /// initialization, also for the completions of later `initialize` calls for the same shop. Each is
 /// called with the whole error behind the old one as `Rees46.BridgeErrors.currentError()`: a shop that

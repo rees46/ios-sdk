@@ -16,8 +16,9 @@ protocol InitMachineDelegate: AnyObject {
     /// The query of the next `/init`, without what the client adds itself (`shop_id`, `stream`).
     func initQuery() -> [String: String]
     /// `/init` answered with a device id (`fromServer`), or the saved answer stands in for it. Called
-    /// under the machine's lock, before calls are let through: the instance takes the device id and
-    /// the answer here — in memory only — and must not call the machine back.
+    /// under the machine's lock before the state moves and calls are let through, so a listener of the
+    /// state finds the answer taken. The instance takes the device id and the answer here — in memory
+    /// only — and must not call the machine back.
     func initMachine(adopt response: InitResponse, fromServer: Bool)
     /// The same answer, once calls are let through: the popup, the push token, the profile. Called off
     /// the machine's lock; `generation` is the `/init` it answers, for `isCurrent(_:)`.
@@ -680,12 +681,13 @@ final class InitMachine {
         if keepsReady {
             settleWaitersLocked()
         } else if !wasRefused {
-            state.set(.retrying)
+            // The saved answer is taken before the state says `retrying`, as a server's before `ready`.
             if let saved = saved, !usedSavedAnswer {
                 usedSavedAnswer = true
                 standIn = saved
                 delegate?.initMachine(adopt: saved, fromServer: false)
             }
+            state.set(.retrying)
             settleWaitersLocked()
         }
         let usable: Bool

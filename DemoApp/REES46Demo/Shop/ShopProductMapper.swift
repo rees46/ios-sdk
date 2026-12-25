@@ -1,7 +1,8 @@
 import Foundation
 import REES46
 
-/// SDK product → kit card, for the screen that fetches its product itself (the product page).
+/// SDK product → kit card, for the screen that fetches its product itself (the product page) and for
+/// the card a heart puts into the favorites.
 ///
 /// The kit maps products inside its data-bound widgets, but that mapper is internal, so the demo
 /// keeps a small one with the same rules:
@@ -70,6 +71,34 @@ enum ShopProductMapper {
     static func text(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
         return value
+    }
+}
+
+extension CategoryProduct {
+    /// The product of a category as kit card data — what the favorites keep of it.
+    var shopCard: PersonalizationProduct { ShopProductMapper.card(shopFields) }
+
+    var shopFields: ShopProductMapper.Fields {
+        ShopProductMapper.Fields(
+            id: id ?? "", name: name ?? "", price: price ?? 0, priceFormatted: priceFormatted, currency: currency,
+            oldPrice: oldPrice, oldPriceFormatted: oldPriceFormatted,
+            discount: discount, discountFormatted: discountFormatted, discountPercent: discountPercent,
+            picture: picture, imageUrl: imageUrl, brand: brand, url: url, deeplink: deeplinkIos
+        )
+    }
+}
+
+extension Product {
+    /// The product of search results as kit card data — what the favorites keep of it.
+    var shopCard: PersonalizationProduct { ShopProductMapper.card(shopFields) }
+
+    var shopFields: ShopProductMapper.Fields {
+        ShopProductMapper.Fields(
+            id: id, name: name, price: price, priceFormatted: priceFormatted, currency: currency,
+            oldPrice: oldPrice, oldPriceFormatted: oldPriceFormatted,
+            discount: discount, discountFormatted: discountFormatted, discountPercent: discountPercent,
+            picture: resizedImageUrl, imageUrl: imageUrl, brand: brand, url: url, deeplink: deeplinkIos
+        )
     }
 }
 

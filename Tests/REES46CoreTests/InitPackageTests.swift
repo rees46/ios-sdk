@@ -188,6 +188,44 @@ final class InitPackageTests: XCTestCase {
         XCTAssertEqual(afterRelease, .notInitialized)
     }
 
+    func test_an_answer_is_taken_before_the_state_moves_the_saved_one_before_retrying_too() async throws {
+        let shop = "machine-\(UUID().uuidString.prefix(6))"
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(shop)
+        let suite = try XCTUnwrap(UserDefaults(suiteName: shop))
+        defer {
+            UserDefaults.standard.removePersistentDomain(forName: shop)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let logger = SdkLogger(shopId: shop, level: .none)
+        let storage = ShopStorage(shopId: shop, logger: logger, partition: suite, root: root, documents: root)
+        XCTAssertTrue(storage.writeSavedInitAnswer(Data(#"{"did":"saved-did","search":{"blank_mode":"agent"}}"#.utf8)))
+        let identity = UserIdentityRepositoryImpl(store: suite)
+        let scheduler = StepScheduler()
+        let answers = Answers([
+            .init(status: 503, body: Data(), retryAfter: nil, result: .failure(.http(code: 503, serverCode: nil))),
+            .init(status: 200, body: Data(#"{"did":"saved-did"}"#.utf8), retryAfter: nil, result: .success(["did": "saved-did"])),
+        ])
+        let state = InstanceState()
+        let machine = InitMachine(
+            state: state,
+            storage: storage,
+            identity: identity,
+            keychain: NoKeychain(),
+            logger: logger,
+            environment: CoreEnvironment(clock: SystemClock(), scheduler: scheduler, lifecycle: NoLifecycle(), random: { 0.5 })
+        ) { _ in await answers.next() }
+        let delegate = Adopting(state)
+        machine.delegate = delegate
+
+        machine.start()
+        try await until { state.current == .retrying && scheduler.delays.contains(1) }
+        scheduler.fire(delay: 1)
+        try await until { state.current == .ready }
+        // What the instance takes here a listener of the state reads: it is taken before the state moves.
+        XCTAssertEqual(delegate.adopted, ["saved in initializing", "server in retrying"])
+        machine.release()
+    }
+
     private func until(timeout: TimeInterval = 3, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
@@ -241,6 +279,31 @@ private final class StepScheduler: Scheduler {
         var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
         func set() { lock.lock(); value = true; lock.unlock() }
     }
+}
+
+/// Notes the state the machine is in each time the instance takes an answer.
+private final class Adopting: InitMachineDelegate {
+    private let state: InstanceState
+    private let lock = NSLock()
+    private var heard: [String] = []
+
+    init(_ state: InstanceState) { self.state = state }
+
+    var adopted: [String] {
+        lock.lock(); defer { lock.unlock() }
+        return heard
+    }
+
+    func initQuery() -> [String: String] { [:] }
+
+    func initMachine(adopt response: InitResponse, fromServer: Bool) {
+        let entry = "\(fromServer ? "server" : "saved") in \(state.current.rawValue)"
+        lock.lock(); heard.append(entry); lock.unlock()
+    }
+
+    func initMachine(didFinish response: InitResponse, fromServer: Bool, generation: Int) {}
+
+    func initMachine(didSettle error: Rees46.SdkError?) {}
 }
 
 private final class NoLifecycle: AppLifecycle {

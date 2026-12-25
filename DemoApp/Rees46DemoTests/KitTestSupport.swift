@@ -99,3 +99,123 @@ extension XCTestCase {
         assertColor(attributes[.foregroundColor] as? UIColor, color, file: file, line: line)
     }
 }
+
+/// A view controller transition a kit screen enters the window in, ended by the test: `finish()` as a
+/// completed push or pop, `cancel()` as a back swipe let go before the end.
+final class FakeTransition: NSObject, UIViewControllerTransitionCoordinator {
+
+    /// What `animate(alongsideTransition:completion:)` answers; `false` — the transition takes no block.
+    var takesBlocks = true
+    private var completions: [(UIViewControllerTransitionCoordinatorContext) -> Void] = []
+
+    /// The completions waiting for the end.
+    var waiting: Int { completions.count }
+
+    func finish() { end(cancelled: false) }
+    func cancel() { end(cancelled: true) }
+
+    private func end(cancelled: Bool) {
+        isCancelled = cancelled
+        let ending = completions
+        completions.removeAll()
+        ending.forEach { $0(self) }
+    }
+
+    func animate(
+        alongsideTransition animation: ((UIViewControllerTransitionCoordinatorContext) -> Void)?,
+        completion: ((UIViewControllerTransitionCoordinatorContext) -> Void)?
+    ) -> Bool {
+        guard takesBlocks else { return false }
+        completion.map { completions.append($0) }
+        return true
+    }
+
+    func animateAlongsideTransition(
+        in view: UIView?,
+        animation: ((UIViewControllerTransitionCoordinatorContext) -> Void)?,
+        completion: ((UIViewControllerTransitionCoordinatorContext) -> Void)?
+    ) -> Bool {
+        animate(alongsideTransition: animation, completion: completion)
+    }
+
+    func notifyWhenInteractionEnds(_ handler: @escaping (UIViewControllerTransitionCoordinatorContext) -> Void) {}
+    func notifyWhenInteractionChanges(_ handler: @escaping (UIViewControllerTransitionCoordinatorContext) -> Void) {}
+
+    private(set) var isCancelled = false
+    let isAnimated = true
+    let presentationStyle = UIModalPresentationStyle.none
+    let initiallyInteractive = true
+    let isInterruptible = false
+    let isInteractive = true
+    let transitionDuration: TimeInterval = 0.35
+    let percentComplete: CGFloat = 0.3
+    let completionVelocity: CGFloat = 1
+    let completionCurve = UIView.AnimationCurve.easeInOut
+    let containerView = UIView()
+    let targetTransform = CGAffineTransform.identity
+    func viewController(forKey key: UITransitionContextViewControllerKey) -> UIViewController? { nil }
+    func view(forKey key: UITransitionContextViewKey) -> UIView? { nil }
+}
+
+/// A real navigation whose pop the test drives as a back swipe: a slide of its own, interactive while
+/// `interactive` is on — `swipe.update(_:)`, then `swipe.cancel()` or `swipe.finish()`.
+final class SwipeBackNavigation: NSObject, UINavigationControllerDelegate {
+
+    var interactive = false
+    private(set) var swipe: UIPercentDrivenInteractiveTransition?
+
+    func navigationController(
+        _ navigationController: UINavigationController,
+        animationControllerFor operation: UINavigationController.Operation,
+        from fromVC: UIViewController,
+        to toVC: UIViewController
+    ) -> UIViewControllerAnimatedTransitioning? {
+        operation == .pop ? Slide() : nil
+    }
+
+    func navigationController(
+        _ navigationController: UINavigationController,
+        interactionControllerFor animationController: UIViewControllerAnimatedTransitioning
+    ) -> UIViewControllerInteractiveTransitioning? {
+        guard interactive else { return nil }
+        let swipe = UIPercentDrivenInteractiveTransition()
+        self.swipe = swipe
+        return swipe
+    }
+
+    /// The top screen slides off to the right over the one under it; a cancelled slide takes the one
+    /// under it out of the window again, as the system's back swipe does.
+    private final class Slide: NSObject, UIViewControllerAnimatedTransitioning {
+
+        func transitionDuration(using transitionContext: UIViewControllerContextTransitioning?) -> TimeInterval { 0.2 }
+
+        func animateTransition(using context: UIViewControllerContextTransitioning) {
+            guard let from = context.view(forKey: .from), let to = context.view(forKey: .to),
+                  let toController = context.viewController(forKey: .to) else {
+                return context.completeTransition(!context.transitionWasCancelled)
+            }
+            to.frame = context.finalFrame(for: toController)
+            context.containerView.insertSubview(to, belowSubview: from)
+            UIView.animate(withDuration: 0.2, delay: 0, options: .curveLinear, animations: {
+                from.frame.origin.x = context.containerView.bounds.width
+            }, completion: { _ in
+                let cancelled = context.transitionWasCancelled
+                if cancelled { to.removeFromSuperview() }
+                context.completeTransition(!cancelled)
+            })
+        }
+    }
+}
+
+extension XCTestCase {
+
+    /// Runs the main loop until `condition` holds, for at most `seconds`.
+    @discardableResult
+    func spin(until condition: () -> Bool, seconds: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        return condition()
+    }
+}
