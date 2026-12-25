@@ -146,11 +146,12 @@ final class ShopReviews {
 
     func page(_ page: Int) async throws -> PersonalizationReviewsPage {
         // A review just sent is shown at once: the names come on the next show.
-        let waits = page == 1 ? try await load(\.listIsBehind) : true
+        let load = page == 1 ? try await load(\.shownByList) : nil
         let from = max(0, page - 1) * Self.pageSize
         let shown = Array(loaded.dropFirst(from).prefix(Self.pageSize))
         let all = loaded.count
-        let records = try await records(of: shown, within: waits ? namesTimeout : 0)
+        let records = try await records(of: shown, within: load?.isKnown == true ? 0 : namesTimeout)
+        if let load { mark(load, \.shownByList) }
         return PersonalizationReviewsPage(
             reviews: records, hasMore: all > from + Self.pageSize, total: all, waitingCount: waitingProducts.count
         )
@@ -163,7 +164,7 @@ final class ShopReviews {
 
     /// The number the account's badge shows.
     func waitingCount() async throws -> Int {
-        _ = try await load(\.badgeIsBehind)
+        mark(try await load(\.shownByBadge), \.shownByBadge)
         return waitingProducts.count
     }
 
@@ -192,17 +193,22 @@ final class ShopReviews {
     }
 
     private func changed() {
-        memory[owner].listIsBehind = true
-        memory[owner].badgeIsBehind = true
+        memory[owner].changes += 1
         NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
-    /// The server's answer or, right after a sent review (`isBehind`), what is known already — `false`. The
-    /// server's failure is one of the screen only while nothing is known.
-    private func load(_ isBehind: WritableKeyPath<ShopReviewsMemory.Customer, Bool>) async throws -> Bool {
+    /// What a load has: the changes up to `change`, without the server when it `isKnown`.
+    private struct Load {
+        var isKnown: Bool
+        var change: Int
+    }
+
+    /// The server's answer or, when a change is not shown yet, what is known already. The server's failure is
+    /// one of the screen only while nothing is known.
+    private func load(_ shown: KeyPath<ShopReviewsMemory.Customer, Int>) async throws -> Load {
         guard isCurrent() else { throw ShopMessagesError.signedOut }
-        let asks = !memory[owner][keyPath: isBehind] || memory[owner].known == nil
-        if asks {
+        let isKnown = memory[owner][keyPath: shown] < memory[owner].changes && memory[owner].known != nil
+        if !isKnown {
             let answer: Result<[ShopReview], Error>
             do {
                 answer = .success(try await source.reviews())
@@ -218,9 +224,14 @@ final class ShopReviews {
                 print("[demo shop] the reviews are the known ones: \(error)")
             }
         }
-        memory[owner][keyPath: isBehind] = false
         loaded = memory[owner].all
-        return asks
+        return Load(isKnown: isKnown, change: memory[owner].changes)
+    }
+
+    /// The answer is ready. A cancelled load reaches no screen: its changes still wait for one.
+    private func mark(_ load: Load, _ shown: WritableKeyPath<ShopReviewsMemory.Customer, Int>) {
+        guard !_Concurrency.Task.isCancelled else { return }
+        memory[owner][keyPath: shown] = max(memory[owner][keyPath: shown], load.change)
     }
 
     private func records(of reviews: [ShopReview], within time: TimeInterval) async throws -> [PersonalizationReviewRecord] {
@@ -286,9 +297,10 @@ final class ShopReviewsMemory {
         private(set) var sent: [ShopReview] = []
         /// Without an answer yet, by the pair.
         var sending: [ShopReviewPair: _Concurrency.Task<PersonalizationReviewSubmitResult, Never>] = [:]
-        /// A review was sent, and the list, the account's badge have not shown it yet.
-        var listIsBehind = false
-        var badgeIsBehind = false
+        /// How many times the sent ones changed, and the change the list, the account's badge have shown.
+        var changes = 0
+        var shownByList = 0
+        var shownByBadge = 0
 
         /// The sent ones the server does not have yet, then the server's.
         var all: [ShopReview] {
