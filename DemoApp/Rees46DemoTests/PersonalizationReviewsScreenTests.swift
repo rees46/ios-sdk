@@ -426,6 +426,33 @@ final class PersonalizationReviewsScreenTests: XCTestCase {
         XCTAssertNil(root.presentedViewController, "it does not open again")
     }
 
+    func testAViewerThatClosesDoesNotTakeTheSheetOfTheHost() {
+        let root = UIViewController()
+        let sheet = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        sheet.view.addSubview(screen)
+        root.present(sheet, animated: false)
+        waitForALoad()
+        answer(PersonalizationReviewsPage(reviews: [review("a", photos: 1)]))
+        screen.presentViewer = { viewer in
+            viewer.modalPresentationStyle = .overFullScreen
+            sheet.present(viewer, animated: false)
+        }
+        screen.reviewViews[0].onPhotoTap?(0)
+        XCTAssertTrue(spin(until: { sheet.presentedViewController?.isBeingPresented == false }))
+        screen.reload()
+        waitForALoad()
+        let viewer = sheet.presentedViewController as? PersonalizationReviewPhotoViewer
+        viewer?.close()
+        XCTAssertEqual(viewer?.isBeingDismissed, true)
+        answer(page(["b"]))
+        XCTAssertTrue(spin(until: { sheet.presentedViewController == nil }))
+        spin(until: { false }, seconds: 0.6)
+        XCTAssertTrue(root.presentedViewController === sheet, "the sheet of the host is closed too")
+    }
+
     func testAReloadIsForAShownScreenAndKeepsTheList() {
         screen.reload()
         pause()

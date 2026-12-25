@@ -150,8 +150,10 @@ enum ReviewScreenParts {
         host.personalizationTopmost.present(viewer, animated: true)
     }
 
-    /// Просмотр уходит вместе со своим экраном или товаром — сразу, без анимации.
+    /// Просмотр уходит вместе со своим экраном или товаром — сразу, без анимации. Уже закрывается —
+    /// ничего: второй `dismiss` закрыл бы сам показавший его контроллер, если и он показан модально.
     static func dismiss(_ viewer: PersonalizationReviewPhotoViewer?) {
-        viewer?.presentingViewController?.dismiss(animated: false)
+        guard let viewer, !viewer.isBeingDismissed else { return }
+        viewer.presentingViewController?.dismiss(animated: false)
     }
 }

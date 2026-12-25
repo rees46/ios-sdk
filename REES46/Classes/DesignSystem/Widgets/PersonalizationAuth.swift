@@ -468,11 +468,13 @@ final class AuthScreenBody: UIView {
         scroll.verticalScrollIndicatorInsets.bottom = extra
     }
 
-    /// Активное поле и кнопка шага — в видимой части, с полем 16; не помещаются вместе — только поле.
+    /// Активное поле и кнопка шага — в видимой части, с полем 16; не помещаются вместе — только поле. Не
+    /// помещается и многострочное поле — строка с кареткой: её и печатают.
     func revealFocus(animated: Bool) {
         guard isScrollEnabled, keyboardOverlap > 0 else { return }
         layoutIfNeeded()
-        let rects = focusViews().filter { !$0.isHidden && $0.window != nil }.map { $0.convert($0.bounds, to: scroll) }
+        let views = focusViews().filter { !$0.isHidden && $0.window != nil }
+        let rects = views.map { $0.convert($0.bounds, to: scroll) }
         guard let first = rects.first else { return }
         let insetTop = scroll.adjustedContentInset.top
         let insetBottom = scroll.adjustedContentInset.bottom
@@ -480,6 +482,7 @@ final class AuthScreenBody: UIView {
         let gap = PersonalizationSpacing.xl  // 16
         var target = rects.dropFirst().reduce(first) { $0.union($1) }
         if target.height + 2 * gap > visible { target = first }
+        if target.height + 2 * gap > visible, let caret = caret(in: views[0]) { target = caret }
         var offset = scroll.contentOffset.y
         if target.maxY + gap > offset + insetTop + visible { offset = target.maxY + gap - insetTop - visible }
         if target.minY - gap < offset + insetTop { offset = target.minY - gap - insetTop }
@@ -487,6 +490,21 @@ final class AuthScreenBody: UIView {
         offset = min(max(offset, -insetTop), lowest)
         guard offset != scroll.contentOffset.y else { return }
         scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: offset), animated: animated)
+    }
+
+    /// Каретка активного `UITextView` внутри `view`; у однострочных полей его нет — `nil`.
+    private func caret(in view: UIView) -> CGRect? {
+        guard let text = activeTextView(in: view), let end = text.selectedTextRange?.end else { return nil }
+        var caret = text.caretRect(for: end)
+        guard !caret.isNull, !caret.isInfinite else { return nil }
+        // Набранное, до чего поле ещё не прокрутилось само, — у его края.
+        caret.origin.y = max(text.bounds.minY, min(caret.minY, text.bounds.maxY - caret.height))
+        return text.convert(caret, to: scroll)
+    }
+
+    private func activeTextView(in view: UIView) -> UITextView? {
+        if let text = view as? UITextView, text.isFirstResponder { return text }
+        return view.subviews.lazy.compactMap { self.activeTextView(in: $0) }.first
     }
 }
 

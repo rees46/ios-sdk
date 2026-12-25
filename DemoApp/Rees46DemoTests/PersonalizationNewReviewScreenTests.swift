@@ -707,6 +707,45 @@ final class PersonalizationNewReviewScreenTests: XCTestCase {
         }
     }
 
+    /// The form in a sheet of the host; `leave` comes while the viewer closes with its animation.
+    private func sheetStays(_ leave: () -> Void, line: UInt = #line) {
+        let root = UIViewController()
+        let sheet = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        screen.items = items("a", "b")
+        screen.attach(sdk)
+        sheet.view.addSubview(screen)
+        root.present(sheet, animated: false)
+        XCTAssertTrue(spin(until: { self.screen.window != nil }), line: line)
+        screen.presentViewer = { viewer in
+            viewer.modalPresentationStyle = .overFullScreen
+            sheet.present(viewer, animated: false)
+        }
+        rate(4)
+        addsPhotos()
+        pick(0..<1)
+        write("Light", in: screen.advantagesField)
+        screen.photos.onPhotoTap?(0)
+        XCTAssertTrue(spin(until: { sheet.presentedViewController?.isBeingPresented == false }), line: line)
+        let viewer = sheet.presentedViewController as? PersonalizationReviewPhotoViewer
+        viewer?.close()
+        XCTAssertEqual(viewer?.isBeingDismissed, true, line: line)
+        leave()
+        XCTAssertTrue(spin(until: { sheet.presentedViewController == nil }), line: line)
+        spin(until: { false }, seconds: 0.6)
+        XCTAssertTrue(root.presentedViewController === sheet, "the sheet of the host is closed too", line: line)
+        root.dismiss(animated: false)
+        spin(until: { root.presentedViewController == nil })
+        screen.removeFromSuperview()
+    }
+
+    func testAViewerThatClosesDoesNotTakeTheSheetOfTheHost() {
+        sheetStays { self.screen.nextButton.sendActions(for: .touchUpInside) }
+        sheetStays { self.screen.items = self.items("b") }
+        sheetStays { self.send() }
+    }
+
     func testAPhotoIsRemovedOnItsTileAndInTheViewer() {
         addsPhotos()
         open()
@@ -741,6 +780,50 @@ final class PersonalizationNewReviewScreenTests: XCTestCase {
         }
         XCTAssertTrue(spin(until: { self.frame(self.screen.send).maxY <= keyboard.minY - 15.5 }, seconds: 2), "Send at \(frame(screen.send))")
         screen.endEditing(true)
+    }
+
+    /// Types lines over a keyboard and gives the caret after each one.
+    private func carets(_ size: CGSize, keyboard height: CGFloat, lines: Int = 6) -> [CGRect] {
+        window.frame = CGRect(origin: .zero, size: size)
+        openKeyed()
+        screen.frame = CGRect(origin: .zero, size: size)
+        window.layoutIfNeeded()
+        let view = screen.commentField.textView
+        XCTAssertTrue(view.becomeFirstResponder())
+        spin(until: { false }, seconds: 0.4)
+        let post = {
+            NotificationCenter.default.post(
+                name: UIResponder.keyboardWillChangeFrameNotification, object: nil,
+                userInfo: [UIResponder.keyboardFrameEndUserInfoKey: NSValue(cgRect: CGRect(x: 0, y: size.height - height, width: size.width, height: height))]
+            )
+        }
+        var carets: [CGRect] = []
+        for line in 0..<lines {
+            view.insertText(line == 0 ? "line" : "\nline")
+            window.layoutIfNeeded()
+            // The simulator's own keyboard may have told of itself.
+            post()
+            spin(until: { false }, seconds: 0.4)
+            view.insertText("s")
+            window.layoutIfNeeded()
+            carets.append(view.convert(view.caretRect(for: view.endOfDocument), to: screen))
+        }
+        return carets
+    }
+
+    func testTheLineThatIsWrittenIsOverTheKeyboardInAFieldThatDoesNotFit() {
+        // Over six lines the field scrolls its text itself.
+        for caret in carets(CGSize(width: 874, height: 402), keyboard: 210, lines: 9) {
+            XCTAssertLessThanOrEqual(caret.maxY, 192, "the caret at \(caret)")
+            XCTAssertGreaterThanOrEqual(caret.minY, 0, "the caret at \(caret)")
+        }
+        XCTAssertGreaterThan(frame(screen.commentField).height + 32, 192, "the whole field does not fit")
+    }
+
+    func testAFieldThatFitsStaysWholeOverTheKeyboard() {
+        for caret in carets(CGSize(width: 402, height: 874), keyboard: 336) { XCTAssertLessThanOrEqual(caret.maxY, 538) }
+        XCTAssertLessThanOrEqual(frame(screen.commentField).maxY, 538 - 15.5)
+        XCTAssertGreaterThanOrEqual(frame(screen.commentField).minY, 0)
     }
 
     func testWhatTheKeyboardWritesOnLeavingIsNotTaken() {
