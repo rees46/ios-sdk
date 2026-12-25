@@ -170,8 +170,9 @@ final class ShopReviewsStackTests: XCTestCase {
         XCTAssertTrue(form.isSubmitting)
         let id = form.currentItem?.id
         stack.pushViewController(UIViewController(), animated: false)
-        spin(until: { false }, seconds: 0.05)
+        XCTAssertTrue(spin(until: { form.window == nil }))
         stack.popViewController(animated: false)
+        XCTAssertTrue(spin(until: { form.window != nil }))
         XCTAssertEqual(form.currentItem?.id, id)
         XCTAssertEqual(form.items.count, 3)
         XCTAssertTrue(form.isSubmitting)
