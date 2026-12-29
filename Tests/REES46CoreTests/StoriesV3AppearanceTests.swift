@@ -65,12 +65,16 @@ final class StoriesV3AppearanceTests: XCTestCase {
         try XCTUnwrap(PersonalizationStorySlide(json: ["id": 1, "type": "image", "background": "https://cdn.test/1.jpg"].merging(json) { $1 }, v3: v3))
     }
 
-    func test_background_fit_is_per_slide_and_only_v3_understands_cover() throws {
+    func test_background_fit_parsing_accepts_only_the_v3_cover_string() throws {
+        XCTAssertEqual(try slide([:]).backgroundFit, .contain)
         for value: Any in [NSNull(), "stretch", "contain", true, 1, ["cover"]] {
-            let view = slideView(try slide(["background_fit": value]))
-            XCTAssertEqual(view.mediaImage.contentMode, .scaleAspectFit)
-            XCTAssertEqual(view.videoView.playerLayer.videoGravity, .resizeAspect)
+            XCTAssertEqual(try slide(["background_fit": value]).backgroundFit, .contain)
         }
+        XCTAssertEqual(try slide(["background_fit": "cover"]).backgroundFit, .cover)
+        XCTAssertEqual(try slide(["background_fit": "cover"], v3: false).backgroundFit, .contain)
+    }
+
+    func test_background_fit_is_per_slide_and_only_v3_understands_cover() throws {
         let cover = slideView(try slide(["background_fit": "cover", "background": "https://cdn.test/a.gif"]))
         XCTAssertEqual(cover.mediaImage.contentMode, .scaleAspectFill)
         XCTAssertTrue(cover.mediaImage.clipsToBounds)
