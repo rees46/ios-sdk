@@ -337,6 +337,9 @@ final class PopupsV3SheetToastTests: XCTestCase {
             XCTAssertTrue(events.isEmpty)
             XCTAssertEqual(vc.frameView.transform, .identity)
             drag(CGPoint(x: 0, y: 120 * direction), ending: .ended)
+            XCTAssertEqual(events, ["close"], "the pan itself closes \(layout) at \(placement)")
+            XCTAssertEqual(closed, 1)
+            XCTAssertTrue(vc.isClosing)
             vc.close(sendingEvent: true)
             clock.advance(to: clock.now.timeIntervalSince(clock.start) + 10)
             XCTAssertEqual(events, ["close"])
@@ -344,7 +347,7 @@ final class PopupsV3SheetToastTests: XCTestCase {
         }
     }
 
-    func test_bottom_toast_safe_area_keyboard_offset_and_five_second_pause() throws {
+    func test_bottom_toast_safe_area_keyboard_offset() {
         let style = PopupV3FrameStyle(json: ["offsetY": 7], layout: .toast)
         let safe = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
         let size = CGSize(width: 390, height: 844)
@@ -352,16 +355,47 @@ final class PopupsV3SheetToastTests: XCTestCase {
         let typing = PopupV3Geometry(layout: .toast, placement: .bottom, style: style, bounds: size, safe: safe, keyboard: 300)
         XCTAssertEqual(normal.anchorY, 803)
         XCTAssertEqual(typing.anchorY, 537)
+    }
+
+    func test_toast_stays_paused_across_a_real_focus_transfer_until_both_fields_resign() throws {
+        let host = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        host.rootViewController = UIViewController()
+        host.makeKeyAndVisible()
+        defer { host.isHidden = true }
+        XCTAssertTrue(host.isKeyWindow)
+
         var events: [String] = []
         let vc = controller(try XCTUnwrap(popup(1, "toast", frame: ["autoHideSeconds": 5])), events: { events.append($0) })
-        vc.appeared()
+        vc.show(over: host)
+        defer { vc.close(sendingEvent: false) }
+        func field(_ x: CGFloat) -> PopupV3TextField {
+            let style = PopupV3InputStyle(background: .white, textColor: .black, borderColor: .black, radius: 4)
+            let input = PopupV3TextField(style: style, fontSize: 14, paddingY: 4, placeholder: "")
+            input.frame = CGRect(x: x, y: 0, width: 100, height: 40)
+            vc.frameView.addSubview(input)
+            return input
+        }
+        func finishEditingPass() {
+            let settled = expectation(description: "editingEnded checks the new first responder on the next main turn")
+            DispatchQueue.main.async { settled.fulfill() }
+            wait(for: [settled], timeout: 2)
+        }
+        let first = field(10), second = field(120)
         clock.advance(to: 2)
-        let input = UITextField()
-        vc.frameView.addSubview(input)
-        NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: input)
+        XCTAssertTrue(first.becomeFirstResponder())
+        XCTAssertEqual(vc.autoHide?.focused, true)
+        clock.advance(to: 10)
+        XCTAssertTrue(second.becomeFirstResponder())
+        finishEditingPass()
+        XCTAssertTrue(second.isFirstResponder)
+        XCTAssertEqual(vc.window?.isKeyWindow, true)
+        XCTAssertEqual(vc.autoHide?.focused, true)
         clock.advance(to: 15)
         XCTAssertTrue(events.isEmpty)
-        vc.autoHide?.focused = false
+        XCTAssertTrue(second.resignFirstResponder())
+        finishEditingPass()
+        XCTAssertTrue(host.isKeyWindow)
+        XCTAssertEqual(vc.autoHide?.focused, false)
         clock.advance(to: 17.9)
         XCTAssertTrue(events.isEmpty)
         clock.advance(to: 18)
