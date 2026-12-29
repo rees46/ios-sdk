@@ -230,7 +230,9 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         updateHeight()
-        let size = viewport.bounds.size
+        // Вложенный UIStackView раскладывает viewport позже. Ширина карусели уже
+        // актуальна, а высота области задана её constraint.
+        let size = CGSize(width: bounds.width, height: viewportHeight.constant)
         for (number, page) in pages.enumerated() {
             page.frame = CGRect(x: CGFloat(number) * size.width, y: 0, width: size.width, height: size.height)
         }
@@ -243,7 +245,7 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
     /// layoutIfNeeded рекурсивно из layoutSubviews.
     private func updateHeight(footerChanged: Bool = false) {
         guard spec.autoHeight, pages.indices.contains(index) else { return }
-        let height = spec.viewportHeight(width: viewport.bounds.width, image: pages[index].imageView.image?.size)
+        let height = spec.viewportHeight(width: bounds.width, image: pages[index].imageView.image?.size)
         guard viewportHeight.constant != height || footerChanged else { return }
         viewportHeight.constant = height
         guard !relayoutPending else { return }
@@ -268,7 +270,7 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
     // MARK: - Листание
 
     private func placeTrack() {
-        track.transform = CGAffineTransform(translationX: -CGFloat(index) * viewport.bounds.width + dragShift, y: 0)
+        track.transform = CGAffineTransform(translationX: -CGFloat(index) * bounds.width + dragShift, y: 0)
     }
 
     /// Слайд `next` (по кругу), с анимацией.
