@@ -112,7 +112,7 @@ public struct PersonalizationStory {
 
 /// Слайд сторис.
 ///
-/// `image` и `video` — медиа-слайды: фото или ролик вписан в экран целиком, поля вокруг —
+/// `image` и `video` — медиа-слайды: по умолчанию фото или ролик вписан в экран целиком, поля вокруг —
 /// `backgroundColor` (без него чёрные); поверх — текстовые блоки, кнопки и товары; они всегда
 /// в тёмной теме кита. `content` — слайд без медиа (в API тип `""`): с товаром это карточка
 /// товара (Card/Story View = Product / Promo / Discount) на Background/Card в теме приложения.
@@ -505,6 +505,9 @@ public struct PersonalizationStorySlide {
     /// у ролика кнопка звука — только при звуковой дорожке. Вид — кита. Ставит разбор ленты v3;
     /// слайды старой ленты и хоста живут по прежним правилам.
     var isV3 = false
+
+    enum BackgroundFit: String { case contain, cover }
+    var backgroundFit: BackgroundFit = .contain
 
     /// Слайд ленты v3, который веб пропускает: без медиа (`type` не `image` и не `video`) и без
     /// элемента `product`. Его сегмент прогресса остаётся и заполняется сразу; вперёд его

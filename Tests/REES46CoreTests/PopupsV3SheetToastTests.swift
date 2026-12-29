@@ -297,6 +297,111 @@ final class PopupsV3SheetToastTests: XCTestCase {
 
     // MARK: - Swipe
 
+    private final class TestPan: UIPanGestureRecognizer {
+        var phase: UIGestureRecognizer.State = .possible
+        var movement: CGPoint = .zero
+        override var state: UIGestureRecognizer.State {
+            get { phase }
+            set { phase = newValue }
+        }
+        override func translation(in view: UIView?) -> CGPoint { movement }
+    }
+
+    func test_bottom_pan_drags_down_top_pan_drags_up_and_only_the_edge_closes_once() throws {
+        for (layout, placement, direction) in [("toast", "bottom", CGFloat(1)), ("toast", "top", -1), ("bottom_sheet", "top", 1)] {
+            var events: [String] = []
+            var closed = 0
+            let popup = try XCTUnwrap(popup(1, layout, placement: placement, frame: ["offsetY": 12, "autoHideSeconds": 5]))
+            let vc = controller(popup, events: { events.append($0) }, onClosed: { closed += 1 })
+            vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+            vc.view.layoutIfNeeded()
+            vc.appeared()
+            let installed = try XCTUnwrap(vc.frameView.gestureRecognizers?.compactMap { $0 as? UIPanGestureRecognizer }.first)
+            XCTAssertTrue(installed.delegate === vc)
+            XCTAssertTrue(vc.gestureRecognizer(installed, shouldRecognizeSimultaneouslyWith: vc.frameView.scrollView.panGestureRecognizer))
+            XCTAssertEqual(vc.geometry.anchorY, direction > 0 ? 832 : 12)
+            let pan = TestPan()
+            func drag(_ translation: CGPoint, ending: UIGestureRecognizer.State) {
+                pan.phase = .began
+                vc.swiped(pan)
+                pan.movement = translation
+                pan.phase = .changed
+                vc.swiped(pan)
+                XCTAssertEqual(vc.frameView.transform.ty, max(0, direction * translation.y) * direction)
+                pan.phase = ending
+                vc.swiped(pan)
+            }
+            drag(CGPoint(x: 0, y: -120 * direction), ending: .ended)
+            drag(CGPoint(x: 200, y: 0), ending: .ended)
+            drag(CGPoint(x: 0, y: 120 * direction), ending: .cancelled)
+            XCTAssertTrue(events.isEmpty)
+            XCTAssertEqual(vc.frameView.transform, .identity)
+            drag(CGPoint(x: 0, y: 120 * direction), ending: .ended)
+            XCTAssertEqual(events, ["close"], "the pan itself closes \(layout) at \(placement)")
+            XCTAssertEqual(closed, 1)
+            XCTAssertTrue(vc.isClosing)
+            vc.close(sendingEvent: true)
+            clock.advance(to: clock.now.timeIntervalSince(clock.start) + 10)
+            XCTAssertEqual(events, ["close"])
+            XCTAssertEqual(closed, 1)
+        }
+    }
+
+    func test_bottom_toast_safe_area_keyboard_offset() {
+        let style = PopupV3FrameStyle(json: ["offsetY": 7], layout: .toast)
+        let safe = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+        let size = CGSize(width: 390, height: 844)
+        let normal = PopupV3Geometry(layout: .toast, placement: .bottom, style: style, bounds: size, safe: safe)
+        let typing = PopupV3Geometry(layout: .toast, placement: .bottom, style: style, bounds: size, safe: safe, keyboard: 300)
+        XCTAssertEqual(normal.anchorY, 803)
+        XCTAssertEqual(typing.anchorY, 537)
+    }
+
+    func test_toast_stays_paused_across_a_real_focus_transfer_until_both_fields_resign() throws {
+        let host = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        host.rootViewController = UIViewController()
+        host.makeKeyAndVisible()
+        defer { host.isHidden = true }
+        XCTAssertTrue(host.isKeyWindow)
+
+        var events: [String] = []
+        let vc = controller(try XCTUnwrap(popup(1, "toast", frame: ["autoHideSeconds": 5])), events: { events.append($0) })
+        vc.show(over: host)
+        defer { vc.close(sendingEvent: false) }
+        func field(_ x: CGFloat) -> PopupV3TextField {
+            let style = PopupV3InputStyle(background: .white, textColor: .black, borderColor: .black, radius: 4)
+            let input = PopupV3TextField(style: style, fontSize: 14, paddingY: 4, placeholder: "")
+            input.frame = CGRect(x: x, y: 0, width: 100, height: 40)
+            vc.frameView.addSubview(input)
+            return input
+        }
+        func finishEditingPass() {
+            let settled = expectation(description: "editingEnded checks the new first responder on the next main turn")
+            DispatchQueue.main.async { settled.fulfill() }
+            wait(for: [settled], timeout: 2)
+        }
+        let first = field(10), second = field(120)
+        clock.advance(to: 2)
+        XCTAssertTrue(first.becomeFirstResponder())
+        XCTAssertEqual(vc.autoHide?.focused, true)
+        clock.advance(to: 10)
+        XCTAssertTrue(second.becomeFirstResponder())
+        finishEditingPass()
+        XCTAssertTrue(second.isFirstResponder)
+        XCTAssertEqual(vc.window?.isKeyWindow, true)
+        XCTAssertEqual(vc.autoHide?.focused, true)
+        clock.advance(to: 15)
+        XCTAssertTrue(events.isEmpty)
+        XCTAssertTrue(second.resignFirstResponder())
+        finishEditingPass()
+        XCTAssertTrue(host.isKeyWindow)
+        XCTAssertEqual(vc.autoHide?.focused, false)
+        clock.advance(to: 17.9)
+        XCTAssertTrue(events.isEmpty)
+        clock.advance(to: 18)
+        XCTAssertEqual(events, ["close"])
+    }
+
     func test_the_swipe_threshold() {
         XCTAssertTrue(PopupV3Swipe.closes(shift: 81, height: 400, elapsed: 1), "more than 80")
         XCTAssertFalse(PopupV3Swipe.closes(shift: 79, height: 400, elapsed: 1))

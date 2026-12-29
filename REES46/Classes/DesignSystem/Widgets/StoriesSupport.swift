@@ -188,6 +188,9 @@ extension PersonalizationStorySlide {
         )
         self.polls = polls
         isV3 = v3
+        if v3, let fit = json["background_fit"] as? String {
+            backgroundFit = BackgroundFit(rawValue: fit) ?? .contain
+        }
         // Слайд без медиа и без товара веб пропускает (`show()`: `this.next()`).
         isSkipped = v3 && kind == .content && !PersonalizationStory.hasProduct(json)
         // Шапка слайда есть только у ленты v3: старая лента её не рисует.

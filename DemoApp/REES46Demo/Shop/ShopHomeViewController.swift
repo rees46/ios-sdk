@@ -64,6 +64,7 @@ final class ShopHomeViewController: UIViewController {
         popupsButton.menuItems = DemoPopups.manual.map { popup in
             (title: popup.title, action: { DemoPopups.show(popup.id) })
         }
+        popupsButton.menuItems.append((title: "Show manually by ID…", action: { [weak self] in self?.promptForPopup() }))
         // iOS 13 has no menus on controls: there the button shows the same items as an action sheet.
         if #available(iOS 14.0, *) { return }
         popupsButton.addTarget(self, action: #selector(popupsTapped), for: .touchUpInside)
@@ -71,13 +72,43 @@ final class ShopHomeViewController: UIViewController {
 
     @objc private func popupsTapped() {
         let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-        for popup in DemoPopups.manual {
-            sheet.addAction(UIAlertAction(title: popup.title, style: .default) { _ in DemoPopups.show(popup.id) })
+        for item in popupsButton.menuItems {
+            sheet.addAction(UIAlertAction(title: item.title, style: .default) { _ in item.action() })
         }
         sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         sheet.popoverPresentationController?.sourceView = popupsButton
         sheet.popoverPresentationController?.sourceRect = popupsButton.bounds
         present(sheet, animated: true)
+    }
+
+    private func promptForPopup() {
+        let dialog = UIAlertController(
+            title: "Show Popup V3 manually",
+            message: "Enter a published popup ID. Manual display skips triggers, screen targeting and frequency limits. Test triggers separately by navigating the shop.",
+            preferredStyle: .alert
+        )
+        dialog.addTextField { field in
+            field.placeholder = "Popup ID"
+            field.keyboardType = .numberPad
+            field.accessibilityIdentifier = "shop.popupID"
+        }
+        let field = dialog.textFields?.first
+        let show = UIAlertAction(title: "Show", style: .default) { [weak field] _ in
+            guard let id = Self.popupID(field?.text) else { return }
+            DemoPopups.show(id)
+        }
+        show.isEnabled = false
+        field?.addAction(UIAction { [weak field, weak show] _ in
+            show?.isEnabled = Self.popupID(field?.text) != nil
+        }, for: .editingChanged)
+        dialog.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        dialog.addAction(show)
+        present(dialog, animated: true)
+    }
+
+    private static func popupID(_ text: String?) -> Int? {
+        guard let text, let id = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)), id > 0 else { return nil }
+        return id
     }
 
     private func showSearch(_ searching: Bool) {

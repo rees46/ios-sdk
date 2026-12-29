@@ -114,7 +114,7 @@ struct PopupV3Geometry: Equatable {
 /// Рамка: фон, граница, радиус и отступы, внутри — прокрутка с сеткой.
 final class PopupV3FrameView: UIView {
 
-    let scrollView = UIScrollView()
+    let scrollView: UIScrollView
     let grid: PopupV3GridView
     private var insetConstraints: [NSLayoutConstraint] = []
     private var contentHeight: NSLayoutConstraint!
@@ -123,7 +123,8 @@ final class PopupV3FrameView: UIView {
     private var maxHeight: NSLayoutConstraint!
     private(set) var width: NSLayoutConstraint!
 
-    init(design: PopupV3Design, context: PopupV3RenderContext) {
+    init(design: PopupV3Design, context: PopupV3RenderContext, scrollView: UIScrollView = UIScrollView()) {
+        self.scrollView = scrollView
         grid = PopupV3GridView(design: design, context: context)
         super.init(frame: .zero)
         clipsToBounds = true

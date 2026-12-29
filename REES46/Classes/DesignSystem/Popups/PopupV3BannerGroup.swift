@@ -417,6 +417,17 @@ public final class PersonalizationBannerGroupView: UIView, PopupsV3BannerGroupOb
 /// Короткое имя группы баннеров, как в документации мобильных SDK.
 public typealias BannerGroupView = PersonalizationBannerGroupView
 
+/// У встроенного баннера с автокаруселью содержимое может перерасти рамку.
+/// После уменьшения слайда вертикальный жест снова достаётся экрану магазина.
+private final class PopupV3BannerScrollView: UIScrollView {
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let overflow = contentSize.height > bounds.height + 0.5
+        if isScrollEnabled != overflow { isScrollEnabled = overflow }
+        if !overflow, contentOffset.y != 0 { contentOffset.y = 0 }
+    }
+}
+
 /// Баннер в группе: рамка дизайна шириной группы и действия его элементов.
 final class PopupV3BannerPage: UIView, PopupV3Container {
 
@@ -441,12 +452,14 @@ final class PopupV3BannerPage: UIView, PopupV3Container {
         let context = PopupV3RenderContext(
             runtime: runtime, texts: .current, screenSize: screenSize, background: design.frame.background, wheels: wheels, actions: actions
         )
-        frameView = PopupV3FrameView(design: design, context: context)
+        let autoHeight = design.elements.contains(where: PopupV3SlideSpec.usesAutoHeight)
+        let scroll = autoHeight ? PopupV3BannerScrollView() : UIScrollView()
+        scroll.isScrollEnabled = false
+        frameView = PopupV3FrameView(design: design, context: context, scrollView: scroll)
         super.init(frame: .zero)
         actions.controller = self
         accessibilityIdentifier = "popupV3.\(popup.id)"
         frameView.translatesAutoresizingMaskIntoConstraints = false
-        frameView.scrollView.isScrollEnabled = false
         addSubview(frameView)
         NSLayoutConstraint.activate([
             frameView.topAnchor.constraint(equalTo: topAnchor),

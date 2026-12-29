@@ -41,6 +41,7 @@ struct PopupV3SlideSpec {
 
     let slides: [Slide]
     let height: Double
+    let autoHeight: Bool
     let autoplay: Bool
     /// Секунды автопрокрутки.
     let interval: TimeInterval
@@ -58,6 +59,11 @@ struct PopupV3SlideSpec {
     let messageFontWeight: Double
     let lineHeight: Double
     let buttonStyle: PopupV3ButtonStyle
+
+    static func usesAutoHeight(_ element: PopupV3Element) -> Bool {
+        guard element.type == "slide", let flag = element.style["slideAutoHeight"] as? NSNumber else { return false }
+        return PopupV3Value.isBool(flag) && flag.boolValue
+    }
 
     init(_ element: PopupV3Element, runtime: [String: String] = [:]) {
         func text(_ value: Any?) -> String? {
@@ -89,6 +95,7 @@ struct PopupV3SlideSpec {
             )
         }
         height = max(Self.minHeight, element.num("slideHeight", 220))
+        autoHeight = Self.usesAutoHeight(element)
         autoplay = element.bool("slideAutoplay") != false
         interval = max(Self.minInterval, element.num("slideIntervalMs", 4000) / 1000)
         let several = slides.count > 1
@@ -115,6 +122,13 @@ struct PopupV3SlideSpec {
         )
     }
 
+    func viewportHeight(width: CGFloat, image: CGSize?) -> CGFloat {
+        guard autoHeight, width.isFinite, width > 0, let image,
+              image.width.isFinite, image.width > 0, image.height.isFinite, image.height > 0 else { return CGFloat(height) }
+        let scaled = width * image.height / image.width
+        return scaled.isFinite ? max(CGFloat(Self.minHeight), scaled) : CGFloat(height)
+    }
+
     /// Ручное листание свайпом: следующий или предыдущий слайд, на краях — `nil`.
     static func swipeTarget(index: Int, count: Int, dx: CGFloat, dy: CGFloat) -> Int? {
         guard abs(dx) >= swipeDistance, abs(dx) >= abs(dy) else { return nil }
@@ -131,6 +145,9 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
 
     let spec: PopupV3SlideSpec
     let viewport = UIView()
+    private let body = UIStackView()
+    private lazy var viewportHeight = viewport.heightAnchor.constraint(equalToConstant: CGFloat(spec.height))
+    private var relayoutPending = false
     let track = UIView()
     private(set) var pages: [PopupV3SlidePage] = []
     private(set) var dots: [UIControl] = []
@@ -169,26 +186,34 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
         backgroundColor = spec.background.uiColor
         viewport.translatesAutoresizingMaskIntoConstraints = false
         viewport.clipsToBounds = true
-        addSubview(viewport)
+        body.axis = .vertical
+        body.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(body)
+        body.addArrangedSubview(viewport)
         viewport.addSubview(track)
         for (number, slide) in spec.slides.enumerated() {
             let page = PopupV3SlidePage(slide: slide, spec: spec, context: context)
+            page.onImageChange = { [weak self] in
+                guard let self, number == self.index else { return }
+                self.updateHeight()
+            }
             page.onLink = { [weak self] link in self?.follow(link) }
             page.onButton = { [weak self] in self?.pressed(slide, at: number) }
             track.addSubview(page)
             pages.append(page)
         }
+        if let footer = pages.first?.footer { body.addArrangedSubview(footer) }
         var constraints = [
-            viewport.topAnchor.constraint(equalTo: topAnchor),
-            viewport.leadingAnchor.constraint(equalTo: leadingAnchor),
-            viewport.trailingAnchor.constraint(equalTo: trailingAnchor),
-            viewport.heightAnchor.constraint(equalToConstant: CGFloat(spec.height))
+            body.topAnchor.constraint(equalTo: topAnchor),
+            body.leadingAnchor.constraint(equalTo: leadingAnchor),
+            body.trailingAnchor.constraint(equalTo: trailingAnchor),
+            viewportHeight
         ]
         if spec.showsArrows { constraints += makeArrows() }
         if spec.showsDots {
             constraints += makeDots()
         } else {
-            constraints.append(viewport.bottomAnchor.constraint(equalTo: bottomAnchor))
+            constraints.append(body.bottomAnchor.constraint(equalTo: bottomAnchor))
         }
         NSLayoutConstraint.activate(constraints)
         pan.addTarget(self, action: #selector(panned(_:)))
@@ -209,13 +234,34 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let size = viewport.bounds.size
+        updateHeight()
+        // Вложенный UIStackView раскладывает viewport позже. Ширина карусели уже
+        // актуальна, а высота области задана её constraint.
+        let size = CGSize(width: bounds.width, height: viewportHeight.constant)
         for (number, page) in pages.enumerated() {
-            page.frame = CGRect(x: CGFloat(number) * size.width, y: 0, width: size.width, height: size.height)
+            // У соседнего текстового слайда своя высота даже при картинке высотой 80.
+            let height = page.slide.imageUrl == nil ? CGFloat(spec.height) : size.height
+            page.frame = CGRect(x: CGFloat(number) * size.width, y: 0, width: size.width, height: height)
         }
         track.bounds = CGRect(x: 0, y: 0, width: size.width * CGFloat(pages.count), height: size.height)
         track.center = CGPoint(x: track.bounds.width / 2, y: size.height / 2)
         placeTrack()
+    }
+
+    /// Ширина известна после раскладки. Откладываем relayout рамки, чтобы не вызвать
+    /// layoutIfNeeded рекурсивно из layoutSubviews.
+    private func updateHeight(footerChanged: Bool = false) {
+        guard spec.autoHeight, pages.indices.contains(index) else { return }
+        let height = spec.viewportHeight(width: bounds.width, image: pages[index].imageView.image?.size)
+        guard viewportHeight.constant != height || footerChanged else { return }
+        viewportHeight.constant = height
+        guard !relayoutPending else { return }
+        relayoutPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.relayoutPending = false
+            self.context?.actions?.relayout()
+        }
     }
 
     /// Попап закрыт (карусель ушла с экрана) — автопрокрутка встаёт навсегда.
@@ -231,14 +277,21 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
     // MARK: - Листание
 
     private func placeTrack() {
-        track.transform = CGAffineTransform(translationX: -CGFloat(index) * viewport.bounds.width + dragShift, y: 0)
+        track.transform = CGAffineTransform(translationX: -CGFloat(index) * bounds.width + dragShift, y: 0)
     }
 
     /// Слайд `next` (по кругу), с анимацией.
     func go(to next: Int, animated: Bool = true) {
         let count = pages.count
         guard count > 0 else { return }
+        let previous = index
         index = ((next % count) + count) % count
+        if previous != index, spec.autoHeight {
+            let old = pages[previous].footer, new = pages[index].footer
+            old?.removeFromSuperview()
+            if let new { body.addArrangedSubview(new) }
+            updateHeight(footerChanged: old != nil || new != nil)
+        }
         dragShift = 0
         updateDots()
         let move = { self.placeTrack() }
@@ -387,7 +440,7 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
         row.alignment = .center
         addSubview(row)
         var constraints = [
-            row.topAnchor.constraint(equalTo: viewport.bottomAnchor, constant: 8),
+            row.topAnchor.constraint(equalTo: body.bottomAnchor, constant: 8),
             row.centerXAnchor.constraint(equalTo: centerXAnchor),
             row.heightAnchor.constraint(equalToConstant: 8),
             bottomAnchor.constraint(equalTo: row.bottomAnchor, constant: 10)
@@ -432,6 +485,9 @@ final class PopupV3SlidePage: UIView, UIGestureRecognizerDelegate {
     private let shade = CAGradientLayer()
     private let captionBox = UIView()
     var onLink: ((String) -> Void)?
+    var onImageChange: (() -> Void)?
+    /// В авторежиме подпись и кнопка не отнимают место у картинки.
+    private(set) var footer: UIStackView?
     var onButton: (() -> Void)?
 
     init(slide: PopupV3SlideSpec.Slide, spec: PopupV3SlideSpec, context: PopupV3RenderContext) {
@@ -441,6 +497,15 @@ final class PopupV3SlidePage: UIView, UIGestureRecognizerDelegate {
         backgroundColor = spec.background.uiColor
         var constraints: [NSLayoutConstraint] = []
         let buttonSpace: CGFloat = slide.hasButton ? 56 : 0
+        if spec.autoHeight, slide.imageUrl != nil, slide.message != nil || slide.hasButton {
+            let stack = UIStackView()
+            stack.axis = .vertical
+            stack.alignment = .center
+            stack.spacing = 10
+            stack.isLayoutMarginsRelativeArrangement = true
+            stack.layoutMargins = UIEdgeInsets(top: 10, left: 12, bottom: 12, right: 12)
+            footer = stack
+        }
         if let url = slide.imageUrl {
             imageView.translatesAutoresizingMaskIntoConstraints = false
             imageView.clipsToBounds = true
@@ -460,11 +525,7 @@ final class PopupV3SlidePage: UIView, UIGestureRecognizerDelegate {
                 imageView.trailingAnchor.constraint(equalTo: trailingAnchor)
             ]
             PersonalizationStoryImages.shared.load(url) { [weak self] picture in
-                switch picture {
-                case .image(let image)?: self?.imageView.image = image
-                case .gif(let gif)?: self?.imageView.image = UIImage(data: gif.data)
-                case nil: break
-                }
+                self?.display(picture)
             }
         }
         if let message = slide.message {
@@ -477,21 +538,27 @@ final class PopupV3SlidePage: UIView, UIGestureRecognizerDelegate {
             label.accessibilityLabel = PopupV3Markup.plain(message)
             captionBox.translatesAutoresizingMaskIntoConstraints = false
             captionBox.isUserInteractionEnabled = false
-            captionBox.addSubview(label)
-            addSubview(captionBox)
-            if slide.isTextOnly {
+            if let footer {
+                footer.addArrangedSubview(label)
+                constraints.append(label.widthAnchor.constraint(equalTo: footer.layoutMarginsGuide.widthAnchor))
+            } else if slide.isTextOnly {
+                captionBox.addSubview(label)
+                addSubview(captionBox)
                 // Без картинки — по центру слайда, поля 16/20, над кнопкой.
                 constraints += [
                     captionBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
                     trailingAnchor.constraint(equalTo: captionBox.trailingAnchor, constant: 20),
                     captionBox.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -buttonSpace / 2),
-                    captionBox.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 16),
+                    // Если высота задана впритык, сначала уступает поле над подписью.
+                    captionBox.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 16).withPriority(.defaultHigh),
                     label.topAnchor.constraint(equalTo: captionBox.topAnchor),
                     label.bottomAnchor.constraint(equalTo: captionBox.bottomAnchor),
                     label.leadingAnchor.constraint(equalTo: captionBox.leadingAnchor),
                     label.trailingAnchor.constraint(equalTo: captionBox.trailingAnchor)
                 ]
             } else {
+                captionBox.addSubview(label)
+                addSubview(captionBox)
                 // Поверх картинки внизу, на затемнении (прозрачный → 55 % чёрного).
                 shade.colors = [UIColor.clear.cgColor, UIColor(white: 0, alpha: 0.55).cgColor]
                 captionBox.layer.insertSublayer(shade, at: 0)
@@ -518,19 +585,26 @@ final class PopupV3SlidePage: UIView, UIGestureRecognizerDelegate {
                 guard once.allow() else { return }
                 self?.onButton?()
             }
-            addSubview(control)
-            constraints += [
-                control.centerXAnchor.constraint(equalTo: centerXAnchor),
-                bottomAnchor.constraint(equalTo: control.bottomAnchor, constant: 12),
-                control.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24)
-            ]
+            if let footer {
+                footer.addArrangedSubview(control)
+                constraints.append(control.widthAnchor.constraint(lessThanOrEqualTo: footer.layoutMarginsGuide.widthAnchor))
+            } else {
+                addSubview(control)
+                constraints += [
+                    control.centerXAnchor.constraint(equalTo: centerXAnchor),
+                    bottomAnchor.constraint(equalTo: control.bottomAnchor, constant: 12),
+                    control.widthAnchor.constraint(lessThanOrEqualTo: widthAnchor, constant: -24)
+                ]
+            }
             button = control
         }
         NSLayoutConstraint.activate(constraints)
         if slide.link != nil {
-            let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
-            tap.delegate = self
-            addGestureRecognizer(tap)
+            for area in [self, footer].compactMap({ $0 }) {
+                let tap = UITapGestureRecognizer(target: self, action: #selector(tapped))
+                tap.delegate = self
+                area.addGestureRecognizer(tap)
+            }
             accessibilityTraits.insert(.link)
         }
     }
@@ -542,6 +616,15 @@ final class PopupV3SlidePage: UIView, UIGestureRecognizerDelegate {
     override func layoutSubviews() {
         super.layoutSubviews()
         shade.frame = captionBox.bounds
+    }
+
+    func display(_ picture: PersonalizationStoryPicture?) {
+        switch picture {
+        case .image(let image)?: imageView.image = image
+        case .gif(let gif)?: imageView.image = UIImage(data: gif.data)
+        case nil: imageView.image = nil
+        }
+        onImageChange?()
     }
 
     /// Тап по слайду — ссылка слайда (по кнопке — действие кнопки).
