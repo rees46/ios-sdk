@@ -391,6 +391,22 @@ final class PopupsV3WheelTests: XCTestCase {
         XCTAssertEqual(render("No luck", "", promo: false), "No luck")
     }
 
+    func test_only_a_whole_static_promo_suppresses_the_fallback() {
+        func render(_ template: String, code: String = "SAVE") -> String {
+            spec().spans(template, prize: code, runtime: ["promo_code": code], isPromo: true).map(\.text).joined()
+        }
+        XCTAssertEqual(render("Код (SAVE)"), "Код (SAVE)")
+        XCTAssertEqual(render("**SAVE**."), "SAVE.")
+        for longer in ["SAVE-20", "SAVE20", "SAVE_20", "20-SAVE", "20_SAVE", "SAVE-20-SAVE", "SAVE+20", "SAVE.20"] {
+            XCTAssertEqual(render("Код (\(longer))"), "Код (\(longer))\nSAVE")
+        }
+        XCTAssertEqual(render("Код (**SAVE-20**)", code: "SAVE-20"), "Код (SAVE-20)")
+        XCTAssertEqual(render("SAVE-200", code: "SAVE-20"), "SAVE-200\nSAVE-20")
+        XCTAssertEqual(render("Код (**A+B.2**)", code: "A+B.2"), "Код (A+B.2)")
+        XCTAssertEqual(render("**{{ wheel_prize }}**", code: "SAVE-20"), "SAVE-20")
+        XCTAssertEqual(render("{{ promo_code }} / {{wheel_prize}}"), "SAVE / SAVE")
+    }
+
     func test_the_errors_unlock_the_button() {
         let wheel = controller()
         wheel.press()

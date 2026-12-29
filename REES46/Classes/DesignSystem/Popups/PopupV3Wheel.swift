@@ -134,7 +134,9 @@ struct PopupV3WheelSpec {
         let text = spans.map(\.text).joined()
         if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [PopupV3Span(text: prize)] }
         let code = NSRegularExpression.escapedPattern(for: prize)
-        if text.range(of: #"(?<![\p{L}\p{N}])"# + code + #"(?![\p{L}\p{N}])"#, options: .regularExpression) == nil {
+        // SAVE-20 и SAVE_20 — другие коды. Точка в конце фразы не продолжает код.
+        let wholeCode = #"(?<![\p{L}\p{M}\p{N}][_.+-]?)"# + code + #"(?![_.+-]?[\p{L}\p{M}\p{N}])"#
+        if text.range(of: wholeCode, options: .regularExpression) == nil {
             spans.append(PopupV3Span(text: (text.hasSuffix("\n") ? "" : "\n") + prize))
         }
         return spans
