@@ -34,6 +34,35 @@ final class PopupsTestActions: PopupV3Actions {
     func relayout() { relayouts += 1 }
 }
 
+extension XCTestCase {
+    /// Dispatch through UIKit in an application host. The standalone xctest agent
+    /// has no UIApplication to dispatch target actions, even for a view in a window.
+    func pressSlideControl(_ control: UIControl) {
+        if control.window != nil, Bundle.main.bundleURL.pathExtension == "app" {
+            control.sendActions(for: .touchUpInside)
+        } else {
+            control.allTargets.compactMap { $0 as? PopupV3ControlTarget }.forEach { $0.fire() }
+        }
+    }
+
+    /// Prime the real synchronous cache path without making a network request.
+    func cachedSlidePicture(_ height: CGFloat) throws -> String {
+        let url = "https://cdn.test/\(UUID().uuidString).png"
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 320, height: height))
+        let data = renderer.pngData { $0.fill(CGRect(x: 0, y: 0, width: 320, height: height)) }
+        let cache = PersonalizationStoryMediaCache.shared
+        cache.store(data, for: url)
+        defer { try? FileManager.default.removeItem(at: cache.fileURL(for: url)) }
+        let ready = expectation(description: "image cached")
+        PersonalizationStoryImages.shared.load(url) { image in
+            XCTAssertNotNil(image)
+            ready.fulfill()
+        }
+        wait(for: [ready], timeout: 5)
+        return url
+    }
+}
+
 final class PopupsV3SlideTests: XCTestCase {
 
     private var clock: PopupsTestClock!
@@ -67,11 +96,6 @@ final class PopupsV3SlideTests: XCTestCase {
         view.frame = CGRect(x: 0, y: 0, width: 320, height: spec.height + (spec.showsDots ? PopupV3SlideView.dotsHeight : 0))
         view.layoutIfNeeded()
         return view
-    }
-
-    /// The targets of `touchUpInside` directly: `sendActions` needs a window on the newer systems.
-    private func press(_ control: UIControl) {
-        control.allTargets.compactMap { $0 as? PopupV3ControlTarget }.forEach { $0.fire() }
     }
 
     // MARK: - Spec
@@ -228,11 +252,11 @@ final class PopupsV3SlideTests: XCTestCase {
 
     func test_a_dot_and_next_stop_the_autoplay() throws {
         let byDot = try view(three())
-        press(byDot.dots[2])
+        pressSlideControl(byDot.dots[2])
         XCTAssertEqual(byDot.index, 2)
         XCTAssertTrue(byDot.autoplayStopped)
         let byNext = try view(three())
-        press(try XCTUnwrap(byNext.pages[0].button))
+        pressSlideControl(try XCTUnwrap(byNext.pages[0].button))
         XCTAssertEqual(byNext.index, 1)
         XCTAssertTrue(byNext.autoplayStopped)
         XCTAssertTrue(actions.events.isEmpty, "next is no click")
@@ -259,7 +283,7 @@ final class PopupsV3SlideTests: XCTestCase {
     func test_next_on_the_last_slide_does_nothing() throws {
         let carousel = try view(["slides": [["message": "A"], ["message": "B", "buttonText": "Next", "buttonAction": "next"]]])
         carousel.select(1)
-        press(try XCTUnwrap(carousel.pages[1].button))
+        pressSlideControl(try XCTUnwrap(carousel.pages[1].button))
         XCTAssertEqual(carousel.index, 1)
     }
 
@@ -269,11 +293,11 @@ final class PopupsV3SlideTests: XCTestCase {
         carousel.pages[1].tapped()
         XCTAssertEqual(actions.events, ["click"])
         XCTAssertEqual(actions.links, ["https://example.com/two"])
-        press(try XCTUnwrap(carousel.pages[1].button))
+        pressSlideControl(try XCTUnwrap(carousel.pages[1].button))
         XCTAssertEqual(actions.events, ["click", "click"])
         XCTAssertEqual(actions.links, ["https://example.com/two", "https://example.com/two"])
         carousel.select(2)
-        press(try XCTUnwrap(carousel.pages[2].button))
+        pressSlideControl(try XCTUnwrap(carousel.pages[2].button))
         XCTAssertEqual(actions.events, ["click", "click", "close"])
         XCTAssertEqual(actions.closes, 1)
     }
@@ -307,23 +331,6 @@ final class PopupsV3SlideTests: XCTestCase {
         XCTAssertEqual(spec.viewportHeight(width: 240, image: image), 300)
     }
 
-    /// Prime the real synchronous cache path without making a network request.
-    private func cachedPicture(_ height: CGFloat) throws -> String {
-        let url = "https://cdn.test/\(UUID().uuidString).png"
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 320, height: height))
-        let data = renderer.pngData { $0.fill(CGRect(x: 0, y: 0, width: 320, height: height)) }
-        let cache = PersonalizationStoryMediaCache.shared
-        cache.store(data, for: url)
-        defer { try? FileManager.default.removeItem(at: cache.fileURL(for: url)) }
-        let ready = expectation(description: "image cached")
-        PersonalizationStoryImages.shared.load(url) { image in
-            XCTAssertNotNil(image)
-            ready.fulfill()
-        }
-        wait(for: [ready], timeout: 5)
-        return url
-    }
-
     private func settleLayout() {
         let ready = expectation(description: "deferred layout")
         DispatchQueue.main.async { ready.fulfill() }
@@ -331,8 +338,8 @@ final class PopupsV3SlideTests: XCTestCase {
     }
 
     func test_auto_height_tracks_load_failure_autoplay_navigation_and_width() throws {
-        let slides = [["imageUrl": try cachedPicture(400)], ["imageUrl": try cachedPicture(160)],
-                      ["message": "Text"], ["imageUrl": try cachedPicture(40)]]
+        let slides = [["imageUrl": try cachedSlidePicture(400)], ["imageUrl": try cachedSlidePicture(160)],
+                      ["message": "Text"], ["imageUrl": try cachedSlidePicture(40)]]
         let carousel = try view(["slideAutoHeight": true, "slides": slides])
         func height(_ expected: CGFloat) {
             let size = carousel.systemLayoutSizeFitting(CGSize(width: carousel.bounds.width, height: 0),
@@ -353,7 +360,7 @@ final class PopupsV3SlideTests: XCTestCase {
         height(220)
         carousel.next()
         height(80)
-        press(carousel.dots[0])
+        pressSlideControl(carousel.dots[0])
         height(400)
         carousel.frame.size.width = 240
         carousel.layoutIfNeeded()
@@ -371,8 +378,8 @@ final class PopupsV3SlideTests: XCTestCase {
 
     func test_slide_resizes_the_whole_popup_and_scrolls_inside_a_fixed_sheet() throws {
         let slides = [
-            ["imageUrl": try cachedPicture(400), "message": "Caption\nsecond line", "buttonText": "Next", "buttonAction": "next"],
-            ["imageUrl": try cachedPicture(160)], ["message": "Text"]
+            ["imageUrl": try cachedSlidePicture(400), "message": "Caption\nsecond line", "buttonText": "Next", "buttonAction": "next"],
+            ["imageUrl": try cachedSlidePicture(160)], ["message": "Text"]
         ]
         for (layout, fixed) in [("modal", false), ("bottom_sheet", false), ("bottom_sheet", true)] {
             let frame: [String: Any] = ["widthMode": "px", "width": 320, "heightMode": fixed ? "px" : "auto",
@@ -406,7 +413,7 @@ final class PopupsV3SlideTests: XCTestCase {
             let tall = container.bounds.height
             if fixed { XCTAssertEqual(tall, 300) }
             if layout == "bottom_sheet" { XCTAssertEqual(container.frame.maxY, 844, accuracy: 0.5) }
-            press(next)
+            pressSlideControl(next)
             settleLayout()
             XCTAssertEqual(carousel.viewport.bounds.height, 160, accuracy: 0.5)
             XCTAssertNil(next.window)
@@ -418,6 +425,38 @@ final class PopupsV3SlideTests: XCTestCase {
             settleLayout()
             XCTAssertEqual(container.bounds.height, tall, accuracy: 0.5)
             XCTAssertTrue(next.isDescendant(of: carousel))
+        }
+    }
+
+    func test_short_image_does_not_squeeze_the_text_page_or_its_button() throws {
+        let url = try cachedSlidePicture(40)
+        for height in [220, 80] {
+            let slides = [["imageUrl": url], ["message": "Details", "buttonText": "Back", "buttonAction": "close"]]
+            let carousel = try view(["slideAutoHeight": true, "slideHeight": height, "slides": slides])
+            func layout() {
+                carousel.frame.size = carousel.systemLayoutSizeFitting(CGSize(width: 320, height: 0),
+                    withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
+                carousel.layoutIfNeeded()
+            }
+            layout()
+            let text = carousel.pages[1]
+            XCTAssertEqual(carousel.viewport.bounds.height, 80)
+            XCTAssertEqual(text.bounds.height, CGFloat(height))
+            carousel.next()
+            layout()
+            XCTAssertEqual(carousel.viewport.bounds.height, CGFloat(height))
+            let caption = try XCTUnwrap(text.caption)
+            let button = try XCTUnwrap(text.button)
+            let message = caption.convert(caption.bounds, to: carousel)
+            let action = button.convert(button.bounds, to: carousel)
+            XCTAssertGreaterThanOrEqual(message.minY, 0)
+            XCTAssertGreaterThanOrEqual(action.minY, message.maxY)
+            XCTAssertLessThanOrEqual(action.maxY, carousel.bounds.height - PopupV3SlideView.dotsHeight)
+            XCTAssertTrue(carousel.hitTest(CGPoint(x: action.midX, y: action.midY), with: nil) === button)
+            carousel.previous()
+            layout()
+            XCTAssertEqual(carousel.viewport.bounds.height, 80)
+            XCTAssertEqual(text.bounds.height, CGFloat(height))
         }
     }
 

@@ -639,6 +639,75 @@ final class PopupsV3LimitsGroupsTests: XCTestCase {
         (group as? PersonalizationBannerGroupView)?.checkVisibility()
     }
 
+    func test_inline_carousel_scrolls_only_when_auto_height_overflows_the_frame() throws {
+        let url = try cachedSlidePicture(400)
+        images.finish(url)
+        for (automatic, fixed) in [(true, true), (true, false), (false, true)] {
+            let slides = [
+                ["imageUrl": url, "message": "Caption", "linkHref": "https://shop.test/item",
+                 "buttonAction": "next", "buttonText": "Next"],
+                ["message": "Short"]
+            ]
+            let frame: [String: Any] = ["heightMode": fixed ? "px" : "auto", "height": 300, "padding": 0, "borderWidth": 0]
+            let style: [String: Any] = ["slides": slides, "slideAutoHeight": automatic, "slideAutoplay": false]
+            let design: [String: Any] = ["frameStyle": frame, "elements": [["id": "s", "type": "slide", "style": style]]]
+            let engine = start([PopupsTestDesigns.banner(1, ["design": design])])
+            let (group, _) = mount(engine, width: 320)
+            defer { window?.isHidden = true }
+            func layout() {
+                let ready = expectation(description: "banner relayout")
+                DispatchQueue.main.async { ready.fulfill() }
+                wait(for: [ready], timeout: 2)
+                settle(group)
+            }
+            layout()
+            let page = try XCTUnwrap(group.pages.first)
+            let scroll = page.frameView.scrollView
+            let box = try XCTUnwrap(page.frameView.grid.rowViews.first?.cellViews.first?.elementViews.first as? PopupV3BoxView)
+            let carousel = try XCTUnwrap(box.content.subviews.first as? PopupV3SlideView)
+            let button = try XCTUnwrap(carousel.pages[0].button)
+            let caption = try XCTUnwrap(carousel.pages[0].caption)
+            let dot = carousel.dots[1]
+            func center(_ view: UIView) -> CGPoint {
+                view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: group)
+            }
+            func checkReachable() {
+                if automatic && fixed {
+                    XCTAssertTrue(scroll.isScrollEnabled)
+                    XCTAssertGreaterThan(scroll.contentSize.height, scroll.bounds.height)
+                    scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
+                }
+                XCTAssertTrue(group.bounds.contains(center(caption)))
+                if automatic {
+                    let footer = carousel.pages[0].footer
+                    XCTAssertTrue(group.hitTest(center(caption), with: nil) === footer)
+                    XCTAssertTrue(footer?.gestureRecognizers?.contains { $0 is UITapGestureRecognizer } == true)
+                } else {
+                    XCTAssertNil(carousel.pages[0].footer, "fixed slides keep the caption and button over the image")
+                }
+                XCTAssertTrue(group.hitTest(center(button), with: nil) === button)
+                XCTAssertTrue(group.hitTest(center(dot), with: nil) === dot)
+            }
+            XCTAssertEqual(carousel.viewport.bounds.height, automatic ? 400 : 220, accuracy: 0.5)
+            XCTAssertEqual(scroll.isScrollEnabled, automatic && fixed)
+            if fixed { XCTAssertEqual(group.bounds.height, 300, accuracy: 0.5) }
+            checkReachable()
+            let clicks = backend.events.filter { $0.event == "click" }.count
+            carousel.pages[0].tapped()
+            XCTAssertEqual(backend.events.filter { $0.event == "click" }.count, clicks + 1)
+            pressSlideControl(button)
+            layout()
+            XCTAssertEqual(carousel.index, 1)
+            XCTAssertFalse(scroll.isScrollEnabled)
+            XCTAssertEqual(scroll.contentOffset.y, 0, accuracy: 0.5)
+            XCTAssertTrue(group.hitTest(center(carousel.dots[0]), with: nil) === carousel.dots[0])
+            pressSlideControl(carousel.dots[0])
+            layout()
+            XCTAssertEqual(carousel.index, 0)
+            checkReachable()
+        }
+    }
+
     func test_an_empty_group_takes_no_space() {
         let engine = start([PopupsTestDesigns.banner(1, group: "other")])
         let (group, _) = mount(engine)

@@ -60,6 +60,11 @@ struct PopupV3SlideSpec {
     let lineHeight: Double
     let buttonStyle: PopupV3ButtonStyle
 
+    static func usesAutoHeight(_ element: PopupV3Element) -> Bool {
+        guard element.type == "slide", let flag = element.style["slideAutoHeight"] as? NSNumber else { return false }
+        return PopupV3Value.isBool(flag) && flag.boolValue
+    }
+
     init(_ element: PopupV3Element, runtime: [String: String] = [:]) {
         func text(_ value: Any?) -> String? {
             PopupV3Value.string(value).map { element.substitute($0, runtime: runtime) }
@@ -90,7 +95,7 @@ struct PopupV3SlideSpec {
             )
         }
         height = max(Self.minHeight, element.num("slideHeight", 220))
-        autoHeight = (element.style["slideAutoHeight"] as? NSNumber).map { PopupV3Value.isBool($0) && $0.boolValue } ?? false
+        autoHeight = Self.usesAutoHeight(element)
         autoplay = element.bool("slideAutoplay") != false
         interval = max(Self.minInterval, element.num("slideIntervalMs", 4000) / 1000)
         let several = slides.count > 1
@@ -234,7 +239,9 @@ final class PopupV3SlideView: UIView, UIGestureRecognizerDelegate {
         // актуальна, а высота области задана её constraint.
         let size = CGSize(width: bounds.width, height: viewportHeight.constant)
         for (number, page) in pages.enumerated() {
-            page.frame = CGRect(x: CGFloat(number) * size.width, y: 0, width: size.width, height: size.height)
+            // У соседнего текстового слайда своя высота даже при картинке высотой 80.
+            let height = page.slide.imageUrl == nil ? CGFloat(spec.height) : size.height
+            page.frame = CGRect(x: CGFloat(number) * size.width, y: 0, width: size.width, height: height)
         }
         track.bounds = CGRect(x: 0, y: 0, width: size.width * CGFloat(pages.count), height: size.height)
         track.center = CGPoint(x: track.bounds.width / 2, y: size.height / 2)
@@ -542,7 +549,8 @@ final class PopupV3SlidePage: UIView, UIGestureRecognizerDelegate {
                     captionBox.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 20),
                     trailingAnchor.constraint(equalTo: captionBox.trailingAnchor, constant: 20),
                     captionBox.centerYAnchor.constraint(equalTo: centerYAnchor, constant: -buttonSpace / 2),
-                    captionBox.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 16),
+                    // Если высота задана впритык, сначала уступает поле над подписью.
+                    captionBox.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 16).withPriority(.defaultHigh),
                     label.topAnchor.constraint(equalTo: captionBox.topAnchor),
                     label.bottomAnchor.constraint(equalTo: captionBox.bottomAnchor),
                     label.leadingAnchor.constraint(equalTo: captionBox.leadingAnchor),
