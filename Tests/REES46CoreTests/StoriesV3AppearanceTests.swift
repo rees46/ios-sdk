@@ -65,6 +65,35 @@ final class StoriesV3AppearanceTests: XCTestCase {
         try XCTUnwrap(PersonalizationStorySlide(json: ["id": 1, "type": "image", "background": "https://cdn.test/1.jpg"].merging(json) { $1 }, v3: v3))
     }
 
+    func test_background_fit_is_per_slide_and_only_v3_understands_cover() throws {
+        for value: Any in [NSNull(), "stretch", "contain", true, 1, ["cover"]] {
+            let view = slideView(try slide(["background_fit": value]))
+            XCTAssertEqual(view.mediaImage.contentMode, .scaleAspectFit)
+            XCTAssertEqual(view.videoView.playerLayer.videoGravity, .resizeAspect)
+        }
+        let cover = slideView(try slide(["background_fit": "cover", "background": "https://cdn.test/a.gif"]))
+        XCTAssertEqual(cover.mediaImage.contentMode, .scaleAspectFill)
+        XCTAssertTrue(cover.mediaImage.clipsToBounds)
+        XCTAssertEqual(slideView(try slide([:])).mediaImage.contentMode, .scaleAspectFit)
+        XCTAssertEqual(slideView(try slide(["background_fit": "cover"], v3: false)).mediaImage.contentMode, .scaleAspectFit)
+    }
+
+    func test_video_and_poster_use_the_same_fit_including_poster_fallback() throws {
+        for cover in [true, false] {
+            let slide = try slide(["type": "video", "background": "https://cdn.test/v.mp4",
+                                   "preview": "https://cdn.test/p.jpg", "background_fit": cover ? "cover" : "contain"])
+            var loaded: [String] = []
+            let view = PersonalizationStorySlideView(slide: slide, texts: .init(), isMuted: true, imageLoader: { _, url in loaded.append(url) })
+            XCTAssertTrue(view.isVideo)
+            XCTAssertEqual(loaded.first, slide.preview)
+            XCTAssertEqual(view.mediaImage.contentMode, cover ? .scaleAspectFill : .scaleAspectFit)
+            XCTAssertEqual(view.videoView.playerLayer.videoGravity, cover ? .resizeAspectFill : .resizeAspect)
+            view.showPoster(noData: true)
+            XCTAssertTrue(view.isPoster)
+            XCTAssertEqual(view.mediaImage.contentMode, cover ? .scaleAspectFill : .scaleAspectFit)
+        }
+    }
+
     private func animation(_ fields: [String: Any]) -> PersonalizationStoryAnimation? {
         PersonalizationStoryAnimation(json: fields)
     }

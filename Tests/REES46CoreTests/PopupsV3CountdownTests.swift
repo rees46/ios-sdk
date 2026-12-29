@@ -181,6 +181,24 @@ final class PopupsV3CountdownTests: XCTestCase {
         XCTAssertEqual(actions.events, ["close"], "it ended in the background — closes on return")
     }
 
+    func test_end_in_background_observes_close_on_end_and_repeated_foreground_notifications() {
+        let closing = PopupV3CountdownView(element: element(["countdownEndsAt": iso(3)]), context: context)
+        let staying = PopupV3CountdownView(element: element([
+            "countdownEndsAt": iso(3), "countdownCloseOnEnd": false, "countdownFormat": "ms",
+            "countdownShowLabels": true, "countdownLabelMinute": "min", "countdownLabelSecond": "s"
+        ]), context: context)
+        let notifications = NotificationCenter.default
+        notifications.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        clock.advance(to: 8)
+        XCTAssertTrue(actions.events.isEmpty)
+        XCTAssertFalse(staying.finished)
+        for _ in 0..<2 { notifications.post(name: UIApplication.willEnterForegroundNotification, object: nil) }
+        XCTAssertTrue(closing.finished)
+        XCTAssertTrue(staying.finished)
+        XCTAssertEqual(staying.label.text, "0 min 0 s")
+        XCTAssertEqual(actions.events, ["close"])
+    }
+
     func test_the_timer_stops_once_the_popup_is_closed() {
         let view = PopupV3CountdownView(element: element(["countdownEndsAt": iso(100)]), context: context)
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))

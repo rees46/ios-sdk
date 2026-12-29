@@ -276,6 +276,23 @@ final class StoriesV3PlayerBehaviorTests: XCTestCase {
         XCTAssertFalse(again.slowNetwork, "a new opening of the player tries the video again")
     }
 
+    func test_switching_from_a_cover_poster_to_a_contained_video_resets_both_layers() throws {
+        var cover = v3Slide("11", kind: .video, preview: "https://cdn.test/p1.jpg")
+        cover.backgroundFit = .cover
+        let contain = v3Slide("12", kind: .video, preview: "https://cdn.test/p2.jpg")
+        let story = PersonalizationStory(id: "1", name: "A", slides: [cover, contain])
+        let player = viewer(PersonalizationStoriesSettings(), stories: [story])
+        let page = try showViewer(player, keep: &window)
+        XCTAssertEqual(page.slideView?.videoView.playerLayer.videoGravity, .resizeAspectFill)
+        page.slideView?.showPoster(noData: false)
+        XCTAssertEqual(page.slideView?.mediaImage.contentMode, .scaleAspectFill)
+        player.apply(player.state.next())
+        XCTAssertEqual(page.slideView?.slide.id, "12")
+        XCTAssertEqual(page.slideView?.isVideo, true)
+        XCTAssertEqual(page.slideView?.mediaImage.contentMode, .scaleAspectFit)
+        XCTAssertEqual(page.slideView?.videoView.playerLayer.videoGravity, .resizeAspect)
+    }
+
     func test_a_slow_network_known_in_advance_shows_posters_from_the_start() throws {
         PersonalizationStoryNetwork.isKnownSlow = { true }
         let story = PersonalizationStory(id: "1", name: "A", slides: [v3Slide("11", kind: .video, preview: "https://cdn.test/p1.jpg")])

@@ -766,7 +766,7 @@ final class PopupV3ViewController: UIViewController, UIGestureRecognizerDelegate
 
     /// Свайп боттомшита и тоста: рамка идёт за пальцем только к краю, закрывает по порогу
     /// `PopupV3Swipe`, иначе пружиной возвращается.
-    @objc private func swiped(_ pan: UIPanGestureRecognizer) {
+    @objc func swiped(_ pan: UIPanGestureRecognizer) {
         let shift = max(0, pan.translation(in: view).y * towardsEdge)
         switch pan.state {
         case .began:

@@ -114,16 +114,30 @@ struct PopupV3WheelSpec {
         (current / 360).rounded(.down) * 360 + 360 * Double(turns) + angle(index: index, count: count)
     }
 
-    /// Куски текста результата: витринные и статические переменные — до разметки, `{{wheel_prize}}`
-    /// — в уже разобранные куски, поэтому приз остаётся текстом (`&`, кавычки, `*` — как есть).
-    func spans(_ template: String, prize: String, runtime: [String: String]) -> [PopupV3Span] {
+    /// Серверный приз — текст, даже если в нём есть знаки разметки.
+    func spans(_ template: String, prize: String, runtime: [String: String], isPromo: Bool = false) -> [PopupV3Span] {
         var others = runtime
         others.removeValue(forKey: "wheel_prize")
-        return PopupV3Markup.spans(element.substitute(template, runtime: others)).map { span in
+        var values = ["wheel_prize": prize]
+        if isPromo {
+            others.removeValue(forKey: "promo_code")
+            values["promo_code"] = prize
+        }
+        let resolved = element.substitute(template, runtime: others)
+        var spans = PopupV3Markup.spans(resolved).map { span in
             var span = span
-            span.text = PopupV3Variables.apply(span.text, statics: [:], runtime: ["wheel_prize": prize])
+            span.text = PopupV3Variables.apply(span.text, statics: [:], runtime: values)
             return span
         }
+        guard isPromo, !prize.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !values.keys.contains(where: { PopupV3Variables.contains($0, in: resolved) }) else { return spans }
+        let text = spans.map(\.text).joined()
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return [PopupV3Span(text: prize)] }
+        let code = NSRegularExpression.escapedPattern(for: prize)
+        if text.range(of: #"(?<![\p{L}\p{N}])"# + code + #"(?![\p{L}\p{N}])"#, options: .regularExpression) == nil {
+            spans.append(PopupV3Span(text: (text.hasSuffix("\n") ? "" : "\n") + prize))
+        }
+        return spans
     }
 }
 
@@ -216,6 +230,7 @@ final class PopupV3WheelController {
         var landing: Landing?
         /// Выигрыш (`""` — проигрыш) после результата.
         var prize: String?
+        var isPromo = false
     }
 
     let spec: PopupV3WheelSpec
@@ -324,6 +339,7 @@ final class PopupV3WheelController {
         next.phase = .done
         next.message = Message(kind: .result, text: template)
         next.prize = prize
+        next.isPromo = data.isPromo && !prize.isEmpty
         state = next
     }
 
@@ -553,7 +569,7 @@ final class PopupV3WheelView: PopupV3BoxView {
         case nil:
             spans = []
         case .result?:
-            spans = controller.spec.spans(message?.text ?? "", prize: prize, runtime: context.runtime)
+            spans = controller.spec.spans(message?.text ?? "", prize: prize, runtime: context.runtime, isPromo: controller.state.isPromo)
         case .error?, .locked?:
             spans = [PopupV3Span(text: message?.text ?? "")]
         }

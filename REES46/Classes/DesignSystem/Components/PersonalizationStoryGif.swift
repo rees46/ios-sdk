@@ -66,12 +66,13 @@ final class PersonalizationStoryGif {
 
     /// Предел стороны раскодированного кадра в пикселях: кадр, вписанный в `area` (точки)
     /// при масштабе экрана `scale`. Больше исходника не бывает — кадры только уменьшаются.
-    func maxPixelSize(fitting area: CGSize, scale: CGFloat) -> CGFloat {
+    func maxPixelSize(fitting area: CGSize, scale: CGFloat, cover: Bool = false) -> CGFloat {
         let target = CGSize(width: area.width * scale, height: area.height * scale)
         let longest = max(pixelSize.width, pixelSize.height)
         guard pixelSize.width > 0, pixelSize.height > 0 else { return max(target.width, target.height) }
         guard target.width > 0, target.height > 0 else { return longest }
-        let fit = min(target.width / pixelSize.width, target.height / pixelSize.height, 1)
+        let x = target.width / pixelSize.width, y = target.height / pixelSize.height
+        let fit = min(cover ? max(x, y) : min(x, y), 1)
         return max(1, (longest * fit).rounded(.up))
     }
 }

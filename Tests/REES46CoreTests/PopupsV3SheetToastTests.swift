@@ -297,6 +297,77 @@ final class PopupsV3SheetToastTests: XCTestCase {
 
     // MARK: - Swipe
 
+    private final class TestPan: UIPanGestureRecognizer {
+        var phase: UIGestureRecognizer.State = .possible
+        var movement: CGPoint = .zero
+        override var state: UIGestureRecognizer.State {
+            get { phase }
+            set { phase = newValue }
+        }
+        override func translation(in view: UIView?) -> CGPoint { movement }
+    }
+
+    func test_bottom_pan_drags_down_top_pan_drags_up_and_only_the_edge_closes_once() throws {
+        for (layout, placement, direction) in [("toast", "bottom", CGFloat(1)), ("toast", "top", -1), ("bottom_sheet", "top", 1)] {
+            var events: [String] = []
+            var closed = 0
+            let popup = try XCTUnwrap(popup(1, layout, placement: placement, frame: ["offsetY": 12, "autoHideSeconds": 5]))
+            let vc = controller(popup, events: { events.append($0) }, onClosed: { closed += 1 })
+            vc.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+            vc.view.layoutIfNeeded()
+            vc.appeared()
+            let installed = try XCTUnwrap(vc.frameView.gestureRecognizers?.compactMap { $0 as? UIPanGestureRecognizer }.first)
+            XCTAssertTrue(installed.delegate === vc)
+            XCTAssertTrue(vc.gestureRecognizer(installed, shouldRecognizeSimultaneouslyWith: vc.frameView.scrollView.panGestureRecognizer))
+            XCTAssertEqual(vc.geometry.anchorY, direction > 0 ? 832 : 12)
+            let pan = TestPan()
+            func drag(_ translation: CGPoint, ending: UIGestureRecognizer.State) {
+                pan.phase = .began
+                vc.swiped(pan)
+                pan.movement = translation
+                pan.phase = .changed
+                vc.swiped(pan)
+                XCTAssertEqual(vc.frameView.transform.ty, max(0, direction * translation.y) * direction)
+                pan.phase = ending
+                vc.swiped(pan)
+            }
+            drag(CGPoint(x: 0, y: -120 * direction), ending: .ended)
+            drag(CGPoint(x: 200, y: 0), ending: .ended)
+            drag(CGPoint(x: 0, y: 120 * direction), ending: .cancelled)
+            XCTAssertTrue(events.isEmpty)
+            XCTAssertEqual(vc.frameView.transform, .identity)
+            drag(CGPoint(x: 0, y: 120 * direction), ending: .ended)
+            vc.close(sendingEvent: true)
+            clock.advance(to: clock.now.timeIntervalSince(clock.start) + 10)
+            XCTAssertEqual(events, ["close"])
+            XCTAssertEqual(closed, 1)
+        }
+    }
+
+    func test_bottom_toast_safe_area_keyboard_offset_and_five_second_pause() throws {
+        let style = PopupV3FrameStyle(json: ["offsetY": 7], layout: .toast)
+        let safe = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+        let size = CGSize(width: 390, height: 844)
+        let normal = PopupV3Geometry(layout: .toast, placement: .bottom, style: style, bounds: size, safe: safe)
+        let typing = PopupV3Geometry(layout: .toast, placement: .bottom, style: style, bounds: size, safe: safe, keyboard: 300)
+        XCTAssertEqual(normal.anchorY, 803)
+        XCTAssertEqual(typing.anchorY, 537)
+        var events: [String] = []
+        let vc = controller(try XCTUnwrap(popup(1, "toast", frame: ["autoHideSeconds": 5])), events: { events.append($0) })
+        vc.appeared()
+        clock.advance(to: 2)
+        let input = UITextField()
+        vc.frameView.addSubview(input)
+        NotificationCenter.default.post(name: UITextField.textDidBeginEditingNotification, object: input)
+        clock.advance(to: 15)
+        XCTAssertTrue(events.isEmpty)
+        vc.autoHide?.focused = false
+        clock.advance(to: 17.9)
+        XCTAssertTrue(events.isEmpty)
+        clock.advance(to: 18)
+        XCTAssertEqual(events, ["close"])
+    }
+
     func test_the_swipe_threshold() {
         XCTAssertTrue(PopupV3Swipe.closes(shift: 81, height: 400, elapsed: 1), "more than 80")
         XCTAssertFalse(PopupV3Swipe.closes(shift: 79, height: 400, elapsed: 1))

@@ -361,6 +361,36 @@ final class PopupsV3WheelTests: XCTestCase {
         XCTAssertEqual(spans.count, 2)
     }
 
+    func test_promo_fallback_renders_once_as_plain_text_below_the_result() throws {
+        let ctx = context()
+        let wheel = try XCTUnwrap(PopupV3Elements.make(element(["wheelResultTemplate": "**Congratulations**"]), context: ctx) as? PopupV3WheelView)
+        wheel.tap()
+        answer(spin(1, prize: "<*SALE*&>", type: "promo", repeated: true))
+        XCTAssertEqual(wheel.result.text, "Congratulations\n*SALE*")
+        XCTAssertEqual(wheel.result.accessibilityLabel, wheel.result.text)
+        XCTAssertEqual(ctx.runtime["promo_code"], "*SALE*")
+        XCTAssertEqual(actions.events, ["prize"])
+        let formatted = spec().spans("**Congratulations**", prize: "*SALE*", runtime: [:], isPromo: true)
+        XCTAssertEqual(formatted, [PopupV3Span(text: "Congratulations", bold: true), PopupV3Span(text: "\n*SALE*")])
+    }
+
+    func test_promo_fallback_respects_tokens_blank_templates_and_other_prizes() {
+        func render(_ template: String, _ value: String = "ABC", promo: Bool = true) -> String {
+            spec().spans(template, prize: value, runtime: ["promo_code": value], isPromo: promo).map(\.text).joined()
+        }
+        XCTAssertEqual(render(""), "ABC")
+        XCTAssertEqual(render("  "), "ABC")
+        XCTAssertEqual(render("Code\n"), "Code\nABC")
+        XCTAssertEqual(render("Code {{  wheel_prize  }}"), "Code ABC")
+        XCTAssertEqual(render("Code **{{ promo_code }}**", "*A*"), "Code *A*")
+        XCTAssertEqual(render("Code ABC"), "Code ABC")
+        XCTAssertEqual(render("ABCDEF"), "ABCDEF\nABC")
+        XCTAssertEqual(render("Try again", ""), "Try again")
+        XCTAssertEqual(render("No luck", "  "), "No luck")
+        XCTAssertEqual(render("Gift", "Text", promo: false), "Gift")
+        XCTAssertEqual(render("No luck", "", promo: false), "No luck")
+    }
+
     func test_the_errors_unlock_the_button() {
         let wheel = controller()
         wheel.press()

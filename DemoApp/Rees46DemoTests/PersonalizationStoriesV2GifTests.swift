@@ -61,6 +61,7 @@ final class PersonalizationStoriesV2GifTests: XCTestCase {
     func testBigGifsAreDownsampledToTheSlideAreaButNeverUpscaled() throws {
         let tall = try XCTUnwrap(Gif(data: Self.makeGif(width: 400, height: 800, frames: 2)))
         XCTAssertEqual(tall.maxPixelSize(fitting: CGSize(width: 100, height: 100), scale: 2), 200)
+        XCTAssertEqual(tall.maxPixelSize(fitting: CGSize(width: 100, height: 100), scale: 2, cover: true), 400)
         XCTAssertEqual(tall.maxPixelSize(fitting: CGSize(width: 402, height: 874), scale: 3), 800, "smaller than the screen: as is")
 
         let player = Player(gif: tall, maxPixelSize: 200, clock: .manual, decodesSynchronously: true)

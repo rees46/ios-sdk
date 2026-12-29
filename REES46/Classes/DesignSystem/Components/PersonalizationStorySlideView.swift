@@ -7,7 +7,7 @@ import AVFoundation
 /// Promo, Discount, Slide, Action, Text. Собирает его `PersonalizationStoriesViewController`,
 /// шапку (прогресс и крестик) кладёт поверх он же.
 ///
-/// Фото и видео вписаны в экран целиком, без обрезки; поля вокруг — `background_color`
+/// По умолчанию фон вписан целиком, при `cover` обрезан по центру. Поля вокруг — `background_color`
 /// слайда, без него чёрные. Затемнение фона (`overlay` ленты v3) — над медиа и полями, под
 /// затемнениями кита и элементами. Текстовые блоки, кнопки и опросы с `animation` появляются,
 /// пока слайд играет (`PersonalizationStoryAppearanceAnimator`). Слайд без медиа — всегда Background/Card. Поверх — затемнения
@@ -181,10 +181,11 @@ final class PersonalizationStorySlideView: UIView {
         // тёмной), у слайда v3 — его `background_color`; у медиа фон — поля вокруг кадра.
         backgroundColor = slide.fillColor
 
-        mediaImage.contentMode = .scaleAspectFit
+        let cover = slide.backgroundFit == .cover
+        mediaImage.contentMode = cover ? .scaleAspectFill : .scaleAspectFit
         mediaImage.clipsToBounds = true
         videoView.isUserInteractionEnabled = false
-        videoView.playerLayer.videoGravity = .resizeAspect
+        videoView.playerLayer.videoGravity = cover ? .resizeAspectFill : .resizeAspect
         scrim.strength = slide.scrimStrength
         pinEdges(mediaImage)
         pinEdges(videoView)
@@ -386,7 +387,7 @@ extension PersonalizationStorySlideView {
         let screen = window?.screen ?? UIScreen.main
         // До раскладки слайд ещё без размера — он во весь экран.
         let area = bounds.isEmpty ? screen.bounds.size : bounds.size
-        let player = PersonalizationStoryGifPlayer(gif: gif, maxPixelSize: gif.maxPixelSize(fitting: area, scale: screen.scale))
+        let player = PersonalizationStoryGifPlayer(gif: gif, maxPixelSize: gif.maxPixelSize(fitting: area, scale: screen.scale, cover: slide.backgroundFit == .cover))
         player.onFrame = { [weak self] image in self?.mediaImage.image = image }
         player.onReady = { [weak self] in self?.markReady() }
         player.onFailure = { [weak self] in self?.markFailed() }
